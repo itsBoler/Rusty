@@ -1,0 +1,15 @@
+[package]
+name = "rusty-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rusty program host: loads compiled user programs and runs them."
+
+[[bin]]
+name = "rusty-runtime"
+path = "src/main.rs"
+
+[dependencies]
+rusty-abi.workspace = true
+libloading.workspace = true
+clap.workspace = true

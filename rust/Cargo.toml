@@ -1,8 +1,19 @@
 [workspace]
 resolver = "2"
-members = ["crates/rusty-abi"]
+members = [
+    "crates/rusty-abi",
+    "crates/rusty-runtime",
+    "crates/rusty-wrapper",
+    "examples/hello",
+]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+rusty-abi = { path = "crates/rusty-abi" }
+rusty-wrapper = { path = "crates/rusty-wrapper" }
+libloading = "0.8"
+clap = { version = "4", features = ["derive"] }
