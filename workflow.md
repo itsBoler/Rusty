@@ -5,7 +5,8 @@
 **Repository:** Public GitHub repository  
 **Primary build target:** Android `arm64-v8a`  
 **Automated test environment:** Android Emulator `x86_64`  
-**Status:** Baseline template; must be validated against the actual project.
+**Status:** Updated runner strategy; baseline template must still be validated against the actual project.
+**Last updated:** 2026-12-09
 
 This document describes a GitHub Actions pipeline controlled from an Android phone using GitHub CLI (`gh`) and OpenCode. GitHub-hosted runners perform the cloud build and automated tests. The Android phone is used for editing, Git operations, workflow control, and reviewing downloaded artifacts.
 
@@ -39,8 +40,8 @@ Android phone
                     └── APK / test reports / screenshots
 
 GitHub Actions
-  ├── Job A: build ARM64 release APK
-  └── Job B: unit tests + x86_64 emulator instrumentation tests
+  ├── Job A: ARM64-hosted runner builds the ARM64 release APK
+  └── Job B: x64-hosted runner runs unit tests + x86_64 emulator tests
 ```
 
 OpenCode remains the AI coding agent. GitHub Actions provides the cloud build and test environment. GitHub CLI controls workflows and downloads artifacts.
@@ -112,12 +113,18 @@ env:
 jobs:
   build-arm64:
     name: Build ARM64 Release APK
-    runs-on: ubuntu-24.04
+    # Standard ARM64 runner; free for standard GitHub-hosted usage on public repos.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify ARM64 host architecture
+        run: |
+          uname -m
+          test "$(uname -m)" = "aarch64"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -216,14 +223,37 @@ jobs:
 
 ### Workflow notes
 
+- `build-arm64` runs on `ubuntu-24.04-arm`, a standard GitHub-hosted Linux ARM64 runner. The documented public-repository specification is 4 vCPUs, 16 GB RAM, and 14 GB SSD. Standard GitHub-hosted runner usage is free and unlimited for public repositories under the current GitHub policy.
+- `emulator-test` remains on `ubuntu-24.04` (x64), because this job explicitly creates an `x86_64` Android Emulator.
 - `build-arm64` and `emulator-test` run in parallel. They use the same source revision, but the emulator job does not test the ARM64 APK produced by the first job.
 - The emulator uses `x86_64`, which is suitable for Android UI and application-logic tests that support the emulator environment.
 - The screenshot is captured after the test sequence. To capture individual screens or test steps, add explicit screenshot capture to the instrumented tests.
 - The emulator job may require hardware virtualization/KVM support on the selected runner. If the runner does not provide the required acceleration, the emulator may fail to start or run slowly.
 - Match the JDK, Android Gradle Plugin (AGP), Gradle, compile SDK, and NDK versions to the actual project. The versions above are a starting baseline, not a universal compatibility guarantee.
 - Installing the NDK does not automatically compile Rust or C/C++ code. Rusty needs explicit Rust target, linker, Cargo, and native build configuration.
+- Running the build job on an ARM64 Linux host does not change the Android ABI target or remove Android cross-compilation requirements. The APK must still contain native libraries built for `arm64-v8a` (Rust target commonly `aarch64-linux-android`).
+- The ARM64 runner is a CPU architecture match, not an Android device or GPU test environment. It cannot prove that wgpu renders correctly on a physical Android GPU.
 
-## 5. ABI Configuration for Native Android Code
+## 5. Runner Selection and Architecture
+
+Use separate host architectures for the two jobs:
+
+| Job | Runner label | Host architecture | Purpose |
+|---|---|---|---|
+| `build-arm64` | `ubuntu-24.04-arm` | Linux ARM64 (`aarch64`) | Build the release APK with an ARM64 host runner and package Android `arm64-v8a` native libraries. |
+| `emulator-test` | `ubuntu-24.04` | Linux x64 (`x86_64`) | Run unit tests and boot the Android `x86_64` emulator for instrumented tests. |
+
+GitHub currently documents the standard public-repository `ubuntu-24.04-arm` runner as 4 vCPUs, 16 GB RAM, and 14 GB SSD. Standard GitHub-hosted runners are free and unlimited for public repositories. These specifications and policies can change; verify the official runner reference before depending on them.
+
+**Important distinction:** ARM64 runner means the Linux machine executing the workflow is ARM64. It does not mean the job is running Android, nor does it mean the Android NDK is unnecessary. Gradle, Cargo, and the NDK must still be configured to produce the Android `arm64-v8a` package. The x86_64 emulator remains a separate test target and does not validate ARM64 native execution or real-device GPU rendering.
+
+Official references:
+
+- GitHub-hosted runner specifications: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+- Choosing a runner for a job: https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job
+- GitHub Actions billing: https://docs.github.com/en/billing/concepts/product-billing/github-actions
+
+## 6. ABI Configuration for Native Android Code
 
 For a project using Android NDK libraries, the following example can be placed in `app/build.gradle.kts`:
 
@@ -282,7 +312,7 @@ The implementation must determine and document:
 
 Do not assume that setting Gradle `abiFilters` also configures Cargo's Rust target.
 
-## 6. Instrumented Tests
+## 7. Instrumented Tests
 
 Ensure `app/build.gradle.kts` includes the required test dependencies:
 
@@ -338,7 +368,7 @@ For Rusty, add Rust-specific tests as well:
 
 An `x86_64` emulator test does not replace physical ARM64 validation.
 
-## 7. GitHub CLI from Android
+## 8. GitHub CLI from Android
 
 Install GitHub CLI (`gh`) and Git, then authenticate:
 
@@ -404,7 +434,7 @@ Rerun failed jobs:
 gh run rerun --failed
 ```
 
-## 8. Optional Helper Script
+## 9. Optional Helper Script
 
 Create `scripts/ci-run.sh` to trigger the workflow and wait for its result:
 
@@ -461,7 +491,7 @@ Run it:
 
 This script assumes the workflow exists on the selected branch and `gh` is authenticated. For concurrent runs, select an explicit run ID to avoid downloading artifacts from the wrong run.
 
-## 9. OpenCode Automation Loop
+## 10. OpenCode Automation Loop
 
 Recommended workflow:
 
@@ -508,7 +538,7 @@ Never claim that visual testing passed unless the screenshots were actually insp
 Never claim ARM64 has been validated solely because x86_64 emulator tests passed.
 ```
 
-## 10. Public Repository Security
+## 11. Public Repository Security
 
 - Never commit API keys, access tokens, signing keystores, signing passwords, or `.env` files.
 - Do not expose sensitive secrets to workflows triggered by untrusted pull requests.
@@ -518,17 +548,20 @@ Never claim ARM64 has been validated solely because x86_64 emulator tests passed
 - Remember that source code in a public repository is visible to everyone.
 - Treat downloaded build artifacts and logs as potentially sensitive if they contain paths, identifiers, or other environment details.
 
-## 11. Quotas and Usage Limits
+## 12. Quotas and Usage Limits
 
-GitHub Free has different usage rules for public and private repositories. Standard GitHub-hosted runners for public repositories are generally not charged by Actions minutes, but artifact storage, retention, concurrency, and acceptable-use policies still apply.
+Standard GitHub-hosted runners are free and unlimited for public repositories under the current policy. This applies to the standard `ubuntu-24.04-arm` runner used for the ARM64 build; it does not mean every GitHub-hosted product or larger runner is free. Artifact storage, retention, concurrency, and acceptable-use policies remain separate constraints.
 
-Check GitHub's current billing and Actions documentation before relying on a specific quota or limit. These policies can change.
+Do not hard-code assumed artifact-storage or concurrency quotas into automation. Check the current GitHub billing, artifact, and Actions limits documentation for the account and repository because these policies can change.
 
-## 12. Implementation Checklist
+## 13. Implementation Checklist
 
 - [ ] Create a public GitHub repository.
 - [ ] Push the Android project and Gradle Wrapper.
 - [ ] Pin compatible JDK, AGP, Gradle, SDK, and NDK versions.
+- [ ] Confirm the ARM64 build job uses `ubuntu-24.04-arm`.
+- [ ] Confirm the emulator test job uses x64 `ubuntu-24.04`.
+- [ ] Verify the build runner reports `aarch64` with `uname -m`.
 - [ ] Decide and document Rust/Cargo/NDK integration.
 - [ ] Add `.github/workflows/android-ci.yml`.
 - [ ] Add at least one unit test.
