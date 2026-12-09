@@ -1,38 +1,40 @@
-# Android CI/CD Workflow --- ARM64 + Automated Testing
+# Rusty — Android CI/CD Workflow (ARM64 Build + Automated Testing)
 
-Dokumen ini merancang pipeline Android berbasis **GitHub Actions +
-GitHub CLI (`gh`) + OpenCode**. Pengembangan dan kontrol dapat dilakukan
-dari HP Android; build dan pengujian berjalan pada runner GitHub.
+**Document type:** Implementation workflow  
+**Project:** Rusty  
+**Repository:** Public GitHub repository  
+**Primary build target:** Android `arm64-v8a`  
+**Automated test environment:** Android Emulator `x86_64`  
+**Status:** Baseline template; must be validated against the actual project.
 
-## 1. Tujuan
+This document describes a GitHub Actions pipeline controlled from an Android phone using GitHub CLI (`gh`) and OpenCode. GitHub-hosted runners perform the cloud build and automated tests. The Android phone is used for editing, Git operations, workflow control, and reviewing downloaded artifacts.
 
-Pipeline harus dapat:
+## 1. Goals
 
-1.  Menerima source code dari repository GitHub publik.
-2.  Membangun APK release untuk `arm64-v8a`.
-3.  Menjalankan unit test.
-4.  Menjalankan instrumented UI test pada Android Emulator `x86_64`.
-5.  Mengambil screenshot dan Logcat sebagai artifact.
-6.  Mengunduh hasil menggunakan GitHub CLI.
-7.  Memberikan log dan screenshot kepada OpenCode untuk dianalisis.
-8.  Mengulang pipeline setelah perbaikan kode.
+The pipeline should:
 
-> Penting: emulator `x86_64` menguji build/test yang ditujukan untuk
-> emulator. Itu tidak membuktikan bahwa binary native `arm64-v8a`
-> berjalan benar. APK ARM64 final perlu diuji juga pada perangkat ARM64
-> fisik.
+1. Receive source code from a public GitHub repository.
+2. Build an Android release APK for `arm64-v8a`.
+3. Run unit tests.
+4. Run instrumented Android UI tests on an `x86_64` Android Emulator.
+5. Capture screenshots and Logcat output as artifacts.
+6. Allow artifacts to be downloaded using GitHub CLI.
+7. Make test logs and screenshots available for OpenCode analysis.
+8. Allow the workflow to be rerun after code changes.
 
-## 2. Arsitektur
+> **Important ABI distinction:** The `x86_64` emulator job does not prove that the ARM64 native binary works. It tests the emulator-compatible build and Android behavior that can run on that emulator. The final `arm64-v8a` APK must also be tested on a physical ARM64 Android device.
 
-``` text
+## 2. Architecture
+
+```text
 Android phone
-  └── OpenCode + model/API pilihan
+  └── OpenCode + selected model/API
         ├── edit source code
-        ├── run tests locally when possible
+        ├── run local checks when possible
         └── Git + GitHub CLI
-              ├── push source
+              ├── push source code
               ├── trigger GitHub Actions
-              ├── watch run and read logs
+              ├── monitor runs and inspect logs
               └── download artifacts
                     └── APK / test reports / screenshots
 
@@ -41,14 +43,13 @@ GitHub Actions
   └── Job B: unit tests + x86_64 emulator instrumentation tests
 ```
 
-OpenCode tetap menjadi AI agent. GitHub Actions hanya menjadi mesin
-build/test. GitHub CLI mengendalikan workflow dan artifact.
+OpenCode remains the AI coding agent. GitHub Actions provides the cloud build and test environment. GitHub CLI controls workflows and downloads artifacts.
 
-## 3. Persyaratan repository
+## 3. Repository Requirements
 
-Contoh struktur:
+Example Android project structure:
 
-``` text
+```text
 project/
 ├── .github/
 │   ├── workflows/
@@ -68,19 +69,24 @@ project/
 └── gradle.properties
 ```
 
-Asumsi: - Modul Android bernama `app`. - Gradle Wrapper (`./gradlew`)
-sudah ada dan committed. - `assembleRelease` menghasilkan APK. -
-`testDebugUnitTest` menjalankan unit tests. -
-`connectedDebugAndroidTest` menjalankan instrumented tests. - Android
-test runner telah dikonfigurasi.
+This baseline assumes:
 
-Jika nama modul atau task berbeda, sesuaikan workflow.
+- The Android module is named `app`.
+- The Gradle Wrapper (`./gradlew`) is committed to the repository.
+- `assembleRelease` produces an APK.
+- `testDebugUnitTest` runs unit tests.
+- `connectedDebugAndroidTest` runs instrumented tests.
+- The Android test runner is configured.
 
-## 4. Workflow GitHub Actions
+Adapt module names and Gradle tasks if the actual project differs.
 
-Buat `.github/workflows/android-ci.yml`:
+**Rusty-specific integration note:** This is an Android/Gradle CI template. It does not, by itself, compile Rust source code or validate the Rust toolchain. Rusty will need additional Rust-specific setup and build steps, such as installing a pinned Rust toolchain, adding the required Rust target, configuring the Android linker, and using the project's chosen Cargo/NDK integration. Those commands must be finalized after the Rusty build architecture and repository structure are established.
 
-``` yaml
+## 4. GitHub Actions Workflow
+
+Create `.github/workflows/android-ci.yml`:
+
+```yaml
 name: Android CI
 
 on:
@@ -113,16 +119,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      - name: Setup Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Setup Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
       - name: Install Android packages
@@ -158,21 +164,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      - name: Setup Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Unit tests
+      - name: Run unit tests
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Android Emulator tests
+      - name: Run Android Emulator tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -208,32 +214,20 @@ jobs:
           retention-days: 7
 ```
 
-### Catatan tentang workflow
+### Workflow notes
 
--   `build-arm64` dan `emulator-test` berjalan paralel. Keduanya menguji
-    source yang sama, tetapi bukan berarti emulator menguji APK ARM64
-    yang dibangun pada job pertama.
--   Emulator menggunakan `x86_64`. Ini cocok untuk tes Android UI dan
-    logic yang dapat berjalan pada emulator.
--   Screenshot diambil setelah rangkaian tes selesai. Untuk screenshot
-    per layar atau per langkah, buat instrumented test yang secara
-    eksplisit mengambil screenshot.
--   Job emulator mungkin memerlukan KVM/virtualization yang tersedia
-    pada runner. Jika runner atau konfigurasi tertentu tidak menyediakan
-    akselerasi yang dibutuhkan, emulator bisa gagal start atau berjalan
-    lambat.
--   Pastikan versi Gradle, Android Gradle Plugin (AGP), JDK, compile
-    SDK, dan NDK sesuai dengan proyek. Angka di atas adalah baseline
-    contoh, bukan jaminan cocok untuk semua proyek.
--   Untuk proyek Rust/C++ gunakan konfigurasi NDK/CMake atau cargo-ndk
-    yang memang dibutuhkan proyek. Memasang NDK saja tidak otomatis
-    membangun library Rust/C++.
+- `build-arm64` and `emulator-test` run in parallel. They use the same source revision, but the emulator job does not test the ARM64 APK produced by the first job.
+- The emulator uses `x86_64`, which is suitable for Android UI and application-logic tests that support the emulator environment.
+- The screenshot is captured after the test sequence. To capture individual screens or test steps, add explicit screenshot capture to the instrumented tests.
+- The emulator job may require hardware virtualization/KVM support on the selected runner. If the runner does not provide the required acceleration, the emulator may fail to start or run slowly.
+- Match the JDK, Android Gradle Plugin (AGP), Gradle, compile SDK, and NDK versions to the actual project. The versions above are a starting baseline, not a universal compatibility guarantee.
+- Installing the NDK does not automatically compile Rust or C/C++ code. Rusty needs explicit Rust target, linker, Cargo, and native build configuration.
 
-## 5. Konfigurasi ABI untuk proyek native
+## 5. ABI Configuration for Native Android Code
 
-Untuk proyek yang menggunakan C/C++ NDK, pada `app/build.gradle.kts`:
+For a project using Android NDK libraries, the following example can be placed in `app/build.gradle.kts`:
 
-``` kotlin
+```kotlin
 val targetAbis = providers.gradleProperty("targetAbis")
     .orElse("arm64-v8a")
     .get()
@@ -256,31 +250,43 @@ android {
 }
 ```
 
-Jika proyek tidak memiliki native library, `abiFilters` mungkin tidak
-diperlukan. APK Kotlin/Java murni biasanya tidak dibatasi ke satu ABI
-dengan cara yang sama.
+If the project does not package native libraries, `abiFilters` may not be necessary. A Kotlin/Java-only APK is not restricted to one ABI in the same way.
 
-Untuk membuat build khusus emulator x86_64, gunakan:
+Example emulator build:
 
-``` bash
+```bash
 ./gradlew assembleDebug -PtargetAbis=x86_64
 ```
 
-Build ARM64 release:
+Example ARM64 release build:
 
-``` bash
+```bash
 ./gradlew assembleRelease -PtargetAbis=arm64-v8a
 ```
 
-Jangan menganggap `-PtargetAbis` otomatis berpengaruh jika konfigurasi
-Gradle proyek tidak membaca properti tersebut.
+The `-PtargetAbis` property has no effect unless the Gradle configuration reads and applies it.
 
-## 6. Instrumented test
+### Rust-specific build requirements
 
-Pastikan `app/build.gradle.kts` memiliki dependensi pengujian yang
-sesuai:
+For Rusty, the build job will also need a pinned Rust toolchain and the correct Android target. The exact configuration depends on how Rust is integrated into the Android application.
 
-``` kotlin
+The implementation must determine and document:
+
+- The Rust toolchain version.
+- The Rust target triple, such as `aarch64-linux-android`.
+- The Android NDK version and linker path.
+- Whether Cargo builds a native library, executable, or both.
+- How Rust artifacts are packaged into the APK.
+- How wgpu dependencies and Android graphics integration are built.
+- Whether a separate `x86_64` Rust build is required for emulator tests.
+
+Do not assume that setting Gradle `abiFilters` also configures Cargo's Rust target.
+
+## 6. Instrumented Tests
+
+Ensure `app/build.gradle.kts` includes the required test dependencies:
+
+```kotlin
 dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
@@ -288,15 +294,15 @@ dependencies {
 }
 ```
 
-Contoh lokasi test:
+Example test location:
 
-``` text
+```text
 app/src/androidTest/java/<package>/ExampleInstrumentedTest.kt
 ```
 
-Contoh tes sederhana:
+Example smoke test:
 
-``` kotlin
+```kotlin
 @RunWith(AndroidJUnit4::class)
 class ExampleInstrumentedTest {
     @Test
@@ -310,9 +316,9 @@ class ExampleInstrumentedTest {
 }
 ```
 
-Tambahkan import berikut pada file test:
+Required imports:
 
-``` kotlin
+```kotlin
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertNotNull
@@ -320,80 +326,89 @@ import org.junit.Test
 import org.junit.runner.RunWith
 ```
 
-Tes ini hanya contoh smoke test. Tambahkan Espresso/UI Automator untuk
-menguji tombol, navigasi, input, dan alur aplikasi yang sebenarnya.
+This is only a smoke test. Add Espresso or UI Automator tests for actual buttons, navigation, code editing, build execution, terminal output, and graphics viewport behavior.
 
-## 7. GitHub CLI dari HP
+For Rusty, add Rust-specific tests as well:
 
-Instal GitHub CLI (`gh`) dan Git, lalu autentikasi:
+- Cargo unit tests for Rust modules.
+- Build checks for the selected Android targets.
+- Native integration tests where feasible.
+- A wgpu smoke test that verifies adapter/device initialization.
+- A rendering test that verifies the expected output on a supported device.
 
-``` bash
+An `x86_64` emulator test does not replace physical ARM64 validation.
+
+## 7. GitHub CLI from Android
+
+Install GitHub CLI (`gh`) and Git, then authenticate:
+
+```bash
 gh auth login
 gh auth status
 ```
 
-Pastikan repository remote sudah benar:
+Verify the repository remote:
 
-``` bash
+```bash
 git remote -v
 gh repo view
 ```
 
-Lihat workflow:
+List workflows:
 
-``` bash
+```bash
 gh workflow list
 ```
 
-Jalankan workflow secara manual:
+Manually trigger the workflow:
 
-``` bash
+```bash
 gh workflow run android-ci.yml --ref main
 ```
 
-Lihat run terbaru:
+List recent runs:
 
-``` bash
+```bash
 gh run list --limit 5
 ```
 
-Pantau run:
+Watch the latest run:
 
-``` bash
+```bash
 gh run watch
 ```
 
-Lihat log kegagalan:
+View failed logs:
 
-``` bash
+```bash
 gh run view --log-failed
 ```
 
-Unduh APK:
+Download the ARM64 APK:
 
-``` bash
+```bash
 mkdir -p artifacts/apk
 gh run download -n android-arm64-apk -D artifacts/apk
 ```
 
-Unduh laporan dan screenshot:
+Download test reports and screenshots:
 
-``` bash
+```bash
 mkdir -p artifacts/test-results
 gh run download -n android-test-results -D artifacts/test-results
 ```
 
-Ulangi job yang gagal:
+Rerun failed jobs:
 
-``` bash
+```bash
 gh run rerun --failed
 ```
 
-## 8. Script helper opsional
+## 8. Optional Helper Script
 
-Buat `scripts/ci-run.sh` untuk memicu workflow dan menunggu hasilnya:
+Create `scripts/ci-run.sh` to trigger the workflow and wait for its result:
 
-``` bash
+```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -412,11 +427,11 @@ RUN_ID="$(gh run list \
   --jq '.[0].databaseId')"
 
 if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
-  echo "Tidak dapat menemukan workflow run."
+  echo "Could not find the workflow run."
   exit 1
 fi
 
-echo "Memantau run: $RUN_ID"
+echo "Watching run: $RUN_ID"
 gh run watch "$RUN_ID" --exit-status
 
 mkdir -p artifacts/apk artifacts/test-results
@@ -429,114 +444,103 @@ gh run download "$RUN_ID" \
   -n android-test-results \
   -D artifacts/test-results
 
-echo "Selesai. Hasil ada di folder artifacts/."
+echo "Finished. Results are in the artifacts/ directory."
 ```
 
-Jadikan executable:
+Make it executable:
 
-``` bash
+```bash
 chmod +x scripts/ci-run.sh
 ```
 
-Jalankan:
+Run it:
 
-``` bash
+```bash
 ./scripts/ci-run.sh android-ci.yml main
 ```
 
-Script ini mengasumsikan workflow sudah ada di branch yang dipilih dan
-`gh` sudah login. Untuk penggunaan paralel oleh banyak orang, pilih run
-ID secara eksplisit agar tidak salah mengambil run.
+This script assumes the workflow exists on the selected branch and `gh` is authenticated. For concurrent runs, select an explicit run ID to avoid downloading artifacts from the wrong run.
 
-## 9. Siklus otomatis OpenCode
+## 9. OpenCode Automation Loop
 
-Siklus yang disarankan:
+Recommended workflow:
 
-``` text
-1. OpenCode mengubah source code
-2. OpenCode menjalankan pemeriksaan lokal
-3. Git commit dan push ke branch kerja
-4. GitHub Actions berjalan
-5. OpenCode memantau status dengan gh
-6. Jika gagal:
-   - ambil log gagal
-   - analisis penyebab
-   - perbaiki source
-   - commit dan push
-   - jalankan ulang pipeline
-7. Jika berhasil:
-   - unduh APK ARM64
-   - unduh screenshot dan laporan tes
-   - analisis hasil visual
-8. Laporkan hasil akhir kepada pengguna
+```text
+1. OpenCode modifies source code.
+2. OpenCode runs relevant local checks.
+3. Git commits and pushes to the working branch.
+4. GitHub Actions starts.
+5. OpenCode monitors the run with gh.
+6. If the run fails:
+   - retrieve relevant failure logs
+   - analyze the cause
+   - fix the source code
+   - commit and push
+   - rerun the pipeline
+7. If the run succeeds:
+   - download the ARM64 APK
+   - download screenshots and test reports
+   - inspect visual results
+8. Report the final result.
 ```
 
-Jangan membuat loop perbaikan tanpa batas. Terapkan batas percobaan,
-misalnya maksimal 3 iterasi, lalu berhenti dan laporkan error yang belum
-terselesaikan. Minta persetujuan sebelum mengubah workflow, permission,
-secret, atau melakukan operasi destruktif.
+Never create an unlimited automatic repair loop. Set a retry limit, such as a maximum of three repair iterations, then stop and report unresolved errors. Ask for approval before changing workflow permissions, secrets, or performing destructive operations.
 
-### Instruksi agent yang bisa ditempel ke OpenCode
+### Agent instructions for OpenCode
 
-``` text
-Gunakan GitHub CLI (`gh`) untuk mengendalikan pipeline Android CI.
+```text
+Use GitHub CLI (`gh`) to control the Android CI pipeline.
 
-Setelah perubahan kode:
-1. Jalankan pemeriksaan lokal yang relevan.
-2. Periksa git diff dan pastikan tidak ada secret.
-3. Commit dan push ke branch kerja yang benar.
-4. Jalankan workflow android-ci.yml.
-5. Tunggu hasil menggunakan gh run watch.
-6. Jika gagal, unduh dan baca log yang relevan.
-7. Lakukan maksimal 3 iterasi perbaikan otomatis.
-8. Jika berhasil, unduh artifact android-arm64-apk dan
-   android-test-results.
-9. Periksa laporan tes dan screenshot jika model vision tersedia.
-10. Laporkan status build, test, lokasi APK, dan masalah tersisa.
+After changing code:
+1. Run relevant local checks.
+2. Review git diff and verify that no secrets are included.
+3. Commit and push to the correct working branch.
+4. Trigger android-ci.yml.
+5. Wait for completion using gh run watch.
+6. If the run fails, download and inspect the relevant logs.
+7. Perform no more than 3 automatic repair iterations.
+8. If successful, download android-arm64-apk and android-test-results.
+9. Inspect test reports and screenshots if vision capabilities are available.
+10. Report build status, test status, APK location, and remaining issues.
 
-Jangan pernah menaruh API key atau credential dalam repository publik.
-Jangan mengklaim tes visual berhasil jika screenshot tidak diperiksa.
-Jangan mengklaim ARM64 tervalidasi hanya karena tes emulator x86_64 lulus.
+Never commit API keys or credentials to a public repository.
+Never claim that visual testing passed unless the screenshots were actually inspected.
+Never claim ARM64 has been validated solely because x86_64 emulator tests passed.
 ```
 
-## 10. Keamanan repository publik
+## 10. Public Repository Security
 
--   Jangan commit API key, token, keystore, password signing, atau file
-    `.env`.
--   Jangan menjalankan workflow dari pull request tidak tepercaya dengan
-    secret yang sensitif.
--   Gunakan `permissions: contents: read` sebagai default minimum.
--   Untuk release signing, gunakan secret khusus dan workflow terpisah.
--   Jangan mengunggah file lokal atau konfigurasi pribadi sebagai
-    artifact.
--   Ingat bahwa source code pada repository publik dapat dibaca siapa
-    saja.
+- Never commit API keys, access tokens, signing keystores, signing passwords, or `.env` files.
+- Do not expose sensitive secrets to workflows triggered by untrusted pull requests.
+- Use the minimum required permissions, such as `contents: read`, by default.
+- Use dedicated secrets and a separate workflow for release signing.
+- Do not upload private local files or personal configuration as artifacts.
+- Remember that source code in a public repository is visible to everyone.
+- Treat downloaded build artifacts and logs as potentially sensitive if they contain paths, identifiers, or other environment details.
 
-## 11. Kuota dan batas penggunaan
+## 11. Quotas and Usage Limits
 
-GitHub Free memberikan kuota berbeda untuk repository publik dan privat.
-Runner standar GitHub-hosted pada repository publik tidak dikenai biaya
-menit Actions, tetapi penyimpanan artifact, batas konkurensi, dan
-kebijakan penggunaan tetap berlaku. Periksa halaman billing GitHub untuk
-ketentuan terbaru akunmu.
+GitHub Free has different usage rules for public and private repositories. Standard GitHub-hosted runners for public repositories are generally not charged by Actions minutes, but artifact storage, retention, concurrency, and acceptable-use policies still apply.
 
-## 12. Checklist implementasi
+Check GitHub's current billing and Actions documentation before relying on a specific quota or limit. These policies can change.
 
--   [ ] Buat repository GitHub publik.
--   [ ] Push proyek Android dan Gradle Wrapper.
--   [ ] Sesuaikan versi JDK, AGP, Gradle, SDK, NDK dengan proyek.
--   [ ] Tambahkan `.github/workflows/android-ci.yml`.
--   [ ] Tambahkan minimal satu unit test.
--   [ ] Tambahkan minimal satu instrumented test.
--   [ ] Jalankan workflow manual dengan `gh`.
--   [ ] Pastikan artifact APK ARM64 terbuat.
--   [ ] Pastikan emulator test berhasil.
--   [ ] Pastikan screenshot dan Logcat terunggah.
--   [ ] Hubungkan proses ini dengan OpenCode.
+## 12. Implementation Checklist
 
-------------------------------------------------------------------------
+- [ ] Create a public GitHub repository.
+- [ ] Push the Android project and Gradle Wrapper.
+- [ ] Pin compatible JDK, AGP, Gradle, SDK, and NDK versions.
+- [ ] Decide and document Rust/Cargo/NDK integration.
+- [ ] Add `.github/workflows/android-ci.yml`.
+- [ ] Add at least one unit test.
+- [ ] Add at least one instrumented Android test.
+- [ ] Add Rust-specific target/build checks.
+- [ ] Run the workflow manually using `gh`.
+- [ ] Verify that the ARM64 APK artifact is produced.
+- [ ] Verify that emulator tests pass.
+- [ ] Verify that screenshots and Logcat are uploaded.
+- [ ] Test the ARM64 APK on a physical ARM64 Android device.
+- [ ] Connect the workflow to the OpenCode process.
 
-**Status rancangan:** siap dijadikan baseline implementasi, tetapi belum
-diverifikasi pada repository proyek tertentu. Build pertama harus
-dianggap sebagai validasi konfigurasi; sesuaikan task Gradle, versi
-toolchain, dan pengujian dengan source code aktual.
+---
+
+**Design status:** This document is a baseline implementation template. It has not been validated against the actual Rusty repository. Treat the first workflow run as a configuration validation step. Adapt Gradle tasks, Rust target configuration, toolchain versions, and tests to the actual source code.
