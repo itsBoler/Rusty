@@ -18,3 +18,6 @@ captures/
 
 # Superpowers scratch
 .superpowers/
+
+# Phase 2 toolchain build output
+/dist/

@@ -1,0 +1,63 @@
+name: Toolchain Release
+
+# Manual only. Repackages the pinned Termux Android-native Rust toolchain into a
+# downloadable bundle the app installs into filesDir. See
+# docs/superpowers/specs/2026-12-09-phase-2-toolchain-design.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rust_version:
+        description: "Rust version to bundle (must match the app constant)"
+        required: true
+        default: "1.100.1"
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: Build toolchain bundle (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [aarch64, x86_64]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build bundle
+        run: |
+          python3 tools/toolchain/make_bundle.py \
+            --abi "${{ matrix.abi }}" \
+            --rust-version "${{ inputs.rust_version }}" \
+            --out-dir dist
+
+      - name: Report bundle
+        run: |
+          ls -lh dist
+          cat dist/*.sha256
+          python3 - <<'PY'
+          import glob, zipfile
+          z = zipfile.ZipFile(glob.glob("dist/*.zip")[0])
+          names = z.namelist()
+          print("entries:", len(names))
+          for req in ("bin/rustc", "bin/cargo", "bin/clang", "bin/ld.lld", "rusty-manifest.json"):
+              print(f"  {req}: {'present' if req in names else 'MISSING'}")
+          PY
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: rusty-toolchain-${{ matrix.abi }}
+          path: dist/rusty-toolchain-*.zip*
+          if-no-files-found: error
+          retention-days: 7
