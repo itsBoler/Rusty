@@ -246,14 +246,13 @@ jobs:
           force-avd-creation: true
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # NOTE: the runner executes each line of `script` as a SEPARATE
+          # `/usr/bin/sh -c`, so the retry loop and the diagnostic capture must be
+          # single lines. Diagnostics are captured here (while the emulator is
+          # alive); the test exit code is preserved via `$ok`.
           script: |
             chmod +x ./gradlew
-            for attempt in 1 2 3 4; do
-              ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64 && break
-              wait=$((attempt * 30))
-              echo "connectedDebugAndroidTest attempt $attempt failed; retrying in ${wait}s"
-              sleep "$wait"
-            done
+            ok=1; for attempt in 1 2 3 4; do ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64 && { ok=0; break; }; wait=$((attempt*30)); echo "connectedDebugAndroidTest attempt $attempt failed; retrying in ${wait}s"; sleep "$wait"; done; mkdir -p artifacts/screenshots artifacts/app-files; adb logcat -d > artifacts/logcat.txt || true; adb exec-out screencap -p > artifacts/screenshots/emulator.png || true; adb pull /sdcard/Android/data/org.rusty.app/files/ artifacts/app-files/ || true; echo "=== POC result ==="; cat artifacts/app-files/files/poc/result.txt 2>/dev/null || echo "(no POC result file)"; exit $ok
 
       - name: Capture emulator diagnostics
         if: always()
