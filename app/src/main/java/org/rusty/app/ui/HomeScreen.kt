@@ -13,6 +13,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,7 +32,7 @@ enum class ExecutionMode(val label: String) {
 }
 
 @Composable
-fun HomeScreen(controller: ExecutionController) {
+fun HomeScreen(controller: ExecutionController, onOpenValidation: () -> Unit = {}) {
     val state by controller.state.collectAsState()
     val output by controller.output.collectAsState()
     var mode by remember { mutableStateOf(ExecutionMode.Rust) }
@@ -85,6 +86,11 @@ fun HomeScreen(controller: ExecutionController) {
         Spacer(Modifier.height(8.dp))
 
         TerminalView(output, Modifier.fillMaxWidth().weight(1f))
+
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onOpenValidation) {
+            Text("Developer: Phase 2.5 validation")
+        }
     }
 }
 

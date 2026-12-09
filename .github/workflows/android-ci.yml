@@ -131,6 +131,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Build ARM64 instrumentation test APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebugAndroidTest -PtargetAbis=arm64-v8a
+
+      - name: Upload ARM64 test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-test-apk
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
   # Runs the Rust test suite and the end-to-end smoke test on the host (glibc).
   rust-tests:
     name: Rust host tests
@@ -226,6 +239,44 @@ jobs:
           path: dist/rusty-toolchain-*.zip*
           if-no-files-found: error
           retention-days: 7
+
+  # Downloads the version-matched Phase 2.5 set for phone-only physical validation:
+  # debug APK + instrumentation test APK + aarch64 toolchain bundle + SHA256SUMS.
+  phase25-package:
+    name: Phase 2.5 ARM64 set
+    needs: [build-android, toolchain-bundle]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: set
+          pattern: "android-arm64-*"
+          merge-multiple: true
+
+      - name: Download aarch64 toolchain bundle
+        uses: actions/download-artifact@v4
+        with:
+          path: set
+          name: rusty-toolchain-aarch64
+          merge-multiple: true
+
+      - name: Assemble version-matched set + checksums
+        run: |
+          cd set
+          ls -la
+          sha256sum *.apk *.zip | tee SHA256SUMS
+          cd ..
+          zip -r rusty-phase25-arm64.zip set
+          ls -lh rusty-phase25-arm64.zip
+
+      - name: Upload Phase 2.5 set
+        uses: actions/upload-artifact@v4
+        with:
+          name: rusty-phase25-arm64
+          path: rusty-phase25-arm64.zip
+          if-no-files-found: error
+          retention-days: 14
 
   emulator-test:
     name: Unit + Android Emulator Tests
@@ -361,7 +412,7 @@ jobs:
           # app stays installed and its in-test screenshot/POC files can be
           # retrieved with `run-as`. The test exit code is preserved via `$ok`.
           script: |
-            ok=1; ZIP=$(basename $(ls dist/*.zip)); SHA=$(cut -d' ' -f1 dist/*.sha256); echo "ZIP=$ZIP SHA=$SHA"; adb install -r -t app/build/outputs/apk/debug/app-debug.apk && adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && { adb shell am instrument -w -e package org.rusty.app -e toolchainUrl "http://10.0.2.2:8765/$ZIP" -e toolchainSha "$SHA" org.rusty.app.test/androidx.test.runner.AndroidJUnitRunner > instrumentation.log 2>&1; grep -q "OK (" instrumentation.log && ok=0 || ok=1; }; mkdir -p artifacts/screenshots artifacts/logs; cp instrumentation.log artifacts/logs/ || true; adb logcat -d > artifacts/logcat.txt || true; adb exec-out screencap -p > artifacts/screenshots/emulator-end.png || true; adb shell run-as org.rusty.app ls -R files || true; adb exec-out run-as org.rusty.app cat files/screenshots/main-activity.png > artifacts/screenshots/main-activity.png || true; adb exec-out run-as org.rusty.app cat files/poc/result.txt > artifacts/poc-result.txt || true; adb exec-out run-as org.rusty.app cat files/rusty/e2e-success.txt > artifacts/e2e-success.txt || true; adb exec-out run-as org.rusty.app cat files/rusty/e2e-error.txt > artifacts/e2e-error.txt || true; adb exec-out run-as org.rusty.app cat files/rusty/e2e-stop.txt > artifacts/e2e-stop.txt || true; echo "=== E2E SUCCESS ==="; cat artifacts/e2e-success.txt 2>/dev/null || echo "(none)"; echo "=== instrumentation tail ==="; tail -8 instrumentation.log; exit $ok
+            ok=1; ZIP=$(basename $(ls dist/*.zip)); SHA=$(cut -d' ' -f1 dist/*.sha256); echo "ZIP=$ZIP SHA=$SHA"; adb install -r -t app/build/outputs/apk/debug/app-debug.apk && adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && { adb shell am instrument -w -e package org.rusty.app -e toolchainUrl "http://10.0.2.2:8765/$ZIP" -e toolchainSha "$SHA" org.rusty.app.test/androidx.test.runner.AndroidJUnitRunner > instrumentation.log 2>&1; grep -q "OK (" instrumentation.log && ok=0 || ok=1; }; mkdir -p artifacts/screenshots artifacts/logs; cp instrumentation.log artifacts/logs/ || true; adb logcat -d > artifacts/logcat.txt || true; adb exec-out screencap -p > artifacts/screenshots/emulator-end.png || true; adb shell run-as org.rusty.app ls -R files || true; adb exec-out run-as org.rusty.app cat files/screenshots/main-activity.png > artifacts/screenshots/main-activity.png || true; adb exec-out run-as org.rusty.app cat files/poc/result.txt > artifacts/poc-result.txt || true; adb exec-out run-as org.rusty.app cat files/validation-it/e2e-success.txt > artifacts/e2e-success.txt || true; adb exec-out run-as org.rusty.app cat files/validation-it/e2e-error.txt > artifacts/e2e-error.txt || true; adb exec-out run-as org.rusty.app cat files/validation-it/e2e-stop.txt > artifacts/e2e-stop.txt || true; echo "=== E2E SUCCESS ==="; cat artifacts/e2e-success.txt 2>/dev/null || echo "(none)"; echo "=== instrumentation tail ==="; tail -8 instrumentation.log; exit $ok
 
       - name: Capture emulator diagnostics
         if: always()

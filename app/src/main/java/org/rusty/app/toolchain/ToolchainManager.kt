@@ -28,6 +28,10 @@ class ToolchainManager(
         val abi: String,
         val rustVersion: String,
     ) {
+        /** Rust target triple for this ABI. */
+        val triple: String
+            get() = if (abi == "aarch64") "aarch64-linux-android" else "x86_64-linux-android"
+
         val rustc: File get() = File(prefix, "bin/rustc")
         val cargo: File get() = File(prefix, "bin/cargo")
         /** Termux's `ndk-sysroot` package installs here. */

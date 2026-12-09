@@ -1,75 +1,120 @@
-# Phase 2.5 — Physical ARM64 Validation
+# Phase 2.5 — Physical ARM64 Validation (phone-only)
 
-**Status: artifacts + procedure ready; physical-device execution PENDING.**
-Do not claim `arm64-v8a` support until the procedure below is run on a real device
-and the on-device tests pass. Emulator (x86_64) results are **not** evidence for
-ARM64.
+**Status: artifacts + phone-only procedure ready; device execution PENDING.**
+Do not claim `arm64-v8a` support until this is run on a real device and passes.
+The x86_64 emulator test remains a permanent CI regression.
 
-## What is automated
+## Two ways to run it
 
-The same instrumented test that proves the x86_64 pipeline (`OnDeviceCompileTest`)
-selects the device ABI at runtime (`Build.SUPPORTED_ABIS` → `aarch64` on an ARM64
-device) and covers:
+- **A. In-app self-test (recommended, phone-only).** No PC, no ADB, no host, no HTTP
+  server. The app imports the bundle from the system file picker and runs the whole
+  pipeline itself.
+- **B. ADB instrumentation.** Only if you have a host with `adb` (or on-device ADB
+  tooling with shell privileges). Provided for completeness.
 
-- toolchain download → **sha256 verify** → extract into `filesDir`;
-- **APK↔bundle compatibility** (`rusty-manifest.json` rustVersion + abi must match);
-- `cargo`/`rustc` compile → `clang`+`ld.lld` link → `dlopen` → execute;
-- compiler diagnostics (invalid program → `E0308`, no library);
-- **Stop** on a long-running *compiled* program;
-- metrics written to `files/rusty/e2e-*.txt`.
+## What's in the version-matched set (one download)
 
-The x86_64 variant remains a permanent CI regression test.
+CI job `phase25-package` publishes **`rusty-phase25-arm64`** containing:
 
-## Artifacts (from a green CI run)
-
-```bash
-RUN=<run-id>
-gh run download $RUN -n android-arm64-debug-apk -D artifacts/apk        # app-debug.apk (arm64-v8a)
-gh run download $RUN -n rusty-toolchain-aarch64 -D artifacts/toolchain  # rusty-toolchain-aarch64-1.100.1.zip
-# The androidTest APK is produced by the emulator job; build it locally if needed:
-./gradlew assembleDebugAndroidTest -PtargetAbis=arm64-v8a
+```
+set/app-debug.apk                        # Rusty debug APK (arm64-v8a, installable)
+set/app-debug-androidTest.apk            # instrumented test APK (arm64-v8a)
+set/rusty-toolchain-aarch64-1.100.1.zip  # on-device Rust toolchain (aarch64)
+set/SHA256SUMS                           # sha256 of each file above
 ```
 
-## Procedure
+All from the **same CI run/commit**, so the APK, test APK, and toolchain are
+version-matched (`RUST_VERSION = 1.100.1`). The app additionally re-checks the
+bundle's `rusty-manifest.json` (`rustVersion` + `abi`) and refuses a mismatch.
+
+> GitHub Actions artifacts require being signed in to GitHub in the browser (or
+> `gh run download <run> -n rusty-phase25-arm64` from Termux). Extract the inner
+> `set/` zip with the phone's Files app.
+
+## A. Phone-only procedure (recommended)
+
+1. Download `rusty-phase25-arm64.zip` (GitHub → Actions → run → Artifacts) and
+   extract it. You get the `set/` folder above.
+2. Install `app-debug.apk` (allow "install unknown apps" for your browser/Files app).
+3. Open **Rusty** → tap **“Developer: Phase 2.5 validation”**.
+4. Copy the `rusty-toolchain-aarch64-1.100.1.zip` line from `SHA256SUMS` and paste the
+   **SHA-256** into the field.
+5. Tap **“Pick + install toolchain bundle”** → choose the aarch64 toolchain `.zip`.
+   The app copies it, verifies the SHA-256, extracts it into an isolated directory,
+   and checks version/ABI compatibility. Logs show install time + sizes.
+6. Tap **“Compile → execute”**. Expect status **Success** and output
+   `Hello from on-device Rusty!` / `Result: 30`.
+7. Tap **“Compile long → Stop”**, then **Stop**. Expect status **Stopped**.
+8. Tap **“Share report”** and send the log back for the validation record.
+
+The same screen also proves installation, verification, compilation, linking,
+loading, execution, diagnostics (the compile output includes any `rustc`
+diagnostics), and Stop.
+
+### How staging works without a PC or HTTP server
+
+The app reads the toolchain zip **directly from the file you pick** via the Android
+Storage Access Framework (`ACTION_OPEN_DOCUMENT`). No network server is involved.
+
+If you *want* HTTP staging, it must run on a reachable host. On the same phone you
+can serve the file with, e.g., Termux (`python3 -m http.server 8765`) and point a
+URL importer at `http://127.0.0.1:8765/…`; but **do not assume `adb reverse`** — it
+only works with a separate host running `adb`. The file-picker path needs neither.
+
+## B. ADB instrumentation (if you have a host)
 
 ```bash
-scripts/phase2_5_arm64_test.sh \
-  artifacts/apk/app-debug.apk \
-  app/build/outputs/apk/androidTest/debug/app-debug-androidTest-arm64-v8a.apk \
-  artifacts/toolchain/rusty-toolchain-aarch64-1.100.1.zip
+# From the extracted set/:
+APK=set/app-debug.apk
+TEST=set/app-debug-androidTest.apk
+ZIP=set/rusty-toolchain-aarch64-1.100.1.zip
+SHA=$(sha256sum "$ZIP" | cut -d' ' -f1)
+adb install -r -t "$APK"
+adb install -r -t "$TEST"
+python3 -m http.server 8765 --directory "$(dirname "$ZIP")" &   # host
+adb reverse tcp:8765 tcp:8765
+adb shell am instrument -w -e package org.rusty.app \
+  -e toolchainUrl "http://127.0.0.1:8765/$(basename "$ZIP")" \
+  -e toolchainSha "$SHA" \
+  org.rusty.app.test/androidx.test.runner.AndroidJUnitRunner
+adb exec-out run-as org.rusty.app cat files/validation-it/e2e-success.txt > e2e-success.txt
+adb exec-out run-as org.rusty.app cat files/validation-it/e2e-stop.txt    > e2e-stop.txt
 ```
 
-The script installs both APKs, serves the bundle on the host and exposes it to the
-device via `adb reverse tcp:8765 tcp:8765` (the app downloads from
-`http://127.0.0.1:8765/...`, allowed only in debug builds), runs the instrumented
-pipeline, and pulls `e2e-success.txt`, `e2e-error.txt`, `e2e-stop.txt`, and logcat
-into `./artifacts`.
+Or use `scripts/phase2_5_arm64_test.sh` with the three files.
 
-## Version compatibility
+### Manual fallback if instrumentation cannot launch
 
-The app pins `ToolchainManager.RUST_VERSION` (`1.100.1`). `ToolchainManager` reads
-the bundle's `rusty-manifest.json` and **refuses** a bundle whose `rustVersion` or
-`abi` does not match the app/device. Unit tests cover version and ABI mismatch.
-To change the Rust version, update `RUST_VERSION` in the app **and** rebuild the
-bundle with the same `--rust-version`.
+There is no shell dependency in path A. If ADB/instrumentation isn't available (the
+usual case on a phone), **use the in-app validation (path A)** — it runs the exact
+same compile→link→load→execute→Stop pipeline inside the app and lets you share the
+result. If even the in-app flow is blocked, the logs on the screen are the fallback
+record.
 
-## Compatibility / restrictions to verify per device
+## Data safety — no user data is touched
 
-- **Android 12+** (`minSdk 31`, `targetSdk 35` unchanged). No `targetSdk` downgrade.
-- **ABI** `arm64-v8a` only for the shipping APK.
+- In-app validation uses **`filesDir/validation/`** only (toolchain, projects,
+  `target/`, cargo cache, `report.txt`).
+- The instrumented test uses **`filesDir/validation-it/`**.
+- Neither touches `filesDir/rusty/` (the normal toolchain) or any future user
+  project storage; project dirs are only ever deleted *inside* these validation
+  roots. Uninstalling the debug build removes only that app's own data.
+
+## Compatibility / restrictions to record per device
+
+- **Android 12+** (`minSdk 31`, `targetSdk 35`, unchanged).
+- **ABI** `arm64-v8a`.
+- **Storage:** bundle ~465 MB zipped, **~1.52 GB extracted** — allow ≥ ~1.7 GB free.
 - **W^X:** the app never `exec`s from `filesDir`; it uses `/system/bin/linker64` +
-  wrapper launchers in `nativeLibraryDir`. If an OEM/SELinux policy blocks
-  `linker64 <filesDir-binary>` or `dlopen` of a `filesDir` `.so`, the pipeline
-  fails — record the device and the exact error.
-- **Storage:** the bundle is ~465 MB compressed, **~1.52 GB extracted**; allow
-  ≥ ~1.7 GB free on internal storage.
-- **Not supported yet:** crates with build scripts / C dependencies (they `exec`
-  arbitrary files from `filesDir`); wgpu.
-- Record: extracted size, free storage, install time, compile time, app memory.
+  `nativeLibraryDir` wrappers (`librusty_rustc/linker/lld`). If an OEM/SELinux
+  policy blocks this, record the device and exact error.
+- **Not supported yet:** build-script / C-dependency crates (they `exec` arbitrary
+  `filesDir` files); wgpu.
 
 ## Recording the result
 
-Attach `artifacts/e2e-success.txt`, `e2e-stop.txt`, `instrumentation.log`, and the
-device model/OS. Only after `OK (n tests)` on the device may ARM64 support be
-claimed; then update `PRD.md` and the design docs from "pending" to "verified"
-with the device and metrics.
+Send back: the shared report (or `validation/report.txt`), the emulator-equivalent
+`e2e-success.txt`/`e2e-stop.txt`, device model + OS build, and the measured
+install/compile times and storage. Only after the device reports **Success** and
+**Stopped** may ARM64 support be claimed; then update `PRD.md` and the design docs
+from “pending” to “verified”.

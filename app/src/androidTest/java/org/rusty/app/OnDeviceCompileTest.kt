@@ -46,8 +46,11 @@ class OnDeviceCompileTest {
 
     private fun context() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /** Isolated root so the test never touches existing Rusty user data. */
+    private fun validationRoot() = File(context().filesDir, "validation-it")
+
     private fun writeResults(name: String) {
-        val out = File(context().filesDir, "rusty/$name")
+        val out = File(validationRoot(), name)
         out.parentFile?.mkdirs()
         out.writeText(results.toString())
     }
@@ -85,7 +88,7 @@ class OnDeviceCompileTest {
     private fun ensureToolchain(): ToolchainManager.Installed {
         val (url, sha) = argsOrSkip()
         val abi = abi()
-        val manager = ToolchainManager(context().filesDir, abi)
+        val manager = ToolchainManager(validationRoot(), abi)
         if (!manager.isInstalled()) {
             val zip = File(context().cacheDir, "rusty-toolchain.zip")
             val t0 = System.currentTimeMillis()
@@ -143,8 +146,8 @@ class OnDeviceCompileTest {
             nativeLibDir = nativeDir,
             clangTarget = "${triple(abi)}31",
             triple = triple(abi),
-            targetDir = File(context().filesDir, "rusty/target/$abi"),
-            cargoHome = File(context().filesDir, "rusty/cargo"),
+            targetDir = File(validationRoot(), "target/$abi"),
+            cargoHome = File(validationRoot(), "cargo"),
         )
     }
 
@@ -159,7 +162,7 @@ class OnDeviceCompileTest {
         record("sysroot/usr/lib/${triple(abi)} ls: ${File(prefix, "sysroot/usr/lib/${triple(abi)}").list()?.joinToString(",")}")
         record("lib/clang ls: ${File(prefix, "lib/clang").list()?.joinToString(",")}")
         record("bin/ld.lld exists=${File(prefix, "bin/ld.lld").isFile} bin/clang exists=${File(prefix, "bin/clang").isFile}")
-        val project = File(context().filesDir, "projects/hello")
+        val project = File(validationRoot(), "projects/hello")
 
         writeProject(
             project,
@@ -207,7 +210,7 @@ class OnDeviceCompileTest {
     @Test
     fun compileErrorProducesDiagnostic() = runBlocking {
         val toolchain = ensureToolchain()
-        val project = File(context().filesDir, "projects/broken")
+        val project = File(validationRoot(), "projects/broken")
         writeProject(
             project,
             """
@@ -230,7 +233,7 @@ class OnDeviceCompileTest {
     @Test
     fun stopCompiledProgram() = runBlocking {
         val toolchain = ensureToolchain()
-        val project = File(context().filesDir, "projects/spin")
+        val project = File(validationRoot(), "projects/spin")
         writeProject(
             project,
             """
