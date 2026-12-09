@@ -376,12 +376,15 @@ Full rationale and trade-offs are recorded in
 - **ABI scope:** user code targets `arm64-v8a` only; `x86_64` is built solely for
   emulator testing.
 
-**Verification status (2026-12-09):** the `.so`/`dlopen`/ABI mechanism, ARM64
-cross-compile, APK packaging, and loader unit tests are verified. Loading a
-compiled `.so` from `filesDir` is **assumed, not yet verified** (pending an
-on-device POC covering Android 14+ read-only dynamic-code-loading), and wgpu
-rendering is not implemented. See
-`docs/superpowers/specs/2026-12-09-rusty-architecture-design.md` §6.1.
+**Verification status (2026-12-09, updated):** verified on the `x86_64` API 35
+emulator: a bundled Rust program executes inside the app (host `dlopen`s the
+`.so`, stdout reaches the UI, exit code 0); Stop terminates it without crashing
+the app; `MainActivity` launches and renders; and a compiler-produced `.so` can be
+`dlopen`ed from app-private `filesDir` (writable and read-only), while `exec` from
+`filesDir` fails with `EACCES` (W^X). Still unverified: on-device compilation (no
+toolchain yet — the app runs a **prebuilt bundled** program, not arbitrary user
+code), `arm64-v8a` physical-device behavior, and wgpu rendering (not implemented).
+See `docs/superpowers/specs/2026-12-09-rusty-architecture-design.md` §6.1.
 
 ---
 

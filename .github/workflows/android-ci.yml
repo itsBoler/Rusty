@@ -252,7 +252,7 @@ jobs:
           # alive); the test exit code is preserved via `$ok`.
           script: |
             chmod +x ./gradlew
-            ok=1; for attempt in 1 2 3 4; do ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64 && { ok=0; break; }; wait=$((attempt*30)); echo "connectedDebugAndroidTest attempt $attempt failed; retrying in ${wait}s"; sleep "$wait"; done; mkdir -p artifacts/screenshots artifacts/app-files; adb logcat -d > artifacts/logcat.txt || true; adb exec-out screencap -p > artifacts/screenshots/emulator.png || true; adb shell "ls -laR /sdcard/Android/data/org.rusty.app/files" || true; adb pull /sdcard/Android/data/org.rusty.app/files artifacts/app-files || adb pull /storage/emulated/0/Android/data/org.rusty.app/files artifacts/app-files || true; echo "=== POC result ==="; cat artifacts/app-files/poc/result.txt 2>/dev/null || echo "(no POC result file)"; exit $ok
+            ok=1; for attempt in 1 2 3 4; do ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64 && { ok=0; break; }; wait=$((attempt*30)); echo "connectedDebugAndroidTest attempt $attempt failed; retrying in ${wait}s"; sleep "$wait"; done; mkdir -p artifacts/screenshots; adb logcat -d > artifacts/logcat.txt || true; adb exec-out screencap -p > artifacts/screenshots/emulator-end.png || true; adb shell run-as org.rusty.app ls -R files || true; adb exec-out run-as org.rusty.app cat files/screenshots/main-activity.png > artifacts/screenshots/main-activity.png || true; adb exec-out run-as org.rusty.app cat files/poc/result.txt > artifacts/poc-result.txt || true; echo "=== POC result ==="; cat artifacts/poc-result.txt 2>/dev/null || echo "(no POC result file)"; exit $ok
 
       - name: Capture emulator diagnostics
         if: always()

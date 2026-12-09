@@ -97,7 +97,7 @@ class FilesDirLoadingPocTest {
         }
         record("exec(filesDir) -> ${execResult.exceptionOrNull()?.let { it::class.java.simpleName + ": " + it.message } ?: "started, exit=${execResult.getOrNull()}"}")
 
-        val outFile = File(context.getExternalFilesDir(null), "poc/result.txt")
+        val outFile = File(context.filesDir, "poc/result.txt")
         outFile.parentFile?.mkdirs()
         outFile.writeText(results.toString())
         Log.i(TAG, "RUSTY_POC_RESULT written to ${outFile.absolutePath}")

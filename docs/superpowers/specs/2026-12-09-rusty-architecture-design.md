@@ -290,22 +290,31 @@ build or an emulator launch is not evidence that Rust execution or wgpu works.
   `librusty_runtime.so` (Android aarch64 PIE, interpreter `/system/bin/linker64`)
   and `libhello.so`/`libspin.so` (Android aarch64 shared objects, NDK r28c), and
   the release APK contains them under `lib/arm64-v8a/`.
-- **Process plumbing (host side).** The request argv, stdio inheritance, exit-code
-  propagation, and SIGTERM→SIGKILL stop are implemented and unit-tested with a fake
-  process.
-- **MainActivity launch + Compose rendering + in-test screenshot** on the x86_64
-  emulator (`AppLaunchTest`, Compose test rule).
+- **A Rust program executes inside the Android app** (x86_64, API 35 emulator).
+  `TerminalRunTest.runsBundledSampleAndShowsOutput` passes: the app launches the
+  host, the host `dlopen`s the bundled `libhello.so`, `rusty_entry` runs, real
+  stdout (`Hello from Rusty!`, `Result: 30`) reaches the Kotlin UI, and the exit
+  code is 0.
+- **Stop works and does not crash the app.** `TerminalRunTest.stopTerminatesRunningProgram`
+  passes; the previously observed `IOException: Stream closed` crash on Stop was a
+  real bug and is fixed.
+- **`MainActivity` launch + Compose rendering + in-test screenshot.**
+  `AppLaunchTest` passes on the emulator and captures a screenshot from the running
+  app.
+- **Loading a compiler-produced `.so` from app-private `filesDir` works**
+  (API 35 x86_64 emulator, `FilesDirLoadingPocTest`): `dlopen` from `filesDir`
+  **succeeded for both a writable and a read-only copy**, through the native host
+  and through `System.load`. Executing a binary from `filesDir` **failed with
+  `EACCES` (error=13, permission denied)**, confirming W^X blocks `exec` but not
+  dynamic loading. So the intended on-device-built-library location is viable.
 
 ### Assumed — under verification
 
-- **Executing the bundled program inside the Android app** (`TerminalRunTest`).
-  Until this passes on the emulator, "the app runs a Rust program" is unproven.
-- **Loading a compiled `.so` from `filesDir`** (the intended location for
-  on-device–built libraries). SELinux retains `file:execute` on `app_data_file`
-  for `targetSdk >= 29`, which *suggests* `dlopen` is allowed, but the linker
-  namespace and Android 14+ read-only dynamic-code-loading rules may still block
-  it. `FilesDirLoadingPocTest` records the actual writable/read-only result on
-  API 35.
+- **On-device compilation.** There is no toolchain on the device yet; the app runs
+  a **prebuilt bundled** program, not arbitrary user code compiled on the phone.
+- **ARM64 physical-device behavior.** All on-device results above are from an
+  `x86_64` emulator; they do not prove `arm64-v8a` execution or real-device GPU
+  behavior.
 - **wgpu rendering.** Not implemented. No adapter/device/surface code exists yet.
 
 ### Compliant alternatives if `filesDir` loading is blocked

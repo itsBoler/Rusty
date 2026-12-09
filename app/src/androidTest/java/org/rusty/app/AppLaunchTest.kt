@@ -35,7 +35,7 @@ class AppLaunchTest {
         // Capture a screenshot while the app is visibly on screen.
         val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val file = File(context.getExternalFilesDir(null), "screenshots/main-activity.png")
+        val file = File(context.filesDir, "screenshots/main-activity.png")
         file.parentFile?.mkdirs()
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
