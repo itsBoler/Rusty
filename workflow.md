@@ -372,6 +372,12 @@ from `android-ci.yml` because the toolchain bundle is large and changes rarely.
 > Sourcing the Android-host `rustc` is the project's primary technical risk; see
 > the design document (D6) for the evaluation order.
 
+**Phase 2 toolchain jobs (2026-12-09):** `android-ci.yml` now has a
+`toolchain-bundle` job that runs `tools/toolchain/make_bundle.py` for `aarch64`
+and `x86_64` and uploads `rusty-toolchain-<abi>` artifacts (the app installs these
+into `filesDir`). `toolchain-release.yml` is the manual, release-asset equivalent
+(only dispatchable once present on the default branch).
+
 ## 7. Instrumented Tests
 
 Ensure `app/build.gradle.kts` includes the required test dependencies:

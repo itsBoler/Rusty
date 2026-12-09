@@ -122,3 +122,24 @@ Using the **x86_64** Termux toolchain so it runs on the emulator:
 - Cross-targeting anything other than `aarch64-linux-android` (device) and
   `x86_64-linux-android` (emulator test).
 - Cloud compilation/execution.
+
+## 11. Implementation status (2026-12-09)
+
+**Verified**
+- `tools/toolchain/make_bundle.py` + `android-ci` `toolchain-bundle` job produce
+  installable bundles for both ABIs (`bin/rustc`, `bin/cargo`, `bin/clang`,
+  `bin/ld.lld`, `rusty-manifest.json`; 465–467 MB zipped). Symlinks (e.g.
+  `clang→clang-21`, `ld.lld→lld`) are dereferenced into real files for the zip.
+- Wrapper launchers build for Android and are packaged in the APK
+  (`librusty_rustc.so`, `librusty_linker.so`, 360 KB each); their argv construction
+  has 4 passing unit tests.
+- `ToolchainManager` (atomic install, sha256 verify, zip-slip guard),
+  `DiagnosticParser` (cargo JSON → diagnostics), and `Builder` (cargo invocation +
+  environment, wrapper wiring, `.so` discovery) pass JVM unit tests.
+
+**Not yet verified (the remaining Phase-2 proof)**
+- A real on-device `compile → .so → run` cycle. Requires staging a ~465 MB bundle
+  (~1.5 GB installed) onto the emulator (planned: local HTTP via `10.0.2.2` or
+  `adb` staging) and confirming `rustc` runs from the relocated prefix through
+  `/system/bin/linker64`, plus resolving the emulator storage budget.
+- Physical `arm64-v8a` device support (emulator results are not evidence for it).
