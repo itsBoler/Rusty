@@ -80,7 +80,7 @@ pub fn build_exec_argv(cfg: &LaunchConfig, mode: Mode, args: &[String]) -> Vec<S
             argv.push(format!("--sysroot={}", cfg.ndk_sysroot.display()));
             argv.push(format!("--ld-path={}", cfg.lld.display()));
             if let Some(res) = &cfg.clang_resource_dir {
-                argv.push(format!("--resource-dir={}", res.display()));
+                argv.push(format!("-resource-dir={}", res.display()));
             }
             argv.push(format!(
                 "-L{}/usr/lib/{}",
@@ -135,7 +135,7 @@ mod tests {
     fn linker_mode_sets_resource_dir_sysroot_and_lld() {
         let argv = build_exec_argv(&cfg(), Mode::Linker, &["-o".into(), "out".into()]);
         assert!(argv[1].ends_with("/bin/clang"));
-        assert!(argv.contains(&"--resource-dir=/prefix/lib/clang/21".to_string()));
+        assert!(argv.contains(&"-resource-dir=/prefix/lib/clang/21".to_string()));
         assert!(argv.contains(&"-L/prefix/sysroot/usr/lib/x86_64-linux-android".to_string()));
         assert!(argv.contains(&"--ld-path=/data/app/lib/x86_64/librusty_lld.so".to_string()));
     }
