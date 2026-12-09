@@ -141,8 +141,9 @@ mod tests {
         assert!(argv[1].ends_with("/bin/clang"));
         assert!(argv.contains(&"-resource-dir=/prefix/lib/clang/21".to_string()));
         assert!(argv.contains(&"-L/prefix/sysroot/usr/lib/x86_64-linux-android".to_string()));
-        assert!(argv.contains(&"-L/prefix/lib".to_string()));
-        assert!(argv.contains(&"-B/prefix/lib".to_string()));
+        let prefix = "/data/user/0/org.rusty.app/files/rusty/toolchain/1.100.1/x86_64";
+        assert!(argv.contains(&format!("-B{prefix}/lib")));
+        assert!(argv.contains(&format!("-L{prefix}/lib")));
         assert!(argv.contains(&"--ld-path=/data/app/lib/x86_64/librusty_lld.so".to_string()));
     }
 
