@@ -101,6 +101,7 @@ class FilesDirLoadingPocTest {
         outFile.parentFile?.mkdirs()
         outFile.writeText(results.toString())
         Log.i(TAG, "RUSTY_POC_RESULT written to ${outFile.absolutePath}")
+        Unit
     }
 
     private companion object {

@@ -89,12 +89,17 @@ class ExecutionController(
 
     private suspend fun append(stream: InputStream) {
         val buffer = ByteArray(BUFFER_SIZE)
-        while (true) {
-            val read = stream.read(buffer)
-            if (read < 0) break
-            if (read == 0) continue
-            val chunk = String(buffer, 0, read, Charsets.UTF_8)
-            outputMutex.withLock { _output.value += chunk }
+        try {
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                val chunk = String(buffer, 0, read, Charsets.UTF_8)
+                outputMutex.withLock { _output.value += chunk }
+            }
+        } catch (error: Exception) {
+            // The pipe closes when the process ends (for example on Stop). That is
+            // expected, not a failure: stop draining instead of crashing the app.
         }
     }
 
