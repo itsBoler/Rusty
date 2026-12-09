@@ -227,6 +227,37 @@ class OnDeviceCompileTest {
         writeResults("e2e-error.txt")
     }
 
+    @Test
+    fun stopCompiledProgram() = runBlocking {
+        val toolchain = ensureToolchain()
+        val project = File(context().filesDir, "projects/spin")
+        writeProject(
+            project,
+            """
+            fn main() {
+                println!("compiled program running");
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+            """.trimIndent() + "\n",
+        )
+
+        val result = Builder(buildEnv(toolchain, abi())).compile(project)
+        record("stop-test compile success=${result.success}")
+        assertTrue("spin compile failed:\n${result.output.takeLast(1500)}", result.success)
+
+        val runtimeLib = File(context().applicationInfo.nativeLibraryDir, "librusty_runtime.so")
+        val controller = ExecutionController(runtimeLib, result.sharedLibrary!!)
+        controller.runSample()
+        withTimeout(30_000) { controller.state.first { it == ExecutionState.Running } }
+        controller.stop()
+        val state = withTimeout(15_000) { controller.state.first { it is ExecutionState.Finished } }
+        record("stop compiled program -> $state")
+        assertTrue("expected Finished after Stop, got $state", state is ExecutionState.Finished)
+        writeResults("e2e-stop.txt")
+    }
+
     private companion object {
         const val TAG = "RustyE2E"
     }

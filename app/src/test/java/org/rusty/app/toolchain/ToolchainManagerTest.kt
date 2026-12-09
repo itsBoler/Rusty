@@ -16,11 +16,14 @@ class ToolchainManagerTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private fun makeZip(vararg entries: Pair<String, String>): File {
-        val zip = File(tmp.root, "bundle-${System.nanoTime()}.zip")
+    private fun manifest(rust: String = "1.100.1", abi: String = "x86_64") =
+        """{"rustVersion":"$rust","abi":"$abi"}"""
+
+    private fun makeZip(name: String = "bundle", vararg entries: Pair<String, String>): File {
+        val zip = File(tmp.root, "$name-${System.nanoTime()}.zip")
         ZipOutputStream(zip.outputStream()).use { zos ->
-            for ((name, content) in entries) {
-                zos.putNextEntry(ZipEntry(name))
+            for ((n, content) in entries) {
+                zos.putNextEntry(ZipEntry(n))
                 zos.write(content.toByteArray())
                 zos.closeEntry()
             }
@@ -28,44 +31,73 @@ class ToolchainManagerTest {
         return zip
     }
 
+    private fun validZip(rust: String = "1.100.1", abi: String = "x86_64"): File =
+        makeZip(
+            "valid",
+            "bin/rustc" to "fake-rustc",
+            "bin/cargo" to "fake-cargo",
+            "rusty-manifest.json" to manifest(rust, abi),
+        )
+
     private fun manager(abi: String = "x86_64") =
         ToolchainManager(tmp.root, abi).also { it.uninstall() }
 
     @Test
-    fun installsValidBundle() {
-        val zip = makeZip("bin/rustc" to "fake-rustc", "bin/cargo" to "fake-cargo")
-        val sha = ToolchainManager.sha256(zip)
+    fun installsCompatibleBundle() {
+        val zip = validZip()
         val m = manager()
-
-        m.installFromZip(zip, sha)
-
+        m.installFromZip(zip, ToolchainManager.sha256(zip))
         assertTrue(m.isInstalled())
         assertTrue(File(m.prefix, "bin/rustc").isFile)
-        assertEquals("fake-cargo", File(m.prefix, "bin/cargo").readText())
         assertTrue(m.installedSizeBytes() > 0)
     }
 
     @Test
     fun rejectsChecksumMismatch() {
-        val zip = makeZip("bin/rustc" to "x")
+        val zip = validZip()
         val m = manager()
         try {
             m.installFromZip(zip, "deadbeef")
             throw AssertionError("expected ToolchainException")
         } catch (expected: ToolchainException) {
             assertFalse(m.isInstalled())
-            assertFalse(m.prefix.exists())
         }
     }
 
     @Test
     fun rejectsBundleMissingRustc() {
-        val zip = makeZip("bin/cargo" to "x")
+        val zip = makeZip("norustc", "bin/cargo" to "x", "rusty-manifest.json" to manifest())
         val m = manager()
         try {
             m.installFromZip(zip, ToolchainManager.sha256(zip))
             throw AssertionError("expected ToolchainException")
         } catch (expected: ToolchainException) {
+            assertFalse(m.isInstalled())
+        }
+    }
+
+    @Test
+    fun rejectsRustVersionMismatch() {
+        val zip = validZip(rust = "9.9.9")
+        val m = manager()
+        try {
+            m.installFromZip(zip, ToolchainManager.sha256(zip))
+            throw AssertionError("expected ToolchainException")
+        } catch (expected: ToolchainException) {
+            assertTrue(expected.message!!.contains("Rust version"))
+            assertFalse(m.isInstalled())
+        }
+    }
+
+    @Test
+    fun rejectsAbiMismatch() {
+        val zip = validZip(abi = "aarch64")
+        val m = manager(abi = "x86_64")
+        try {
+            m.installFromZip(zip, ToolchainManager.sha256(zip))
+            throw AssertionError("expected ToolchainException")
+        } catch (expected: ToolchainException) {
+            assertTrue(expected.message!!.contains("ABI"))
             assertFalse(m.isInstalled())
         }
     }

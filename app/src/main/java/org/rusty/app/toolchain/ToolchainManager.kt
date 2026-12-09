@@ -4,6 +4,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
+import org.json.JSONObject
 
 /** Thrown when a toolchain bundle cannot be installed. */
 class ToolchainException(message: String) : Exception(message)
@@ -70,12 +71,37 @@ class ToolchainManager(
             temp.deleteRecursively()
             throw ToolchainException("Bundle is missing bin/rustc; refusing to install.")
         }
+        verifyManifest(temp)
 
         prefix.deleteRecursively()
         prefix.parentFile?.mkdirs()
         if (!temp.renameTo(prefix)) {
             temp.deleteRecursively()
             throw ToolchainException("Could not move toolchain into place at ${prefix.path}")
+        }
+    }
+
+    /**
+     * Refuse a bundle whose Rust version or ABI does not match this app.
+     * The manifest is written by `tools/toolchain/make_bundle.py`.
+     */
+    private fun verifyManifest(dir: File) {
+        val manifest = File(dir, "rusty-manifest.json")
+        if (!manifest.isFile) throw ToolchainException("Bundle is missing rusty-manifest.json.")
+        val json = try {
+            JSONObject(manifest.readText())
+        } catch (e: Exception) {
+            throw ToolchainException("Bundle manifest is unreadable: ${e.message}")
+        }
+        val bundleRust = json.optString("rustVersion")
+        val bundleAbi = json.optString("abi")
+        if (bundleRust != rustVersion) {
+            throw ToolchainException(
+                "Bundle Rust version $bundleRust does not match app $rustVersion.",
+            )
+        }
+        if (bundleAbi != abi) {
+            throw ToolchainException("Bundle ABI $bundleAbi does not match device ABI $abi.")
         }
     }
 

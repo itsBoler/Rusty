@@ -396,6 +396,13 @@ Measured: bundle 487 MB, extracted 1.52 GB, install 15 s. **Not verified:** phys
 dependencies, and wgpu. See
 `docs/superpowers/specs/2026-12-09-phase-2-toolchain-design.md` §11.
 
+**Phase 2.5 status (2026-12-09, pending physical device):** an installable
+`arm64-v8a` debug APK and a matching `aarch64` toolchain bundle are produced by CI;
+the app enforces APK↔bundle version/ABI compatibility via `rusty-manifest.json`;
+and `scripts/phase2_5_arm64_test.sh` + `docs/phase-2.5-arm64-validation.md` provide
+a reproducible procedure. **Physical ARM64 support is NOT claimed** until that
+procedure passes on a real device (`OK (n tests)` + Stop + metrics).
+
 ---
 
 ## 7. Security and Stability
