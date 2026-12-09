@@ -273,6 +273,60 @@ UI (Compose)                      Project Manager        Toolchain Manager
 
 ---
 
+## 6.1 Verification Status (as of 2026-12-09)
+
+This project distinguishes **verified** behavior from **assumed** behavior. An APK
+build or an emulator launch is not evidence that Rust execution or wgpu works.
+
+### Verified (with evidence)
+
+- **User programs are `.so` (cdylib) loaded by `dlopen`.** `rusty-runtime` uses
+  `libloading::Library::new` (`loader.rs`); `readelf` on the built APK shows
+  `libhello.so` exporting `rusty_abi_version` and `rusty_entry`.
+- **Loader behavior on Linux (x86_64 and ARM64 hosts).** `cargo test --workspace`
+  covers: successful load/run, missing library, missing symbol, ABI mismatch,
+  non-zero exit + stderr, and large-output no-deadlock.
+- **ARM64 cross-compile and packaging.** CI builds
+  `librusty_runtime.so` (Android aarch64 PIE, interpreter `/system/bin/linker64`)
+  and `libhello.so`/`libspin.so` (Android aarch64 shared objects, NDK r28c), and
+  the release APK contains them under `lib/arm64-v8a/`.
+- **Process plumbing (host side).** The request argv, stdio inheritance, exit-code
+  propagation, and SIGTERM→SIGKILL stop are implemented and unit-tested with a fake
+  process.
+- **MainActivity launch + Compose rendering + in-test screenshot** on the x86_64
+  emulator (`AppLaunchTest`, Compose test rule).
+
+### Assumed — under verification
+
+- **Executing the bundled program inside the Android app** (`TerminalRunTest`).
+  Until this passes on the emulator, "the app runs a Rust program" is unproven.
+- **Loading a compiled `.so` from `filesDir`** (the intended location for
+  on-device–built libraries). SELinux retains `file:execute` on `app_data_file`
+  for `targetSdk >= 29`, which *suggests* `dlopen` is allowed, but the linker
+  namespace and Android 14+ read-only dynamic-code-loading rules may still block
+  it. `FilesDirLoadingPocTest` records the actual writable/read-only result on
+  API 35.
+- **wgpu rendering.** Not implemented. No adapter/device/surface code exists yet.
+
+### Compliant alternatives if `filesDir` loading is blocked
+
+None of these require lowering `targetSdk`:
+
+1. **Custom linker namespace + `android_dlopen_ext`.** The native host creates a
+   namespace that permits `filesDir` (`android_create_namespace` /
+   `ANDROID_DLEXT_USE_NAMESPACE`, NDK `<android/dlext.h>`) and loads the library
+   through it. This is the supported mechanism for loading libraries from
+   non-standard directories.
+2. **`memfd_create` + `android_dlopen_ext`.** Copy the library into an anonymous
+   `memfd` and load it via `/proc/self/fd/<n>`, never touching a writable path.
+3. **Ship the runtime host as a native library and load user modules through it
+   using (1)**, rather than relying on the default namespace.
+
+The POC result determines which, if any, is required; the ADR and PRD are updated
+to reflect measured behavior.
+
+---
+
 ## 7. Phased Delivery
 
 - **P0 — Foundation & CI green.** Gradle/Compose app, Rust workspace (`rusty`,

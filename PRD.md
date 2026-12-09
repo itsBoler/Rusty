@@ -376,6 +376,13 @@ Full rationale and trade-offs are recorded in
 - **ABI scope:** user code targets `arm64-v8a` only; `x86_64` is built solely for
   emulator testing.
 
+**Verification status (2026-12-09):** the `.so`/`dlopen`/ABI mechanism, ARM64
+cross-compile, APK packaging, and loader unit tests are verified. Loading a
+compiled `.so` from `filesDir` is **assumed, not yet verified** (pending an
+on-device POC covering Android 14+ read-only dynamic-code-loading), and wgpu
+rendering is not implemented. See
+`docs/superpowers/specs/2026-12-09-rusty-architecture-design.md` §6.1.
+
 ---
 
 ## 7. Security and Stability

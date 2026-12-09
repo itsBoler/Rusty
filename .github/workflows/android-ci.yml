@@ -1,8 +1,12 @@
 name: Android CI
 
 on:
+  # Push to main (post-merge) and pull requests for any branch. Deliberately not
+  # both push+PR for the same feature branch: running one commit twice
+  # concurrently doubles Maven Central traffic and triggers HTTP 429 (observed
+  # across multiple runs). workflow_dispatch covers manual runs.
   push:
-    branches: [main, phase-1-foundation]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -86,10 +90,11 @@ jobs:
       - name: Build ARM64 release APK
         run: |
           chmod +x ./gradlew
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4; do
             ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a && break
-            echo "gradle attempt $attempt failed (possible Maven 429); retrying in 20s"
-            sleep 20
+            wait=$((attempt * 30))
+            echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
+            sleep "$wait"
           done
           find app/build/outputs/apk -name '*.apk'
 
@@ -211,11 +216,21 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x ./gradlew
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4; do
             ./gradlew --no-daemon testDebugUnitTest && break
-            echo "gradle attempt $attempt failed (possible Maven 429); retrying in 20s"
-            sleep 20
+            wait=$((attempt * 30))
+            echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
+            sleep "$wait"
           done
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 666 /dev/kvm || true
+          ls -l /dev/kvm
 
       - name: Run Android Emulator tests
         uses: reactivecircus/android-emulator-runner@v2
@@ -227,15 +242,17 @@ jobs:
           cores: 2
           ram-size: 2048M
           disable-animations: true
+          disable-linux-hw-accel: false
           force-avd-creation: true
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             chmod +x ./gradlew
-            for attempt in 1 2 3; do
+            for attempt in 1 2 3 4; do
               ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64 && break
-              echo "connectedDebugAndroidTest attempt $attempt failed; retrying in 20s"
-              sleep 20
+              wait=$((attempt * 30))
+              echo "connectedDebugAndroidTest attempt $attempt failed; retrying in ${wait}s"
+              sleep "$wait"
             done
 
       - name: Capture emulator diagnostics
