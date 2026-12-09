@@ -87,10 +87,9 @@ jobs:
           cp target/aarch64-linux-android/release/libspin.so "$DEST/libspin.so"
           cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_rustc.so"
           cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_linker.so"
+          cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_lld.so"
           ls -l "$DEST"
 
-      - name: Fetch lld (arm64-v8a)
-        run: python3 tools/toolchain/fetch_lld.py --abi aarch64 --out app/src/main/jniLibs/arm64-v8a/liblld.so
 
       - name: Build ARM64 release APK
         run: |
@@ -265,10 +264,9 @@ jobs:
           cp target/x86_64-linux-android/release/libspin.so "$DEST/libspin.so"
           cp target/x86_64-linux-android/release/rusty-launcher "$DEST/librusty_rustc.so"
           cp target/x86_64-linux-android/release/rusty-launcher "$DEST/librusty_linker.so"
+          cp target/x86_64-linux-android/release/rusty-launcher "$DEST/librusty_lld.so"
           ls -l "$DEST"
 
-      - name: Fetch lld (x86_64)
-        run: python3 tools/toolchain/fetch_lld.py --abi x86_64 --out app/src/main/jniLibs/x86_64/liblld.so
 
       - name: Run unit tests
         run: |

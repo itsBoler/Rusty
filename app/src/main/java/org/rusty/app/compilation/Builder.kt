@@ -54,7 +54,7 @@ object CargoCommand {
         "RUSTY_TOOLCHAIN_PREFIX" to env.toolchain.prefix.absolutePath,
         "RUSTY_CLANG_TARGET" to env.clangTarget,
         "RUSTY_NDK_SYSROOT" to env.toolchain.ndkSysroot.absolutePath,
-        "RUSTY_LLD_PATH" to File(env.nativeLibDir, "liblld.so").absolutePath,
+        "RUSTY_LLD_PATH" to File(env.nativeLibDir, "librusty_lld.so").absolutePath,
         // Cargo -> rustc and rustc -> linker both go through our wrappers.
         "RUSTC" to File(env.nativeLibDir, "librusty_rustc.so").absolutePath,
         targetLinkerVar(env.triple) to File(env.nativeLibDir, "librusty_linker.so").absolutePath,
