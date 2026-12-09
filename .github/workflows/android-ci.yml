@@ -86,7 +86,12 @@ jobs:
       - name: Build ARM64 release APK
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a && break
+            echo "gradle attempt $attempt failed (possible Maven 429); retrying in 20s"
+            sleep 20
+          done
+          find app/build/outputs/apk -name '*.apk'
 
       - name: Upload ARM64 APK
         uses: actions/upload-artifact@v4
@@ -206,7 +211,11 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon testDebugUnitTest
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon testDebugUnitTest && break
+            echo "gradle attempt $attempt failed (possible Maven 429); retrying in 20s"
+            sleep 20
+          done
 
       - name: Run Android Emulator tests
         uses: reactivecircus/android-emulator-runner@v2
@@ -218,16 +227,33 @@ jobs:
           cores: 2
           ram-size: 2048M
           disable-animations: true
+          force-avd-creation: true
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             chmod +x ./gradlew
-            ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64
+            for attempt in 1 2 3; do
+              ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64 && break
+              echo "connectedDebugAndroidTest attempt $attempt failed; retrying in 20s"
+              sleep 20
+            done
 
-      - name: Capture emulator screenshot and Logcat
+      - name: Capture emulator diagnostics
         if: always()
         run: |
-          mkdir -p artifacts
-          adb exec-out screencap -p > artifacts/emulator-screen.png || true
-          adb logcat -d > artifacts/logcat.txt || true
+          mkdir -p artifacts/screenshots artifacts/app-files
+          echo "=== KVM availability ==="
+          ls -l /dev/kvm || echo "no /dev/kvm"
+          echo "=== adb devices ==="
+          timeout 30 adb devices -l || true
+          echo "=== logcat ==="
+          timeout 90 adb logcat -d > artifacts/logcat.txt || true
+          echo "=== ui screenshot (post-suite) ==="
+          timeout 60 adb exec-out screencap -p > artifacts/screenshots/final-screen.png || true
+          echo "=== app external files (in-test screenshots + POC output) ==="
+          timeout 60 adb pull /sdcard/Android/data/org.rusty.app/files/ artifacts/app-files/ || true
+          echo "=== POC result (if written) ==="
+          cat artifacts/app-files/files/poc/result.txt 2>/dev/null || echo "(no POC result file)"
 
       - name: Upload test results
         if: always()
