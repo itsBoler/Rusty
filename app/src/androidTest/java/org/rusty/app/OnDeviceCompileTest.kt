@@ -46,8 +46,8 @@ class OnDeviceCompileTest {
 
     private fun context() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun writeResults() {
-        val out = File(context().filesDir, "rusty/e2e-result.txt")
+    private fun writeResults(name: String) {
+        val out = File(context().filesDir, "rusty/$name")
         out.parentFile?.mkdirs()
         out.writeText(results.toString())
     }
@@ -191,7 +191,7 @@ class OnDeviceCompileTest {
         assertTrue("expected success, got $state\n$output", state is ExecutionState.Finished && state.isSuccess)
         assertTrue("missing program output:\n$output", output.contains("Result: 30"))
 
-        writeResults()
+        writeResults("e2e-success.txt")
     }
 
     @Test
@@ -214,7 +214,7 @@ class OnDeviceCompileTest {
 
         assertFalse("expected a failed build", result.success)
         assertTrue("expected at least one compiler diagnostic", result.diagnostics.any { it.level == "error" })
-        writeResults()
+        writeResults("e2e-error.txt")
     }
 
     private companion object {
