@@ -78,13 +78,15 @@ jobs:
         run: |
           export NDK="${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK}"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
-          cargo build --release --target aarch64-linux-android -p rusty-runtime -p hello -p spin
+          cargo build --release --target aarch64-linux-android -p rusty-runtime -p hello -p spin -p rusty-launcher
 
           DEST=../app/src/main/jniLibs/arm64-v8a
           mkdir -p "$DEST"
           cp target/aarch64-linux-android/release/rusty-runtime "$DEST/librusty_runtime.so"
           cp target/aarch64-linux-android/release/libhello.so "$DEST/libhello.so"
           cp target/aarch64-linux-android/release/libspin.so "$DEST/libspin.so"
+          cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_rustc.so"
+          cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_linker.so"
           ls -l "$DEST"
 
       - name: Build ARM64 release APK
@@ -204,13 +206,15 @@ jobs:
         run: |
           export NDK="${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK}"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android31-clang"
-          cargo build --release --target x86_64-linux-android -p rusty-runtime -p hello -p spin
+          cargo build --release --target x86_64-linux-android -p rusty-runtime -p hello -p spin -p rusty-launcher
 
           DEST=../app/src/main/jniLibs/x86_64
           mkdir -p "$DEST"
           cp target/x86_64-linux-android/release/rusty-runtime "$DEST/librusty_runtime.so"
           cp target/x86_64-linux-android/release/libhello.so "$DEST/libhello.so"
           cp target/x86_64-linux-android/release/libspin.so "$DEST/libspin.so"
+          cp target/x86_64-linux-android/release/rusty-launcher "$DEST/librusty_rustc.so"
+          cp target/x86_64-linux-android/release/rusty-launcher "$DEST/librusty_linker.so"
           ls -l "$DEST"
 
       - name: Run unit tests
