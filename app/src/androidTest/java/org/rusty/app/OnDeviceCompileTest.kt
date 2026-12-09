@@ -65,10 +65,20 @@ class OnDeviceCompileTest {
     }
 
     private fun download(url: String, dest: File) {
-        (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 120_000
-        }.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
+        var last: Exception? = null
+        repeat(4) { attempt ->
+            try {
+                (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 180_000
+                }.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
+                return
+            } catch (e: Exception) {
+                last = e
+                Thread.sleep(2_000L * (attempt + 1))
+            }
+        }
+        throw last ?: IllegalStateException("download failed")
     }
 
     /** Install the toolchain on first use; returns the installed toolchain. */

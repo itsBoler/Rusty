@@ -294,6 +294,14 @@ jobs:
           python3 tools/toolchain/make_bundle.py --abi x86_64 --rust-version 1.100.1 --out-dir dist
           ls -lh dist; cat dist/*.sha256
 
+      - name: Serve toolchain bundle over HTTP
+        run: |
+          # Serves dist/ on the host; the emulator reaches it at http://10.0.2.2:8765.
+          nohup python3 -m http.server 8765 --directory dist > /tmp/http.log 2>&1 &
+          sleep 2
+          curl -fsS "http://127.0.0.1:8765/$(basename $(ls dist/*.zip))" -o /dev/null && echo "http server up"
+          cat /tmp/http.log | head
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -324,7 +332,7 @@ jobs:
           # app stays installed and its in-test screenshot/POC files can be
           # retrieved with `run-as`. The test exit code is preserved via `$ok`.
           script: |
-            ok=1; nohup python3 -m http.server 8765 --directory dist >/tmp/http.log 2>&1 & sleep 3; ZIP=$(basename $(ls dist/*.zip)); SHA=$(cut -d' ' -f1 dist/*.sha256); echo "serving $ZIP sha=$SHA"; adb install -r -t app/build/outputs/apk/debug/app-debug.apk && adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && { adb shell am instrument -w -e package org.rusty.app -e toolchainUrl "http://10.0.2.2:8765/$ZIP" -e toolchainSha "$SHA" org.rusty.app.test/androidx.test.runner.AndroidJUnitRunner > instrumentation.log 2>&1; grep -q "OK (" instrumentation.log && ok=0 || ok=1; }; mkdir -p artifacts/screenshots artifacts/logs; cp instrumentation.log artifacts/logs/ || true; adb logcat -d > artifacts/logcat.txt || true; adb exec-out screencap -p > artifacts/screenshots/emulator-end.png || true; adb shell run-as org.rusty.app ls -R files || true; adb exec-out run-as org.rusty.app cat files/screenshots/main-activity.png > artifacts/screenshots/main-activity.png || true; adb exec-out run-as org.rusty.app cat files/poc/result.txt > artifacts/poc-result.txt || true; adb exec-out run-as org.rusty.app cat files/rusty/e2e-success.txt > artifacts/e2e-success.txt || true; adb exec-out run-as org.rusty.app cat files/rusty/e2e-error.txt > artifacts/e2e-error.txt || true; echo "=== E2E SUCCESS ==="; cat artifacts/e2e-success.txt 2>/dev/null || echo "(none)"; echo "=== E2E ERROR ==="; cat artifacts/e2e-error.txt 2>/dev/null || echo "(none)"; echo "=== instrumentation tail ==="; tail -8 instrumentation.log; exit $ok
+            ok=1; ZIP=$(basename $(ls dist/*.zip)); SHA=$(cut -d' ' -f1 dist/*.sha256); echo "ZIP=$ZIP SHA=$SHA"; adb install -r -t app/build/outputs/apk/debug/app-debug.apk && adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && { adb shell am instrument -w -e package org.rusty.app -e toolchainUrl "http://10.0.2.2:8765/$ZIP" -e toolchainSha "$SHA" org.rusty.app.test/androidx.test.runner.AndroidJUnitRunner > instrumentation.log 2>&1; grep -q "OK (" instrumentation.log && ok=0 || ok=1; }; mkdir -p artifacts/screenshots artifacts/logs; cp instrumentation.log artifacts/logs/ || true; adb logcat -d > artifacts/logcat.txt || true; adb exec-out screencap -p > artifacts/screenshots/emulator-end.png || true; adb shell run-as org.rusty.app ls -R files || true; adb exec-out run-as org.rusty.app cat files/screenshots/main-activity.png > artifacts/screenshots/main-activity.png || true; adb exec-out run-as org.rusty.app cat files/poc/result.txt > artifacts/poc-result.txt || true; adb exec-out run-as org.rusty.app cat files/rusty/e2e-success.txt > artifacts/e2e-success.txt || true; adb exec-out run-as org.rusty.app cat files/rusty/e2e-error.txt > artifacts/e2e-error.txt || true; echo "=== E2E SUCCESS ==="; cat artifacts/e2e-success.txt 2>/dev/null || echo "(none)"; echo "=== instrumentation tail ==="; tail -8 instrumentation.log; exit $ok
 
       - name: Capture emulator diagnostics
         if: always()
