@@ -199,6 +199,13 @@ Rusty must provide integration between:
 
 On Android, rendering must use a compatible native surface and correctly handle the Android application lifecycle.
 
+**Resolution (2026-12-09):** Rusty owns the `ANativeWindow` (from a `SurfaceView`).
+The compiled program is loaded as a shared library (`cdylib`) into Rusty's process
+and receives the window through a Rusty-provided API; wgpu creates its surface from
+that window handle. Surface create/resize/destroy and activity pause/resume are
+forwarded to the program. A standalone executable cannot own an on-screen surface,
+so this integration is mandatory.
+
 #### Graphics viewport
 
 The graphics output must appear in a dedicated viewport.
@@ -341,6 +348,34 @@ Uses wgpu for GPU rendering.
 
 The backend must select a graphics backend based on the device's capabilities and the wgpu version in use.
 
+### G. Confirmed Architecture Decisions (2026-12-09)
+
+These decisions resolve the platform-level questions the original PRD left open.
+Full rationale and trade-offs are recorded in
+`docs/superpowers/specs/2026-12-09-rusty-architecture-design.md`.
+
+- **Distribution:** sideload / GitHub Releases, not Google Play. Google Play
+  forbids executing code compiled at runtime, which is the core of Rusty.
+- **Executing user code (W^X):** on-device compilation produces Android-native
+  **shared libraries (`cdylib`)** for `aarch64-linux-android`. They are loaded with
+  `dlopen()` from app-private storage, which remains permitted on modern
+  `targetSdk`. Direct `execve()` of files in app storage is blocked and is not used.
+- **Bundled native launcher:** `librusty_runtime.so` is packaged in `jniLibs/` and
+  executed from `nativeLibraryDir`. It is the process host for terminal programs
+  (`dlopen` the user library, call a stable ABI entry point, stream stdio).
+- **Stable execution ABI + wrapper:** a generated wrapper exposes a versioned C ABI
+  (`rusty_abi_version`, `rusty_entry`, `rusty_graphics_main`, `rusty_graphics_event`),
+  so ordinary `fn main()` programs run unmodified in the terminal runner.
+- **Toolchain:** an `aarch64-linux-android`-host `rustc` + `cargo` + NDK linker,
+  downloaded and checksum-verified on first run (not bundled, to keep the APK
+  small). Toolchain binaries and their child processes run via
+  `/system/bin/linker64` and an `LD_PRELOAD` exec shim.
+- **Graphics:** Rusty owns the `ANativeWindow`; the user `cdylib` is `dlopen`ed into
+  the app process and renders through wgpu into Rusty's viewport, driven by the
+  Android lifecycle. Graphics code is **not** isolated.
+- **ABI scope:** user code targets `arm64-v8a` only; `x86_64` is built solely for
+  emulator testing.
+
 ---
 
 ## 7. Security and Stability
@@ -356,6 +391,12 @@ Because Rusty executes user-provided code, process isolation and failure handlin
 - Rusty must not claim to provide a complete security sandbox until that mechanism has been implemented and tested.
 
 The MVP is intended for code that the user trusts.
+
+**Clarification (2026-12-09):** Terminal programs run in a separate process
+(crash-isolated and stoppable), but that process shares Rusty's UID and SELinux
+domain, so it is **not** a security boundary. Graphics programs are loaded directly
+into Rusty's own process and are **not** isolated at all. Rusty must describe its
+isolation accurately and must not label either mode a sandbox.
 
 ---
 
