@@ -154,7 +154,9 @@ def main() -> int:
 
     work = os.path.join(args.out_dir, "work", args.abi)
     prefix = os.path.join(work, "prefix")
+    stage = os.path.join(work, "stage")
     os.makedirs(prefix, exist_ok=True)
+    os.makedirs(stage, exist_ok=True)
 
     file_hashes: dict[str, str] = {}
     pkg_versions: dict[str, str] = {}
@@ -169,23 +171,53 @@ def main() -> int:
                 f.write(fetch(f"{args.repo_base}/{info['filename']}"))
         with open(deb_path, "rb") as f:
             deb = f.read()
-
         tar = deb_data_tar(deb)
-        for member in tar.getmembers():
-            if member.isdir():
-                continue
-            # Termux .debs store files under data/data/com.termux/files/usr/...
-            rel = strip_prefix(member.name, "com.termux/files/usr") or strip_prefix(member.name, "usr")
-            if rel is None:
+        # Extract to a shared staging tree, preserving symlinks on disk.
+        tar.extractall(stage, filter="tar")
+        tar.close()
+
+    # Locate the Termux $PREFIX (…/com.termux/files/usr) inside the staging tree.
+    termux_prefix = "/data/data/com.termux/files/usr"
+    src_usr = os.path.join(stage, termux_prefix.lstrip("/"))
+    if not os.path.isdir(src_usr):
+        candidates = [d for d, _s, _f in os.walk(stage)
+                      if os.path.basename(d) == "usr" and os.path.isdir(os.path.join(d, "bin"))]
+        if not candidates:
+            print("ERROR: could not locate the toolchain 'usr' prefix", file=sys.stderr)
+            return 1
+        src_usr = candidates[0]
+
+    def resolve_link(path: str) -> str | None:
+        """Follow a (possibly absolute Termux) symlink to a real file within stage."""
+        seen: set[str] = set()
+        cur = path
+        while os.path.islink(cur):
+            if cur in seen:
+                return None
+            seen.add(cur)
+            link = os.readlink(cur)
+            if link.startswith(termux_prefix):
+                cur = os.path.join(stage, link[len(termux_prefix):].lstrip("/"))
+            elif os.path.isabs(link):
+                return None
+            else:
+                cur = os.path.normpath(os.path.join(os.path.dirname(cur), link))
+        return cur if os.path.isfile(cur) else None
+
+    # Merge into the final prefix, dereferencing symlinks so the bundle is plain files.
+    for dirpath, dirnames, filenames in os.walk(src_usr, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        for fn in filenames:
+            p = os.path.join(dirpath, fn)
+            rel = os.path.relpath(p, src_usr)
+            real = resolve_link(p) if os.path.islink(p) else p
+            if real is None:
+                print(f"  warn: unresolved link skipped: {rel}", file=sys.stderr)
                 continue
             dest = os.path.join(prefix, rel)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
-            src = tar.extractfile(member)
-            if src is None:
-                continue
-            with open(dest, "wb") as f:
-                f.write(src.read())
-            os.chmod(dest, member.mode | 0o200)  # ensure owner-writable for now
+            with open(real, "rb") as fsrc, open(dest, "wb") as fdst:
+                fdst.write(fsrc.read())
 
     # Sanity check the essentials.
     for required in ("bin/rustc", "bin/cargo", "bin/clang", "bin/ld.lld"):
