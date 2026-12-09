@@ -1,0 +1,232 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, phase-1-foundation]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "17"
+  ANDROID_API: "35"
+  BUILD_TOOLS: "35.0.0"
+  ANDROID_NDK: "28.2.13676358"
+  CMAKE_VERSION: "3.22.1"
+
+jobs:
+  # Builds the ARM64 release APK. Runs on x86_64 because the Android SDK's build
+  # tools (sdkmanager, aapt2, d8) and the NDK's default host toolchain are x86_64
+  # binaries; see workflow.md for why the ARM64 runner cannot run them. The APK
+  # still contains arm64-v8a native libraries (Rust target aarch64-linux-android).
+  build-android:
+    name: Build ARM64 Release APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-${ANDROID_API}" \
+            "build-tools;${BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK}" \
+            "cmake;${CMAKE_VERSION}"
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - name: Build Rust native libraries (arm64-v8a)
+        working-directory: rust
+        env:
+          NDK: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK }}
+        run: |
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
+          cargo build --release --target aarch64-linux-android -p rusty-runtime -p hello -p spin
+
+          DEST=../app/src/main/jniLibs/arm64-v8a
+          mkdir -p "$DEST"
+          cp target/aarch64-linux-android/release/rusty-runtime "$DEST/librusty_runtime.so"
+          cp target/aarch64-linux-android/release/libhello.so "$DEST/libhello.so"
+          cp target/aarch64-linux-android/release/libspin.so "$DEST/libspin.so"
+          ls -l "$DEST"
+
+      - name: Build ARM64 release APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a
+
+      - name: Upload ARM64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # Runs the Rust test suite and the end-to-end smoke test on the host (glibc).
+  rust-tests:
+    name: Rust host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy rustfmt
+          rustup default stable
+
+      - name: Test
+        working-directory: rust
+        run: cargo test --workspace
+
+      - name: Smoke test (real sample program)
+        run: bash rust/scripts/smoke.sh
+
+  # Proves the Rust components build and pass their tests on an ARM64 host.
+  rust-arm64:
+    name: Rust tests (ARM64 host)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify ARM64 host architecture
+        run: |
+          uname -m
+          test "$(uname -m)" = "aarch64"
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Test
+        working-directory: rust
+        run: cargo test --workspace
+
+      - name: Smoke test
+        run: bash rust/scripts/smoke.sh
+
+  emulator-test:
+    name: Unit + Android Emulator Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-${ANDROID_API}" \
+            "build-tools;${BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK}" \
+            "cmake;${CMAKE_VERSION}"
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-linux-android
+
+      - name: Build Rust native libraries (x86_64)
+        working-directory: rust
+        env:
+          NDK: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK }}
+        run: |
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android31-clang"
+          cargo build --release --target x86_64-linux-android -p rusty-runtime -p hello -p spin
+
+          DEST=../app/src/main/jniLibs/x86_64
+          mkdir -p "$DEST"
+          cp target/x86_64-linux-android/release/rusty-runtime "$DEST/librusty_runtime.so"
+          cp target/x86_64-linux-android/release/libhello.so "$DEST/libhello.so"
+          cp target/x86_64-linux-android/release/libspin.so "$DEST/libspin.so"
+          ls -l "$DEST"
+
+      - name: Run unit tests
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Run Android Emulator tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          cores: 2
+          ram-size: 2048M
+          disable-animations: true
+          script: |
+            chmod +x ./gradlew
+            ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64
+
+      - name: Capture emulator screenshot and Logcat
+        if: always()
+        run: |
+          mkdir -p artifacts
+          adb exec-out screencap -p > artifacts/emulator-screen.png || true
+          adb logcat -d > artifacts/logcat.txt || true
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results
+          path: |
+            app/build/reports/**
+            app/build/test-results/**
+            app/build/outputs/androidTest-results/**
+            app/build/outputs/connected_android_test_additional_output/**
+            artifacts/**
+          if-no-files-found: warn
+          retention-days: 7

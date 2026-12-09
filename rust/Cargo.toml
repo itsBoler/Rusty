@@ -5,6 +5,7 @@ members = [
     "crates/rusty-runtime",
     "crates/rusty-wrapper",
     "examples/hello",
+    "examples/spin",
 ]
 
 [workspace.package]

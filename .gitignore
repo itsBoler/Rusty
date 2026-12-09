@@ -1,3 +1,20 @@
 # Rust / Cargo
 /rust/target/
 /rust/**/target/
+
+# Android / Gradle
+.gradle/
+build/
+/app/build/
+/local.properties
+/app/src/main/jniLibs/
+/app/src/main/assets/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# CI artifacts
+/artifacts/
+
+# Superpowers scratch
+.superpowers/
