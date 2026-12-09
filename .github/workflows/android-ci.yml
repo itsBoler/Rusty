@@ -210,6 +210,9 @@ jobs:
     name: Unit + Android Emulator Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Serialize after the APK build so the two Gradle jobs do not resolve Maven
+    # dependencies concurrently (which caused intermittent HTTP 429s).
+    needs: [build-android]
 
     steps:
       - name: Checkout

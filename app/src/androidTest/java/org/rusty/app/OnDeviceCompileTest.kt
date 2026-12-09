@@ -142,6 +142,13 @@ class OnDeviceCompileTest {
     fun compileLinkLoadExecuteOnDevice() = runBlocking {
         val toolchain = ensureToolchain()
         val abi = abi()
+        val prefix = toolchain.prefix
+        record("prefix ls: ${prefix.list()?.joinToString(",")}")
+        record("sysroot ls: ${File(prefix, "sysroot").list()?.joinToString(",")}")
+        record("sysroot/usr/lib ls: ${File(prefix, "sysroot/usr/lib").list()?.joinToString(",")}")
+        record("sysroot/usr/lib/${triple(abi)} ls: ${File(prefix, "sysroot/usr/lib/${triple(abi)}").list()?.joinToString(",")}")
+        record("lib/clang ls: ${File(prefix, "lib/clang").list()?.joinToString(",")}")
+        record("bin/ld.lld exists=${File(prefix, "bin/ld.lld").isFile} bin/clang exists=${File(prefix, "bin/clang").isFile}")
         val project = File(context().filesDir, "projects/hello")
 
         writeProject(

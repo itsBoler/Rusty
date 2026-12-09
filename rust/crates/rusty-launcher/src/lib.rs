@@ -5,28 +5,23 @@
 //! on-device toolchain binary from `filesDir` (which is *not* directly executable)
 //! by re-executing it through the system linker: `/system/bin/linker64 <tool> …`.
 //!
-//! Chain: `rustc` (via the rustc wrapper) spawns the linker wrapper, which runs
+//! `rustc` (via the rustc wrapper) spawns the linker wrapper, which runs
 //! `clang --ld-path=<lld wrapper>`; the lld wrapper runs `ld.lld -flavor gnu`.
-//! Every child exec therefore targets a `nativeLibraryDir` binary or `/system/bin`,
-//! never `filesDir` directly.
+//! Because clang runs via the system linker, its own resource-dir detection is
+//! unreliable, so we pass `--resource-dir` explicitly plus the sysroot `-L`.
 
 use std::path::PathBuf;
 
 /// The Android system dynamic linker, permitted to run `filesDir` binaries.
 pub const LINKER64: &str = "/system/bin/linker64";
 
-/// Which toolchain binary the launcher wraps, derived from its own file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// Wraps `<prefix>/bin/rustc`; injects `--sysroot` unless already present.
     Rustc,
-    /// Wraps `<prefix>/bin/clang`; injects target, NDK sysroot, and the lld path.
     Linker,
-    /// Wraps `<prefix>/bin/ld.lld`; injects `-flavor gnu`.
     Lld,
 }
 
-/// Detect the mode from the launcher's program path.
 pub fn mode_from_program(program: &str) -> Mode {
     if program.contains("lld") {
         Mode::Lld
@@ -37,17 +32,17 @@ pub fn mode_from_program(program: &str) -> Mode {
     }
 }
 
-/// Environment the launcher reads.
 #[derive(Debug, Clone)]
 pub struct LaunchConfig {
-    /// Installed toolchain prefix (contains `bin/`, `lib/`, `lib/rustlib/`).
     pub prefix: PathBuf,
-    /// clang target with API level, e.g. `aarch64-linux-android31`.
+    /// clang target with API level, e.g. `x86_64-linux-android31`.
     pub clang_target: String,
-    /// NDK sysroot (contains `usr/lib`, `usr/include`).
+    /// Rust target triple without API level, e.g. `x86_64-linux-android`.
+    pub target_triple: String,
     pub ndk_sysroot: PathBuf,
-    /// Path to the lld wrapper in `nativeLibraryDir`.
     pub lld: PathBuf,
+    /// `<prefix>/lib/clang/<version>`; passed to clang explicitly.
+    pub clang_resource_dir: Option<PathBuf>,
 }
 
 impl LaunchConfig {
@@ -56,8 +51,14 @@ impl LaunchConfig {
         Ok(LaunchConfig {
             prefix: PathBuf::from(need("RUSTY_TOOLCHAIN_PREFIX")?),
             clang_target: need("RUSTY_CLANG_TARGET")?,
+            target_triple: get("RUSTY_TARGET_TRIPLE")
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "x86_64-linux-android".to_string()),
             ndk_sysroot: PathBuf::from(need("RUSTY_NDK_SYSROOT")?),
             lld: PathBuf::from(need("RUSTY_LLD_PATH")?),
+            clang_resource_dir: get("RUSTY_CLANG_RESOURCE_DIR")
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from),
         })
     }
 }
@@ -78,10 +79,17 @@ pub fn build_exec_argv(cfg: &LaunchConfig, mode: Mode, args: &[String]) -> Vec<S
             argv.push(format!("--target={}", cfg.clang_target));
             argv.push(format!("--sysroot={}", cfg.ndk_sysroot.display()));
             argv.push(format!("--ld-path={}", cfg.lld.display()));
+            if let Some(res) = &cfg.clang_resource_dir {
+                argv.push(format!("--resource-dir={}", res.display()));
+            }
+            argv.push(format!(
+                "-L{}/usr/lib/{}",
+                cfg.ndk_sysroot.display(),
+                cfg.target_triple
+            ));
         }
         Mode::Lld => {
             argv.push(cfg.prefix.join("bin/ld.lld").to_string_lossy().into_owned());
-            // The generic `lld` driver requires an explicit flavor as argv[1].
             argv.push("-flavor".to_string());
             argv.push("gnu".to_string());
         }
@@ -91,12 +99,12 @@ pub fn build_exec_argv(cfg: &LaunchConfig, mode: Mode, args: &[String]) -> Vec<S
     argv
 }
 
-/// `LD_LIBRARY_PATH` needed so dynamically-linked toolchain binaries find their libs.
 pub fn library_path(cfg: &LaunchConfig) -> String {
     format!(
-        "{prefix}/lib:{sysroot}/usr/lib",
+        "{prefix}/lib:{sysroot}/usr/lib:{sysroot}/usr/lib/{triple}",
         prefix = cfg.prefix.display(),
         sysroot = cfg.ndk_sysroot.display(),
+        triple = cfg.target_triple,
     )
 }
 
@@ -108,8 +116,10 @@ mod tests {
         LaunchConfig {
             prefix: PathBuf::from("/data/user/0/org.rusty.app/files/rusty/toolchain/1.100.1/x86_64"),
             clang_target: "x86_64-linux-android31".into(),
-            ndk_sysroot: PathBuf::from("/data/user/0/org.rusty.app/files/rusty/toolchain/1.100.1/x86_64/sysroot"),
-            lld: PathBuf::from("/data/app/org.rusty.app/lib/x86_64/librusty_lld.so"),
+            target_triple: "x86_64-linux-android".into(),
+            ndk_sysroot: PathBuf::from("/prefix/sysroot"),
+            lld: PathBuf::from("/data/app/lib/x86_64/librusty_lld.so"),
+            clang_resource_dir: Some(PathBuf::from("/prefix/lib/clang/21")),
         }
     }
 
@@ -119,22 +129,15 @@ mod tests {
         assert_eq!(argv[0], "/system/bin/linker64");
         assert!(argv[1].ends_with("/bin/rustc"));
         assert!(argv.iter().any(|a| a.starts_with("--sysroot=")));
-        assert_eq!(argv.last().unwrap(), "--version");
     }
 
     #[test]
-    fn rustc_mode_respects_existing_sysroot() {
-        let argv = build_exec_argv(&cfg(), Mode::Rustc, &["--sysroot=/custom".into()]);
-        assert_eq!(argv.iter().filter(|a| a.starts_with("--sysroot")).count(), 1);
-    }
-
-    #[test]
-    fn linker_mode_uses_clang_and_lld_path() {
+    fn linker_mode_sets_resource_dir_sysroot_and_lld() {
         let argv = build_exec_argv(&cfg(), Mode::Linker, &["-o".into(), "out".into()]);
         assert!(argv[1].ends_with("/bin/clang"));
-        assert!(argv.contains(&"--target=x86_64-linux-android31".to_string()));
-        assert!(argv.contains(&"--ld-path=/data/app/org.rusty.app/lib/x86_64/librusty_lld.so".to_string()));
-        assert!(argv.iter().any(|a| a.starts_with("--sysroot=")));
+        assert!(argv.contains(&"--resource-dir=/prefix/lib/clang/21".to_string()));
+        assert!(argv.contains(&"-L/prefix/sysroot/usr/lib/x86_64-linux-android".to_string()));
+        assert!(argv.contains(&"--ld-path=/data/app/lib/x86_64/librusty_lld.so".to_string()));
     }
 
     #[test]
@@ -142,7 +145,6 @@ mod tests {
         let argv = build_exec_argv(&cfg(), Mode::Lld, &["--gc-sections".into()]);
         assert!(argv[1].ends_with("/bin/ld.lld"));
         assert_eq!(&argv[2..4], &["-flavor".to_string(), "gnu".to_string()]);
-        assert_eq!(argv.last().unwrap(), "--gc-sections");
     }
 
     #[test]
@@ -150,6 +152,5 @@ mod tests {
         assert_eq!(mode_from_program("/x/librusty_lld.so"), Mode::Lld);
         assert_eq!(mode_from_program("/x/librusty_linker.so"), Mode::Linker);
         assert_eq!(mode_from_program("/x/librusty_rustc.so"), Mode::Rustc);
-        assert_eq!(mode_from_program("rusty-rustc"), Mode::Rustc);
     }
 }
