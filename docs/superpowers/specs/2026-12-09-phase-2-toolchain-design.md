@@ -125,21 +125,70 @@ Using the **x86_64** Termux toolchain so it runs on the emulator:
 
 ## 11. Implementation status (2026-12-09)
 
-**Verified**
-- `tools/toolchain/make_bundle.py` + `android-ci` `toolchain-bundle` job produce
-  installable bundles for both ABIs (`bin/rustc`, `bin/cargo`, `bin/clang`,
-  `bin/ld.lld`, `rusty-manifest.json`; 465–467 MB zipped). Symlinks (e.g.
-  `clang→clang-21`, `ld.lld→lld`) are dereferenced into real files for the zip.
-- Wrapper launchers build for Android and are packaged in the APK
-  (`librusty_rustc.so`, `librusty_linker.so`, 360 KB each); their argv construction
-  has 4 passing unit tests.
-- `ToolchainManager` (atomic install, sha256 verify, zip-slip guard),
-  `DiagnosticParser` (cargo JSON → diagnostics), and `Builder` (cargo invocation +
-  environment, wrapper wiring, `.so` discovery) pass JVM unit tests.
+### VERIFIED end-to-end on the Android emulator (run 48342799288)
 
-**Not yet verified (the remaining Phase-2 proof)**
-- A real on-device `compile → .so → run` cycle. Requires staging a ~465 MB bundle
-  (~1.5 GB installed) onto the emulator (planned: local HTTP via `10.0.2.2` or
-  `adb` staging) and confirming `rustc` runs from the relocated prefix through
-  `/system/bin/linker64`, plus resolving the emulator storage budget.
-- Physical `arm64-v8a` device support (emulator results are not evidence for it).
+`OnDeviceCompileTest` (x86_64, API 35) passes with the existing Rusty runtime:
+
+1. Toolchain downloaded over HTTP from the CI host (`10.0.2.2:8765`), **sha256 verified**, extracted into app-private `filesDir`.
+2. `cargo`/`rustc` run **on-device** (from `filesDir` via `/system/bin/linker64` + wrapper
+   launchers), compiling a user `cdylib` for the device ABI.
+3. `clang` (driver) + `ld.lld -flavor gnu` link the `.so`.
+4. The `.so` is `dlopen`ed by `rusty_runtime` and executed; stdout captured; exit code 0.
+5. Compile-error path yields a real `E0308` diagnostic and no library.
+
+Measured (x86_64 emulator, 4 cores, 6 GB disk image):
+
+| Metric | Value |
+|---|---|
+| Bundle download | 69.8 s / 487 MB |
+| Install (extract) | 15.3 s |
+| Extracted size | **1,524,569,265 B ≈ 1.52 GB** |
+| Free storage after install | 3.36 GB of 6.23 GB |
+| Compile (hello cdylib) | 0.40 s (cargo + rustc + link) |
+| App process PSS | ~58 MB (compiler child peak not sampled) |
+| Runtime heap max | 192 MB |
+| Executed output | `Hello from on-device Rusty!` / `Result: 30`, exit 0 |
+
+### Exact dependency requirements (measured/inspected)
+
+- **`rust`** (rustc + cargo + rustdoc) **dynamically links `libLLVM`** (its package
+  `Depends: libllvm (<22)`), so **libLLVM is mandatory at runtime**; plus
+  `libc++`, `libffi`, `libxml2`, `ncurses`, `zlib` (libLLVM deps), `openssl`,
+  `libandroid-execinfo`, `rust-std-<target>`.
+- **`ndk-sysroot`** provides the crt objects (`crtbegin_so.o`, `crtend_so.o`),
+  `libunwind.a`, libc stubs and headers — installed **directly under
+  `<prefix>/lib` and `<prefix>/include`** (the bundle has **no `sysroot/` dir**;
+  confirmed by inspecting `ndk-sysroot_30_x86_64.deb`).
+- **`clang`** is the on-device linker driver; **the NDK's clang cannot replace it**
+  because the NDK ships x86_64 *host* tools that do not run on Android.
+- **`lld`** is used by clang (`--ld-path`) to link.
+
+### Realistic minimum installation size
+
+- Full working bundle: **~465 MB compressed / ~1.52 GB extracted** (measured).
+- Removable without breaking a pure-Rust compiler: `share/` docs+man (keep the
+  `LICENSE`/`NOTICE` files for redistribution), `include/` (C headers — only needed
+  for C-dependency crates), `libexec/`, `etc/` non-essential config. Estimated
+  **~1.2–1.4 GB** after trimming; this must be validated, not assumed.
+- A potentially larger cut: replace `clang` + `lld` with the **bundled `rust-lld`**
+  (`-C linker-flavor=lld`), which would remove the clang/libcompiler-rt payload.
+  This is a candidate, **not yet proven**, and must not replace the working full
+  bundle until it links a real crate.
+
+### Proposed installation strategy (low-storage devices)
+
+- **Download on demand** (never bundle in the APK; APK stays ~7 MB).
+- **Pre-flight free-space check** (need ≥ ~1.7 GB free) with a clear failure message.
+- Extract atomically into `filesDir`, then **delete the zip** (already done).
+- Provide **uninstall**; show installed size/version.
+- Offer a trimmed **"core" profile** (no headers/docs) for pure-Rust use; keep the
+  full bundle as the reference until the trimmed profile is proven.
+- Optional higher-ratio compression (zstd) with a bundled extractor to cut the
+  download (~465 → ~350 MB), at the cost of an extra native decoder.
+
+### Not verified
+
+- Physical `arm64-v8a` device execution (emulator is x86_64; not evidence for ARM64).
+- Crates with **build scripts / C dependencies** (they `exec` arbitrary files from
+  `filesDir`, which W^X blocks; an `LD_PRELOAD` exec shim is the known general fix).
+- wgpu (later phase).

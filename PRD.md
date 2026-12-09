@@ -386,16 +386,15 @@ toolchain yet — the app runs a **prebuilt bundled** program, not arbitrary use
 code), `arm64-v8a` physical-device behavior, and wgpu rendering (not implemented).
 See `docs/superpowers/specs/2026-12-09-rusty-architecture-design.md` §6.1.
 
-**Phase 2 status (2026-12-09, in progress):** the on-device toolchain *distribution*
-is implemented and verified — CI builds installable Android-native Rust toolchain
-bundles for `aarch64` (467 MB) and `x86_64` (465 MB) containing `bin/rustc`,
-`bin/cargo`, `bin/clang`, `bin/ld.lld` and a `rusty-manifest.json`, and the APK
-packages the linker-64 wrapper launchers (`librusty_rustc.so`, `librusty_linker.so`).
-The compile pipeline (`ToolchainManager`, `DiagnosticParser`, `Builder`) is
-implemented with passing JVM unit tests. **Not yet verified:** an actual on-device
-compile-and-run (the bundle must be staged onto the emulator and `rustc` must be
-proven to run from the relocated prefix via `/system/bin/linker64`). Do not claim
-on-device compilation or physical-device support until that is demonstrated.
+**Phase 2 status (2026-12-09, verified on emulator):** on-device compilation is
+**proven end-to-end on the x86_64 API-35 emulator** — the app installs an
+Android-native Rust toolchain into `filesDir` (sha256-verified), compiles a user
+`cdylib` with `rustc`/`cargo`, links with `clang`+`ld.lld`, and runs it through the
+existing Rusty runtime (`Hello from on-device Rusty!` / `Result: 30`, exit 0).
+Measured: bundle 487 MB, extracted 1.52 GB, install 15 s. **Not verified:** physical
+`arm64-v8a` execution (emulator is x86_64), crates with build scripts / C
+dependencies, and wgpu. See
+`docs/superpowers/specs/2026-12-09-phase-2-toolchain-design.md` §11.
 
 ---
 
