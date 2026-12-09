@@ -87,6 +87,10 @@ pub fn build_exec_argv(cfg: &LaunchConfig, mode: Mode, args: &[String]) -> Vec<S
                 cfg.ndk_sysroot.display(),
                 cfg.target_triple
             ));
+            // Termux's ndk-sysroot places libunwind.a, crt objects and libc stubs
+            // directly under <prefix>/lib (no usr/lib/<triple> level).
+            argv.push(format!("-B{}/lib", cfg.prefix.display()));
+            argv.push(format!("-L{}/lib", cfg.prefix.display()));
         }
         Mode::Lld => {
             argv.push(cfg.prefix.join("bin/ld.lld").to_string_lossy().into_owned());
@@ -137,6 +141,8 @@ mod tests {
         assert!(argv[1].ends_with("/bin/clang"));
         assert!(argv.contains(&"-resource-dir=/prefix/lib/clang/21".to_string()));
         assert!(argv.contains(&"-L/prefix/sysroot/usr/lib/x86_64-linux-android".to_string()));
+        assert!(argv.contains(&"-L/prefix/lib".to_string()));
+        assert!(argv.contains(&"-B/prefix/lib".to_string()));
         assert!(argv.contains(&"--ld-path=/data/app/lib/x86_64/librusty_lld.so".to_string()));
     }
 
