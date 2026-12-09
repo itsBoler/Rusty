@@ -17,8 +17,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.rusty.app.build.BuildEnvironment
-import org.rusty.app.build.Builder
+import org.rusty.app.compilation.BuildEnvironment
+import org.rusty.app.compilation.Builder
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
 import org.rusty.app.toolchain.ToolchainManager
