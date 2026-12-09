@@ -60,12 +60,20 @@ jobs:
       - name: Install Android packages
         run: |
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-${ANDROID_API}" \
-            "build-tools;${BUILD_TOOLS}" \
-            "ndk;${ANDROID_NDK}" \
-            "cmake;${CMAKE_VERSION}"
+          for attempt in 1 2 3 4; do
+            if "$SDKMANAGER" --install \
+              "platform-tools" \
+              "platforms;android-${ANDROID_API}" \
+              "build-tools;${BUILD_TOOLS}" \
+              "ndk;${ANDROID_NDK}" \
+              "cmake;${CMAKE_VERSION}"; then
+              break
+            fi
+            echo "sdkmanager attempt $attempt failed (possibly corrupt download); retrying"
+            rm -rf "$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK}"
+            sleep 20
+          done
+          test -d "$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK}"
 
       - name: Set up Rust
         run: |
@@ -240,12 +248,20 @@ jobs:
       - name: Install Android packages
         run: |
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-${ANDROID_API}" \
-            "build-tools;${BUILD_TOOLS}" \
-            "ndk;${ANDROID_NDK}" \
-            "cmake;${CMAKE_VERSION}"
+          for attempt in 1 2 3 4; do
+            if "$SDKMANAGER" --install \
+              "platform-tools" \
+              "platforms;android-${ANDROID_API}" \
+              "build-tools;${BUILD_TOOLS}" \
+              "ndk;${ANDROID_NDK}" \
+              "cmake;${CMAKE_VERSION}"; then
+              break
+            fi
+            echo "sdkmanager attempt $attempt failed (possibly corrupt download); retrying"
+            rm -rf "$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK}"
+            sleep 20
+          done
+          test -d "$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK}"
 
       - name: Set up Rust
         run: |
