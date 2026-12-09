@@ -111,6 +111,41 @@ record.
 - **Not supported yet:** build-script / C-dependency crates (they `exec` arbitrary
   `filesDir` files); wgpu.
 
+## Troubleshooting: the app does not appear in the launcher
+
+Inspection of the **built** ARM64 debug APK (parsed with `androguard`) shows the
+launcher entry is present and correct:
+
+```
+package: org.rusty.app
+main activity: org.rusty.app.MainActivity
+filters: action=android.intent.action.MAIN, category=android.intent.category.LAUNCHER
+application: label='Rusty' debuggable='true'   (no testOnly)
+```
+
+So a missing launcher is **not** a manifest problem. Robustness changes added, plus
+diagnostics below.
+
+### Fixes / guards added
+- **Real launcher icon** (`@mipmap/ic_launcher` + `roundIcon`); the app previously
+  declared no icon, which some launchers render poorly or omit.
+- **CI verification**: `build-android` runs `aapt dump badging` on the built debug
+  APK and **fails** unless `launchable-activity: name='org.rusty.app.MainActivity'`
+  is present.
+- **Instrumented test** `LauncherActivityTest` asserts the installed app exposes a
+  discoverable, exported, enabled MAIN/LAUNCHER activity.
+
+### If Rusty still doesn't show up
+1. **Remove any previous install** (signature/duplicate can leave a stale entry):
+   `adb uninstall org.rusty.app`, then reinstall `app-debug.apk`.
+2. Confirm it is installed and enabled:
+   `adb shell pm list packages | grep rusty`
+   `adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER org.rusty.app`
+   `adb shell pm enable org.rusty.app/org.rusty.app.MainActivity`
+3. Make sure you installed **`app-debug.apk`**, not `app-debug-androidTest.apk`
+   (no launcher; won't install by tapping) or the unsigned `release/*.apk`.
+4. Some launchers cache the drawer; reboot or clear the launcher's cache.
+
 ## Recording the result
 
 Send back: the shared report (or `validation/report.txt`), the emulator-equivalent
