@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug-only overlay. The Phase-2 on-device compile test downloads the toolchain
+  bundle from a CI host over plain HTTP (http://10.0.2.2:8765 from the emulator),
+  which Android blocks by default. This is confined to debug builds; the release
+  app talks HTTPS only.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:usesCleartextTraffic="true" />
+</manifest>
