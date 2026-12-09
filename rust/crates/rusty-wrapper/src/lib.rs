@@ -23,17 +23,17 @@ macro_rules! rusty_program {
     ($program_file:literal) => {
         mod rusty_user_program {
             include!($program_file);
-        }
 
-        #[no_mangle]
-        pub extern "C" fn rusty_abi_version() -> u32 {
-            $crate::rusty_abi::RUSTY_ABI_VERSION
-        }
+            #[no_mangle]
+            pub extern "C" fn rusty_abi_version() -> u32 {
+                $crate::rusty_abi::RUSTY_ABI_VERSION
+            }
 
-        #[no_mangle]
-        pub extern "C" fn rusty_entry() -> i32 {
-            rusty_user_program::main();
-            0
+            #[no_mangle]
+            pub extern "C" fn rusty_entry() -> i32 {
+                main();
+                0
+            }
         }
     };
 }
