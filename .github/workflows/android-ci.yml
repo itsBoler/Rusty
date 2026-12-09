@@ -223,6 +223,14 @@ jobs:
             sleep "$wait"
           done
 
+      - name: Build debug + androidTest APKs
+        run: |
+          chmod +x ./gradlew
+          for attempt in 1 2 3 4; do
+            ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest -PtargetAbis=x86_64 && break
+            wait=$((attempt * 30)); echo "gradle attempt $attempt failed (possible Maven 429); retry ${wait}s"; sleep "$wait"
+          done
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -247,12 +255,12 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           # NOTE: the runner executes each line of `script` as a SEPARATE
-          # `/usr/bin/sh -c`, so the retry loop and the diagnostic capture must be
-          # single lines. Diagnostics are captured here (while the emulator is
-          # alive); the test exit code is preserved via `$ok`.
+          # `/usr/bin/sh -c`, so this must be one line. We install the APKs and
+          # run `am instrument` ourselves (instead of connectedAndroidTest) so the
+          # app stays installed and its in-test screenshot/POC files can be
+          # retrieved with `run-as`. The test exit code is preserved via `$ok`.
           script: |
-            chmod +x ./gradlew
-            ok=1; for attempt in 1 2 3 4; do ./gradlew --no-daemon connectedDebugAndroidTest -PtargetAbis=x86_64 && { ok=0; break; }; wait=$((attempt*30)); echo "connectedDebugAndroidTest attempt $attempt failed; retrying in ${wait}s"; sleep "$wait"; done; mkdir -p artifacts/screenshots; adb logcat -d > artifacts/logcat.txt || true; adb exec-out screencap -p > artifacts/screenshots/emulator-end.png || true; adb shell run-as org.rusty.app ls -R files || true; adb exec-out run-as org.rusty.app cat files/screenshots/main-activity.png > artifacts/screenshots/main-activity.png || true; adb exec-out run-as org.rusty.app cat files/poc/result.txt > artifacts/poc-result.txt || true; echo "=== POC result ==="; cat artifacts/poc-result.txt 2>/dev/null || echo "(no POC result file)"; exit $ok
+            ok=1; adb install -r -t app/build/outputs/apk/debug/app-debug.apk && adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk && { adb shell am instrument -w -e package org.rusty.app org.rusty.app.test/androidx.test.runner.AndroidJUnitRunner > instrumentation.log 2>&1; grep -q "OK (" instrumentation.log && ok=0 || ok=1; }; mkdir -p artifacts/screenshots artifacts/logs; cp instrumentation.log artifacts/logs/ || true; adb exec-out screencap -p > artifacts/screenshots/emulator-end.png || true; adb shell run-as org.rusty.app ls -R files || true; adb exec-out run-as org.rusty.app cat files/screenshots/main-activity.png > artifacts/screenshots/main-activity.png || true; adb exec-out run-as org.rusty.app cat files/poc/result.txt > artifacts/poc-result.txt || true; echo "=== POC result ==="; cat artifacts/poc-result.txt 2>/dev/null || echo "(none)"; echo "=== instrumentation tail ==="; tail -5 instrumentation.log; exit $ok
 
       - name: Capture emulator diagnostics
         if: always()
