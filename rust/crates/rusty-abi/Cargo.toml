@@ -1,0 +1,9 @@
+[package]
+name = "rusty-abi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Stable execution ABI shared between Rusty and compiled user programs."
+
+[lib]
+path = "src/lib.rs"
