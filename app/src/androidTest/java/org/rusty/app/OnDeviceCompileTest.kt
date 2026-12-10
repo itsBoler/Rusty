@@ -47,7 +47,7 @@ class OnDeviceCompileTest {
     private fun context() = InstrumentationRegistry.getInstrumentation().targetContext
 
     /** Isolated root so the test never touches existing Rusty user data. */
-    private fun validationRoot() = File(context().filesDir, "validation-it")
+    private fun validationRoot() = File(context().filesDir, "validation")
 
     private fun writeResults(name: String) {
         val out = File(validationRoot(), name)
