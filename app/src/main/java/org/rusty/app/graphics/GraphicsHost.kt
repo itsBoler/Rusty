@@ -1,0 +1,55 @@
+package org.rusty.app.graphics
+
+import android.content.Context
+import android.view.Surface
+import java.io.File
+
+/**
+ * JNI bridge to `librusty_graphics.so`. Owns the Android surface lifetime and drives
+ * a compiled user graphics program (a `cdylib` in `nativeLibraryDir` or `filesDir`).
+ */
+object GraphicsHost {
+    init {
+        System.loadLibrary("rusty_graphics")
+    }
+
+    // Event kinds, mirroring rusty-abi.
+    const val EVENT_CREATED = 0
+    const val EVENT_RESIZED = 1
+    const val EVENT_DESTROYED = 2
+    const val EVENT_PAUSE = 3
+    const val EVENT_RESUME = 4
+
+    @Volatile
+    var started = false
+        private set
+
+    @Volatile
+    var stopped = false
+        private set
+
+    private external fun nativeStart(path: String, surface: Surface, width: Int, height: Int): Boolean
+    private external fun nativeEvent(kind: Int, width: Int, height: Int)
+    private external fun nativeStop()
+
+    fun start(path: String, surface: Surface, width: Int, height: Int): Boolean {
+        val ok = nativeStart(path, surface, width, height)
+        started = ok
+        return ok
+    }
+
+    fun event(kind: Int, width: Int = 0, height: Int = 0) {
+        nativeEvent(kind, width, height)
+    }
+
+    fun stop() {
+        if (started && !stopped) {
+            nativeStop()
+            stopped = true
+        }
+    }
+
+    /** Absolute path to a bundled graphics program in `nativeLibraryDir`. */
+    fun bundledProgram(context: Context, name: String): String =
+        File(context.applicationInfo.nativeLibraryDir, name).absolutePath
+}
