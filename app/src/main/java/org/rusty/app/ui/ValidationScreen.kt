@@ -62,24 +62,34 @@ fun ValidationScreen(controller: ValidationController, onBack: () -> Unit) {
         )
 
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
-            Text("Pick + install toolchain bundle")
+        Button(
+            onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Pick + install toolchain bundle") }
+
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { controller.runHello() }, modifier = Modifier.fillMaxWidth()) {
+            Text("Compile → execute")
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { controller.runSpin() }, modifier = Modifier.fillMaxWidth()) {
+            Text("Compile long program")
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = { controller.stop() }, modifier = Modifier.fillMaxWidth()) {
+            Text("■ Stop running program")
         }
 
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { controller.runHello() }) { Text("Compile → execute") }
-            Button(onClick = { controller.runSpin() }) { Text("Compile long → Stop") }
-            OutlinedButton(onClick = { controller.stop() }) { Text("Stop") }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = {
-            val send = Intent(Intent.ACTION_SEND)
-                .setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, controller.reportText())
-            context.startActivity(Intent.createChooser(send, "Share validation report"))
-        }) { Text("Share report") }
+        OutlinedButton(
+            onClick = {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, controller.reportText())
+                context.startActivity(Intent.createChooser(send, "Share validation report"))
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Share report") }
 
         Spacer(Modifier.height(8.dp))
         Surface(
