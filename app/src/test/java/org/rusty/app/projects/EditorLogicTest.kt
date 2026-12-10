@@ -42,4 +42,15 @@ class EditorLogicTest {
         val new = "    let x = 1;\n"
         assertEquals("    let x = 1;\n    ", EditorLogic.autoIndent(old, new))
     }
+
+    @Test
+    fun newlineBeforeExistingNewlineCopiesIndent() {
+        // Regression: Enter at end of an indented line whose next char is '\n'.
+        val old = "fn main() {\n    println!(\"hi\");\n}\n"
+        val new = "fn main() {\n    println!(\"hi\");\n\n}\n"
+        assertEquals(
+            "fn main() {\n    println!(\"hi\");\n    \n}\n",
+            EditorLogic.autoIndent(old, new),
+        )
+    }
 }
