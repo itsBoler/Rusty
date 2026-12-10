@@ -16,6 +16,8 @@ pub const RUSTY_ABI_VERSION: u32 = 1;
 pub const SYMBOL_ABI_VERSION: &str = "rusty_abi_version";
 /// Symbol the host resolves to run a terminal program.
 pub const SYMBOL_ENTRY: &str = "rusty_entry";
+/// Symbol the host resolves to provide a graphics program its native window.
+pub const SYMBOL_SET_HOST_WINDOW: &str = "rusty_set_host_window";
 /// Symbol the host resolves to start a graphics program.
 pub const SYMBOL_GRAPHICS_MAIN: &str = "rusty_graphics_main";
 /// Symbol the host resolves to deliver a lifecycle event to a graphics program.

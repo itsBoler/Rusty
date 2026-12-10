@@ -2,10 +2,12 @@
 //!
 //! Terminal programs are ordinary `fn main()` crates and need nothing from here.
 //! Graphics programs use the host-provided Android native window (set by
-//! `librusty_graphics.so` before the entry point) to render with wgpu.
+//! `librusty_graphics.so` via the `rusty_set_host_window` export) to render with
+//! wgpu (added in a later step).
 
 pub use rusty_abi;
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use rusty_abi::{
@@ -73,6 +75,10 @@ pub struct HostWindow {
 }
 
 static HOST_WINDOW: Mutex<Option<HostWindow>> = Mutex::new(None);
+static PENDING_SIZE: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+static STOP: AtomicBool = AtomicBool::new(false);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+static FRAMES: AtomicU64 = AtomicU64::new(0);
 
 /// Called by the Rusty graphics host before invoking `rusty_graphics_main`.
 pub fn set_host_window(native_window: usize, width: u32, height: u32) {
@@ -81,6 +87,7 @@ pub fn set_host_window(native_window: usize, width: u32, height: u32) {
         width,
         height,
     });
+    set_pending_size(width, height);
 }
 
 /// Clear the host window (e.g. on surface destruction).
@@ -91,6 +98,82 @@ pub fn clear_host_window() {
 /// The host window, if one has been provided.
 pub fn host_window() -> Option<HostWindow> {
     *HOST_WINDOW.lock().expect("host window lock")
+}
+
+fn set_pending_size(width: u32, height: u32) {
+    *PENDING_SIZE.lock().expect("size lock") = Some((width, height));
+}
+
+fn take_pending_size() -> Option<(u32, u32)> {
+    PENDING_SIZE.lock().expect("size lock").take()
+}
+
+/// Apply a lifecycle event from the host.
+pub fn apply_event(event: Event) {
+    match event.kind {
+        EventKind::Created | EventKind::Resized => set_pending_size(event.width, event.height),
+        EventKind::Pause => PAUSED.store(true, Ordering::SeqCst),
+        EventKind::Resume => PAUSED.store(false, Ordering::SeqCst),
+        EventKind::Destroyed => STOP.store(true, Ordering::SeqCst),
+    }
+}
+
+/// Ask [`run`] to stop after the current frame.
+pub fn request_stop() {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+/// Whether a stop has been requested.
+pub fn stop_requested() -> bool {
+    STOP.load(Ordering::SeqCst)
+}
+
+pub fn is_paused() -> bool {
+    PAUSED.load(Ordering::SeqCst)
+}
+
+/// How many frames [`run`] has rendered this session.
+pub fn frames_rendered() -> u64 {
+    FRAMES.load(Ordering::SeqCst)
+}
+
+/// A single frame handed to the user's render callback.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Run the graphics loop: calls `render` each frame until stopped, applying
+/// resize/pause/resume/destroy events delivered by the host.
+pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
+    STOP.store(false, Ordering::SeqCst);
+    PAUSED.store(false, Ordering::SeqCst);
+    FRAMES.store(0, Ordering::SeqCst);
+    let window = match host_window() {
+        Some(w) => w,
+        None => {
+            eprintln!("rusty: no host window provided");
+            return 1;
+        }
+    };
+    let mut frame = Frame {
+        width: window.width,
+        height: window.height,
+    };
+    while !stop_requested() {
+        if let Some((w, h)) = take_pending_size() {
+            frame.width = w;
+            frame.height = h;
+        }
+        if is_paused() {
+            std::thread::sleep(std::time::Duration::from_millis(16));
+            continue;
+        }
+        render(&mut frame);
+        FRAMES.fetch_add(1, Ordering::SeqCst);
+    }
+    0
 }
 
 #[cfg(test)]
@@ -137,13 +220,27 @@ mod tests {
     }
 
     #[test]
-    fn host_window_set_and_clear() {
+    fn run_loops_until_stop_and_reports_frames() {
         clear_host_window();
-        assert!(host_window().is_none());
-        set_host_window(0x1234, 10, 20);
-        let window = host_window().expect("set");
-        assert_eq!((window.native_window, window.width, window.height), (0x1234, 10, 20));
+        set_host_window(0x1234, 640, 480);
+        let mut count = 0u32;
+        let code = run(|frame| {
+            count += 1;
+            assert!(frame.width > 0 && frame.height > 0);
+            if count >= 3 {
+                request_stop();
+            }
+        });
+        assert_eq!(code, 0);
+        assert_eq!(count, 3);
+        assert_eq!(frames_rendered(), 3);
         clear_host_window();
-        assert!(host_window().is_none());
+    }
+
+    #[test]
+    fn run_without_window_returns_error() {
+        clear_host_window();
+        let code = run(|_| {});
+        assert_eq!(code, 1);
     }
 }

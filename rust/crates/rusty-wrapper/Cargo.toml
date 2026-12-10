@@ -7,3 +7,4 @@ description = "Generated-wrapper macro exposing the Rusty execution ABI for user
 
 [dependencies]
 rusty-abi.workspace = true
+rusty.workspace = true

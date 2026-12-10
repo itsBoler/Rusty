@@ -170,7 +170,9 @@ jobs:
 
       - name: Test
         working-directory: rust
-        run: cargo test --workspace
+        run: |
+          cargo build -p gfx_probe
+          cargo test --workspace
 
       - name: Smoke test (real sample program)
         run: bash rust/scripts/smoke.sh
@@ -197,7 +199,9 @@ jobs:
 
       - name: Test
         working-directory: rust
-        run: cargo test --workspace
+        run: |
+          cargo build -p gfx_probe
+          cargo test --workspace
 
       - name: Smoke test
         run: bash rust/scripts/smoke.sh

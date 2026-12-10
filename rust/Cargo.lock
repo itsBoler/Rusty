@@ -105,6 +105,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
+name = "gfx_probe"
+version = "0.1.0"
+dependencies = [
+ "rusty",
+ "rusty-wrapper",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -169,6 +177,14 @@ name = "rusty-abi"
 version = "0.1.0"
 
 [[package]]
+name = "rusty-graphics-host"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "rusty-abi",
+]
+
+[[package]]
 name = "rusty-launcher"
 version = "0.1.0"
 
@@ -185,6 +201,7 @@ dependencies = [
 name = "rusty-wrapper"
 version = "0.1.0"
 dependencies = [
+ "rusty",
  "rusty-abi",
 ]
 
