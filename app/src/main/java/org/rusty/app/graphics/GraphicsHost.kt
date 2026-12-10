@@ -33,6 +33,7 @@ object GraphicsHost {
     private external fun nativeStop()
 
     fun start(path: String, surface: Surface, width: Int, height: Int): Boolean {
+        stopped = false
         val ok = nativeStart(path, surface, width, height)
         started = ok
         return ok

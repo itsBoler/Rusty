@@ -1,0 +1,13 @@
+[package]
+name = "gfx_clear"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Minimal Rusty wgpu program: clears the screen to a colour."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-wrapper.workspace = true
+rusty = { workspace = true, features = ["wgpu"] }

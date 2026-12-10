@@ -11,6 +11,7 @@ members = [
     "examples/hello",
     "examples/spin",
     "examples/gfx_probe",
+    "examples/gfx_clear",
 ]
 
 [workspace.package]

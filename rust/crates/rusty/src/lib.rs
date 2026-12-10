@@ -7,6 +7,9 @@
 
 pub use rusty_abi;
 
+#[cfg(feature = "wgpu")]
+pub mod gfx;
+
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -104,8 +107,18 @@ fn set_pending_size(width: u32, height: u32) {
     *PENDING_SIZE.lock().expect("size lock") = Some((width, height));
 }
 
-fn take_pending_size() -> Option<(u32, u32)> {
+pub(crate) fn take_pending_size() -> Option<(u32, u32)> {
     PENDING_SIZE.lock().expect("size lock").take()
+}
+
+pub(crate) fn reset_run_state() {
+    STOP.store(false, Ordering::SeqCst);
+    PAUSED.store(false, Ordering::SeqCst);
+    FRAMES.store(0, Ordering::SeqCst);
+}
+
+pub(crate) fn count_frame() {
+    FRAMES.fetch_add(1, Ordering::SeqCst);
 }
 
 /// Apply a lifecycle event from the host.
@@ -147,9 +160,7 @@ pub struct Frame {
 /// Run the graphics loop: calls `render` each frame until stopped, applying
 /// resize/pause/resume/destroy events delivered by the host.
 pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
-    STOP.store(false, Ordering::SeqCst);
-    PAUSED.store(false, Ordering::SeqCst);
-    FRAMES.store(0, Ordering::SeqCst);
+    reset_run_state();
     let window = match host_window() {
         Some(w) => w,
         None => {
@@ -171,7 +182,7 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
             continue;
         }
         render(&mut frame);
-        FRAMES.fetch_add(1, Ordering::SeqCst);
+        count_frame();
     }
     0
 }
