@@ -1,5 +1,6 @@
 package org.rusty.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.rusty.app.exec.ExecutionController
+import org.rusty.app.graphics.GraphicsHost
 import org.rusty.app.ui.HomeScreen
 import org.rusty.app.ui.ValidationScreen
 import org.rusty.app.validation.ValidationController
@@ -26,7 +28,18 @@ class MainActivity : ComponentActivity() {
                     if (screen == "validation") {
                         ValidationScreen(validation, onBack = { screen = "home" })
                     } else {
-                        HomeScreen(controller, onOpenValidation = { screen = "validation" })
+                        HomeScreen(
+                            controller = controller,
+                            onOpenValidation = { screen = "validation" },
+                            onOpenGraphics = {
+                                startActivity(
+                                    Intent(this, GraphicsActivity::class.java).putExtra(
+                                        GraphicsActivity.EXTRA_PROGRAM,
+                                        GraphicsHost.bundledProgram(applicationContext, "libgfx_clear.so"),
+                                    ),
+                                )
+                            },
+                        )
                     }
                 }
             }

@@ -32,7 +32,11 @@ enum class ExecutionMode(val label: String) {
 }
 
 @Composable
-fun HomeScreen(controller: ExecutionController, onOpenValidation: () -> Unit = {}) {
+fun HomeScreen(
+    controller: ExecutionController,
+    onOpenValidation: () -> Unit = {},
+    onOpenGraphics: () -> Unit = {},
+) {
     val state by controller.state.collectAsState()
     val output by controller.output.collectAsState()
     var mode by remember { mutableStateOf(ExecutionMode.Rust) }
@@ -90,6 +94,9 @@ fun HomeScreen(controller: ExecutionController, onOpenValidation: () -> Unit = {
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onOpenValidation) {
             Text("Developer: Phase 2.5 validation")
+        }
+        TextButton(onClick = onOpenGraphics) {
+            Text("Developer: wgpu demo (clear screen)")
         }
     }
 }

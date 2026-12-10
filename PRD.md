@@ -405,6 +405,16 @@ in-app self-test (no PC/ADB): toolchain install + SHA-256 verification, on-devic
 bundle 472,812,298 B. The x86_64 emulator end-to-end test remains a permanent CI
 regression. See `docs/phase-2.5-arm64-validation.md`.
 
+**Phase 3 status (2026-12-10):** the graphics execution host is implemented and
+verified on the x86_64 emulator — a `SurfaceView` surface becomes an `ANativeWindow`,
+`librusty_graphics.so` `dlopen`s a user graphics `cdylib`, runs it, and forwards
+resize/pause/resume/destroy (`GraphicsHostTest`, `OK (11 tests)`). wgpu bring-up
+(instance → adapter → device/queue → surface, Vulkan + GLES) and a clear-screen
+program (`gfx_clear`) compile and package for Android (`libgfx_clear.so`). **wgpu
+rendering cannot be validated on the emulator** (SwiftShader/headless; the wgpu test
+is skipped there) and is a **physical-device milestone**. Remaining: triangle render,
+graphics viewport UI (Run/Stop/Restart), and device GPU validation.
+
 ---
 
 ## 7. Security and Stability
