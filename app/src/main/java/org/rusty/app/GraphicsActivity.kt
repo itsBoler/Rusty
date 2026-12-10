@@ -15,11 +15,13 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private lateinit var surfaceView: SurfaceView
     private lateinit var programPath: String
+    private var resultPath: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         programPath = intent.getStringExtra(EXTRA_PROGRAM)
             ?: GraphicsHost.bundledProgram(this, "libgfx_probe.so")
+        resultPath = intent.getStringExtra(EXTRA_RESULT_PATH) ?: ""
         surfaceView = SurfaceView(this)
         surfaceView.holder.addCallback(this)
         setContentView(FrameLayout(this).apply { addView(surfaceView) })
@@ -29,7 +31,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (!GraphicsHost.started) {
-            GraphicsHost.start(programPath, holder.surface, width, height)
+            GraphicsHost.start(programPath, holder.surface, width, height, resultPath)
         } else {
             GraphicsHost.event(GraphicsHost.EVENT_RESIZED, width, height)
         }
@@ -56,5 +58,6 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     companion object {
         const val EXTRA_PROGRAM = "program"
+        const val EXTRA_RESULT_PATH = "resultPath"
     }
 }

@@ -28,13 +28,13 @@ object GraphicsHost {
     var stopped = false
         private set
 
-    private external fun nativeStart(path: String, surface: Surface, width: Int, height: Int): Boolean
+    private external fun nativeStart(path: String, surface: Surface, width: Int, height: Int, resultPath: String): Boolean
     private external fun nativeEvent(kind: Int, width: Int, height: Int)
     private external fun nativeStop()
 
-    fun start(path: String, surface: Surface, width: Int, height: Int): Boolean {
+    fun start(path: String, surface: Surface, width: Int, height: Int, resultPath: String = ""): Boolean {
         stopped = false
-        val ok = nativeStart(path, surface, width, height)
+        val ok = nativeStart(path, surface, width, height, resultPath)
         started = ok
         return ok
     }

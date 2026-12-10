@@ -37,11 +37,19 @@ mod android {
         surface: JObject,
         width: jint,
         height: jint,
+        result_path: JString,
     ) -> jboolean {
         let path: String = match env.get_string(&path) {
             Ok(value) => value.into(),
             Err(_) => return JNI_FALSE,
         };
+        let result: String = env
+            .get_string(&result_path)
+            .map(|value| value.into())
+            .unwrap_or_default();
+        if !result.is_empty() {
+            std::env::set_var("RUSTY_RESULT_PATH", result);
+        }
         // SAFETY: the JNI interface and surface object are valid for this call.
         let window = unsafe {
             ndk_sys::ANativeWindow_fromSurface(env.get_native_interface(), surface.as_raw())
