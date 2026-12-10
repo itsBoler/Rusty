@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
                                 startActivity(
                                     Intent(this, GraphicsActivity::class.java).putExtra(
                                         GraphicsActivity.EXTRA_PROGRAM,
-                                        GraphicsHost.bundledProgram(applicationContext, "libgfx_clear.so"),
+                                        GraphicsHost.bundledProgram(applicationContext, "libgfx_triangle.so"),
                                     ),
                                 )
                             },

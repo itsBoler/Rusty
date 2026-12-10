@@ -96,7 +96,7 @@ fun HomeScreen(
             Text("Developer: Phase 2.5 validation")
         }
         TextButton(onClick = onOpenGraphics) {
-            Text("Developer: wgpu demo (clear screen)")
+            Text("Developer: wgpu demo (triangle)")
         }
     }
 }

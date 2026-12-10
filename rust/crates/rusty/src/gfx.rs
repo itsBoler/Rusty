@@ -1,13 +1,30 @@
 //! wgpu bring-up for Rusty graphics programs (enabled with the `wgpu` feature).
 //!
 //! Rusty owns the Android `ANativeWindow`; this module builds a wgpu instance,
-//! adapter, device/queue and surface from it, and exposes a minimal frame API.
-//! Prefers Vulkan and falls back to GLES (the emulator's SwiftShader exposes GLES).
+//! adapter, device/queue and surface from it, and exposes a minimal frame API
+//! (clear and a built-in triangle). Prefers Vulkan and falls back to GLES.
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use crate::HostWindow;
+
+const TRIANGLE_WGSL: &str = r#"
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    var positions = array<vec2<f32>, 3>(
+        vec2<f32>( 0.0,  0.6),
+        vec2<f32>(-0.6, -0.5),
+        vec2<f32>( 0.6, -0.5),
+    );
+    return vec4<f32>(positions[index], 0.0, 1.0);
+}
+
+@fragment
+fn fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0, 0.62, 0.22, 1.0);
+}
+"#;
 
 /// A live wgpu context bound to Rusty's surface.
 pub struct Context {
@@ -15,6 +32,7 @@ pub struct Context {
     pub queue: wgpu::Queue,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
+    pipeline: Option<wgpu::RenderPipeline>,
 }
 
 impl Context {
@@ -60,12 +78,18 @@ impl Context {
             queue,
             surface,
             config,
+            pipeline: None,
         })
     }
 
     /// The current surface configuration.
     pub fn config(&self) -> &wgpu::SurfaceConfiguration {
         &self.config
+    }
+
+    /// The surface format frames are rendered into.
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.config.format
     }
 
     /// Reconfigure the surface after a resize.
@@ -77,8 +101,49 @@ impl Context {
         }
     }
 
+    fn ensure_pipeline(&mut self) {
+        if self.pipeline.is_some() {
+            return;
+        }
+        let shader = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("rusty-triangle-shader"),
+            source: wgpu::ShaderSource::Wgsl(TRIANGLE_WGSL.into()),
+        });
+        let layout = self
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("rusty-triangle-layout"),
+                bind_group_layouts: &[],
+                push_constant_ranges: &[],
+            });
+        let pipeline = self
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rusty-triangle-pipeline"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: "vs",
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: "fs",
+                    compilation_options: Default::default(),
+                    targets: &[Some(self.config.format.into())],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+            });
+        self.pipeline = Some(pipeline);
+    }
+
     /// Render one frame: acquire a texture and clear it to `color`.
-    pub fn render_clear(&mut self, color: wgpu::Color) -> Result<(), String> {        let frame = self
+    pub fn render_clear(&mut self, color: wgpu::Color) -> Result<(), String> {
+        let frame = self
             .surface
             .get_current_texture()
             .map_err(|e| format!("get_current_texture: {e}"))?;
@@ -110,6 +175,46 @@ impl Context {
     /// Clear the frame to an RGBA colour (`a` defaults to 1.0).
     pub fn clear(&mut self, r: f64, g: f64, b: f64) -> Result<(), String> {
         self.render_clear(wgpu::Color { r, g, b, a: 1.0 })
+    }
+
+    /// Render one frame: dark background + a built-in triangle.
+    pub fn render_triangle(&mut self) -> Result<(), String> {
+        self.ensure_pipeline();
+        let pipeline = self.pipeline.as_ref().expect("pipeline created");
+        let frame = self
+            .surface
+            .get_current_texture()
+            .map_err(|e| format!("get_current_texture: {e}"))?;
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("rusty-triangle"),
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("rusty-triangle-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.05,
+                            g: 0.05,
+                            b: 0.08,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit(std::iter::once(encoder.finish()));
+        frame.present();
+        Ok(())
     }
 }
 
