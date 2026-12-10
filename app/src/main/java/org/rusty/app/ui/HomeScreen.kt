@@ -59,8 +59,6 @@ fun HomeScreen(
                 FilterChip(
                     selected = mode == option,
                     onClick = { mode = option },
-                    // Graphics mode arrives in a later phase.
-                    enabled = option == ExecutionMode.Rust,
                     label = { Text(option.label) },
                 )
             }
@@ -70,7 +68,9 @@ fun HomeScreen(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = { controller.runSample() },
+                onClick = {
+                    if (mode == ExecutionMode.Rust) controller.runSample() else onOpenGraphics()
+                },
                 enabled = state != ExecutionState.Running,
             ) {
                 Text("Run")
@@ -100,7 +100,6 @@ fun HomeScreen(
         }
     }
 }
-
 private fun statusText(state: ExecutionState): String = when (state) {
     ExecutionState.Idle -> "Idle"
     ExecutionState.Running -> "Running…"
