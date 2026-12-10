@@ -405,16 +405,15 @@ in-app self-test (no PC/ADB): toolchain install + SHA-256 verification, on-devic
 bundle 472,812,298 B. The x86_64 emulator end-to-end test remains a permanent CI
 regression. See `docs/phase-2.5-arm64-validation.md`.
 
-**Phase 3/4 status (2026-12-10):** the graphics execution host is implemented and
-verified on the x86_64 emulator — a `SurfaceView` surface becomes an `ANativeWindow`,
+**Phase 3/4 status (2026-12-10, VERIFIED on a physical ARM64 device):** the graphics
+execution host is implemented — a `SurfaceView` surface becomes an `ANativeWindow`,
 `librusty_graphics.so` `dlopen`s a user graphics `cdylib`, runs it, and forwards
-resize/pause/resume/destroy (`GraphicsHostTest`). wgpu bring-up (instance → adapter →
-device/queue → surface, Vulkan + GLES), a clear-screen program, and a **triangle
-renderer** (WGSL pipeline) compile and package for Android (`libgfx_clear.so`,
-`libgfx_triangle.so`). The app has a graphics viewport screen (Run/Stop/Restart +
-status) reachable via the **Rust + wgpu** mode / “Developer: wgpu demo (triangle)”.
-**wgpu rendering cannot be validated on the emulator** (SwiftShader/headless; the wgpu
-test is skipped) and is a **physical-device milestone**.
+resize/pause/resume/destroy (emulator-verified via `GraphicsHostTest`). wgpu bring-up
+(instance → adapter → device/queue → surface, Vulkan + GLES) renders an animated
+triangle on a **real arm64-v8a device**, and the viewport's **Run/Stop/Restart** and
+**resize (rotation)** work on-device. wgpu cannot run on the CI emulator
+(SwiftShader/headless; test skipped), so rendering is validated on a device. The app
+exposes this via the **Rust + wgpu** mode / “Developer: wgpu demo (triangle)”.
 
 ---
 

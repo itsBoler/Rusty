@@ -99,3 +99,16 @@ Android app process
 ## 9. Non-goals
 
 - A full 2D/3D engine; shader hot-reload; multi-window. GPU simulation.
+
+## 10. Status (2026-12-10)
+
+**Verified on a physical ARM64 device:** wgpu renders in a Rusty-owned viewport —
+the animated triangle draws on a real `arm64-v8a` device; **Run/Stop/Restart** and
+**resize via rotation** work. The JNI host, graphics ABI, and lifecycle are
+emulator-verified; wgpu rendering is device-only (the CI emulator's SwiftShader
+cannot provide a wgpu surface, so that test is skipped).
+
+**Not yet done:** on-device compilation of *user-written* wgpu crates (currently the
+runner runs bundled wgpu samples; user wgpu builds go through the Phase-2 compiler,
+which is heavy for wgpu); richer error surfacing in the viewport; multi-sample/format
+hardening.
