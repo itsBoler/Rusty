@@ -158,6 +158,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty"
+version = "0.1.0"
+dependencies = [
+ "rusty-abi",
+]
+
+[[package]]
 name = "rusty-abi"
 version = "0.1.0"
 

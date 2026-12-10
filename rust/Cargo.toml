@@ -5,6 +5,7 @@ members = [
     "crates/rusty-runtime",
     "crates/rusty-wrapper",
     "crates/rusty-launcher",
+    "crates/rusty",
     "examples/hello",
     "examples/spin",
 ]
