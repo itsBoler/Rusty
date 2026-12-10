@@ -42,9 +42,11 @@ fun EditorScreen(
 ) {
     val status by runner.status.collectAsState()
     val output by runner.output.collectAsState()
+    val highlight = remember { RustSyntaxHighlight() }
     var editor by remember(project) {
         mutableStateOf(TextFieldValue(manager.readMain(project)))
     }
+    var debug by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -56,21 +58,32 @@ fun EditorScreen(
         OutlinedTextField(
             value = editor,
             onValueChange = { newValue ->
-                val adjusted = EditorLogic.autoIndent(editor.text, newValue.text)
-                editor = if (adjusted == newValue.text) {
+                val old = editor.text
+                val new = newValue.text
+                val adjusted = EditorLogic.autoIndent(old, new)
+                debug = buildString {
+                    append("len ").append(old.length).append("->").append(new.length)
+                    if (adjusted != new) {
+                        append(" +indent ").append(adjusted.length - new.length)
+                    } else if (new.length == old.length + 1) {
+                        append(" (newline, no indent)")
+                    }
+                }
+                editor = if (adjusted == new) {
                     newValue
                 } else {
-                    // Indentation was inserted after the newline; keep the cursor
-                    // after it instead of letting the IME reset it.
-                    val delta = adjusted.length - newValue.text.length
+                    val delta = adjusted.length - new.length
                     TextFieldValue(adjusted, selection = TextRange(newValue.selection.end + delta))
                 }
             },
             label = { Text("src/main.rs") },
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            visualTransformation = RustSyntaxHighlight(),
+            visualTransformation = highlight,
             modifier = Modifier.fillMaxWidth().weight(1.2f),
         )
+
+        Spacer(Modifier.height(4.dp))
+        Text("edit: $debug", style = MaterialTheme.typography.labelSmall)
 
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
