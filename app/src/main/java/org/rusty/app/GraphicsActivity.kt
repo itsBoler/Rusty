@@ -22,6 +22,8 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var status: TextView
     private lateinit var programPath: String
     private var resultPath: String = ""
+    private var lastWidth = 0
+    private var lastHeight = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,15 +86,17 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun restart() {
         GraphicsHost.stop()
-        val w = surfaceView.width
-        val h = surfaceView.height
+        val w = if (lastWidth > 0) lastWidth else surfaceView.width
+        val h = if (lastHeight > 0) lastHeight else surfaceView.height
         if (w > 0 && h > 0) startProgram(w, h)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (!GraphicsHost.started) {
+        lastWidth = width
+        lastHeight = height
+        if (!GraphicsHost.started || GraphicsHost.stopped) {
             startProgram(width, height)
         } else {
             GraphicsHost.event(GraphicsHost.EVENT_RESIZED, width, height)

@@ -1,10 +1,8 @@
 fn main() {
-    // Render a triangle for a while (or until stopped), so a device can display it.
+    // Runs until Stop (or the activity is destroyed) — an animated triangle.
     let code = rusty::gfx::run_wgpu(|ctx| {
         let _ = ctx.render_triangle();
-        if rusty::frames_rendered() >= 240 {
-            rusty::request_stop();
-        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
     });
     if let Ok(path) = std::env::var("RUSTY_RESULT_PATH") {
         let _ = std::fs::write(

@@ -2,7 +2,7 @@
 //!
 //! Rusty owns the Android `ANativeWindow`; this module builds a wgpu instance,
 //! adapter, device/queue and surface from it, and exposes a minimal frame API
-//! (clear and a built-in triangle). Prefers Vulkan and falls back to GLES.
+//! (clear and an animated triangle). Prefers Vulkan and falls back to GLES.
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -10,14 +10,24 @@ use std::ptr::NonNull;
 use crate::HostWindow;
 
 const TRIANGLE_WGSL: &str = r#"
+struct Uniforms {
+    angle: f32,
+};
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
 @vertex
 fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     var positions = array<vec2<f32>, 3>(
-        vec2<f32>( 0.0,  0.6),
+        vec2<f32>( 0.0,  0.7),
         vec2<f32>(-0.6, -0.5),
         vec2<f32>( 0.6, -0.5),
     );
-    return vec4<f32>(positions[index], 0.0, 1.0);
+    let a = u.angle;
+    let c = cos(a);
+    let s = sin(a);
+    let p = positions[index];
+    let rotated = vec2<f32>(p.x * c - p.y * s, p.x * s + p.y * c);
+    return vec4<f32>(rotated, 0.0, 1.0);
 }
 
 @fragment
@@ -33,6 +43,9 @@ pub struct Context {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     pipeline: Option<wgpu::RenderPipeline>,
+    bind_group: Option<wgpu::BindGroup>,
+    uniform: Option<wgpu::Buffer>,
+    angle: f32,
 }
 
 impl Context {
@@ -79,6 +92,9 @@ impl Context {
             surface,
             config,
             pipeline: None,
+            bind_group: None,
+            uniform: None,
+            angle: 0.0,
         })
     }
 
@@ -105,6 +121,35 @@ impl Context {
         if self.pipeline.is_some() {
             return;
         }
+        let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rusty-triangle-uniform"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group_layout =
+            self.device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("rusty-triangle-bgl"),
+                    entries: &[wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    }],
+                });
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rusty-triangle-bg"),
+            layout: &bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
         let shader = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rusty-triangle-shader"),
             source: wgpu::ShaderSource::Wgsl(TRIANGLE_WGSL.into()),
@@ -113,7 +158,7 @@ impl Context {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("rusty-triangle-layout"),
-                bind_group_layouts: &[],
+                bind_group_layouts: &[&bind_group_layout],
                 push_constant_ranges: &[],
             });
         let pipeline = self
@@ -139,6 +184,8 @@ impl Context {
                 multiview: None,
             });
         self.pipeline = Some(pipeline);
+        self.bind_group = Some(bind_group);
+        self.uniform = Some(uniform);
     }
 
     /// Render one frame: acquire a texture and clear it to `color`.
@@ -177,10 +224,17 @@ impl Context {
         self.render_clear(wgpu::Color { r, g, b, a: 1.0 })
     }
 
-    /// Render one frame: dark background + a built-in triangle.
+    /// Render one frame: dark background + an animated (rotating) triangle.
     pub fn render_triangle(&mut self) -> Result<(), String> {
         self.ensure_pipeline();
-        let pipeline = self.pipeline.as_ref().expect("pipeline created");
+        self.angle += 0.02;
+        let mut data = [0u8; 16];
+        data[0..4].copy_from_slice(&self.angle.to_ne_bytes());
+        self.queue
+            .write_buffer(self.uniform.as_ref().expect("uniform"), 0, &data);
+
+        let pipeline = self.pipeline.as_ref().expect("pipeline");
+        let bind_group = self.bind_group.as_ref().expect("bind group");
         let frame = self
             .surface
             .get_current_texture()
@@ -197,9 +251,9 @@ impl Context {
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.05,
-                            g: 0.05,
-                            b: 0.08,
+                            r: 0.06,
+                            g: 0.06,
+                            b: 0.09,
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Store,
@@ -210,6 +264,7 @@ impl Context {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit(std::iter::once(encoder.finish()));
