@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import org.rusty.app.projects.EditorLogic
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
 
@@ -50,9 +51,10 @@ fun EditorScreen(
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = source,
-            onValueChange = { source = it },
+            onValueChange = { newText -> source = EditorLogic.autoIndent(source, newText) },
             label = { Text("src/main.rs") },
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            visualTransformation = RustSyntaxHighlight(),
             modifier = Modifier.fillMaxWidth().weight(1.2f),
         )
 

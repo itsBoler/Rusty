@@ -415,6 +415,14 @@ triangle on a **real arm64-v8a device**, and the viewport's **Run/Stop/Restart**
 (SwiftShader/headless; test skipped), so rendering is validated on a device. The app
 exposes this via the **Rust + wgpu** mode / “Developer: wgpu demo (triangle)”.
 
+**Project layer (2026-12-10, VERIFIED on device):** users can **create/open/save**
+Cargo projects, edit `src/main.rs`, and **Save & Run** compiles the project on-device
+with the installed toolchain and runs it through the runtime (compiler diagnostics on
+failure). Verified by the device test `ProjectRunTest` (`OK (12 tests)`). The editor
+has Rust **syntax highlighting** and **auto-indent**; line numbers and basic
+autocomplete are follow-ups. The runner reuses the toolchain installed by the Phase-2.5
+validation, so no second download is needed.
+
 ---
 
 ## 7. Security and Stability
