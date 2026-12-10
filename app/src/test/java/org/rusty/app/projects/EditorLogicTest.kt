@@ -34,4 +34,12 @@ class EditorLogicTest {
         val new = "\tfoo\n"
         assertEquals("\tfoo\n\t", EditorLogic.autoIndent(old, new))
     }
+
+    @Test
+    fun newlineInMiddleOfIndentedLineCopiesIndent() {
+        val old = "    let x = 1;"
+        // Enter pressed right after "let x = 1;".
+        val new = "    let x = 1;\n"
+        assertEquals("    let x = 1;\n    ", EditorLogic.autoIndent(old, new))
+    }
 }

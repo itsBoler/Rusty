@@ -25,7 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import org.rusty.app.projects.EditorLogic
 import org.rusty.app.projects.ProjectManager
@@ -40,7 +42,9 @@ fun EditorScreen(
 ) {
     val status by runner.status.collectAsState()
     val output by runner.output.collectAsState()
-    var source by remember(project) { mutableStateOf(manager.readMain(project)) }
+    var editor by remember(project) {
+        mutableStateOf(TextFieldValue(manager.readMain(project)))
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -50,8 +54,18 @@ fun EditorScreen(
 
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
-            value = source,
-            onValueChange = { newText -> source = EditorLogic.autoIndent(source, newText) },
+            value = editor,
+            onValueChange = { newValue ->
+                val adjusted = EditorLogic.autoIndent(editor.text, newValue.text)
+                editor = if (adjusted == newValue.text) {
+                    newValue
+                } else {
+                    // Indentation was inserted after the newline; keep the cursor
+                    // after it instead of letting the IME reset it.
+                    val delta = adjusted.length - newValue.text.length
+                    TextFieldValue(adjusted, selection = TextRange(newValue.selection.end + delta))
+                }
+            },
             label = { Text("src/main.rs") },
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             visualTransformation = RustSyntaxHighlight(),
@@ -60,7 +74,7 @@ fun EditorScreen(
 
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { runner.save(project, source); runner.run(project, source) }) {
+            Button(onClick = { runner.save(project, editor.text); runner.run(project, editor.text) }) {
                 Text("Save & Run")
             }
             OutlinedButton(onClick = { runner.stop() }) { Text("Stop") }
