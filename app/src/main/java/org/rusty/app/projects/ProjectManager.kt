@@ -1,0 +1,76 @@
+package org.rusty.app.projects
+
+import java.io.File
+
+/**
+ * Manages user Cargo projects under `filesDir/projects/<name>/`.
+ *
+ * Each project is a normal `src/main.rs` the user edits, plus a generated
+ * `src/lib.rs` that wraps `fn main()` with the Rusty ABI so it compiles to a
+ * `cdylib` the runtime can load. `autobins = false` stops cargo treating
+ * `src/main.rs` as a separate binary.
+ */
+class ProjectManager(private val baseDir: File) {
+
+    data class Project(val name: String, val dir: File) {
+        val cargoToml: File get() = File(dir, "Cargo.toml")
+        val mainRs: File get() = File(dir, "src/main.rs")
+        val libRs: File get() = File(dir, "src/lib.rs")
+    }
+
+    fun list(): List<Project> =
+        baseDir.listFiles()
+            ?.filter { it.isDirectory }
+            ?.map { Project(it.name, it) }
+            ?.filter { it.cargoToml.isFile }
+            ?.sortedBy { it.name.lowercase() }
+            ?: emptyList()
+
+    fun create(name: String): Project {
+        val sanitized = sanitize(name)
+        val dir = File(baseDir, sanitized)
+        require(!dir.exists()) { "Project \"$sanitized\" already exists" }
+        File(dir, "src").mkdirs()
+        File(dir, "Cargo.toml").writeText(cargoToml(sanitized))
+        File(dir, "src/lib.rs").writeText(WRAPPER)
+        File(dir, "src/main.rs").writeText(DEFAULT_MAIN)
+        return Project(sanitized, dir)
+    }
+
+    fun readMain(project: Project): String = project.mainRs.readText()
+
+    fun writeMain(project: Project, source: String) {
+        project.mainRs.parentFile?.mkdirs()
+        project.mainRs.writeText(source)
+    }
+
+    fun delete(project: Project) {
+        project.dir.deleteRecursively()
+    }
+
+    companion object {
+        const val DEFAULT_MAIN = "fn main() {\n    println!(\"Hello from Rusty!\");\n}\n"
+
+        const val WRAPPER = "mod user {\n" +
+            "    include!(\"main.rs\");\n\n" +
+            "    #[no_mangle]\n" +
+            "    pub extern \"C\" fn rusty_abi_version() -> u32 { 1 }\n\n" +
+            "    #[no_mangle]\n" +
+            "    pub extern \"C\" fn rusty_entry() -> i32 { main(); 0 }\n" +
+            "}\n"
+
+        fun cargoToml(name: String): String =
+            "[package]\nname = \"$name\"\nversion = \"0.1.0\"\nedition = \"2021\"\nautobins = false\n\n" +
+                "[lib]\ncrate-type = [\"cdylib\"]\npath = \"src/lib.rs\"\n"
+
+        /** Turn a display name into a valid crate/package name. */
+        fun sanitize(name: String): String {
+            var s = name.trim().lowercase()
+                .map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
+                .joinToString("")
+            if (s.isEmpty()) throw IllegalArgumentException("Project name is empty")
+            if (s.first().isDigit()) s = "p$s"
+            return s
+        }
+    }
+}

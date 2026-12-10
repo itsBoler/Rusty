@@ -36,6 +36,7 @@ fun HomeScreen(
     controller: ExecutionController,
     onOpenValidation: () -> Unit = {},
     onOpenGraphics: () -> Unit = {},
+    onOpenProjects: () -> Unit = {},
 ) {
     val state by controller.state.collectAsState()
     val output by controller.output.collectAsState()
@@ -53,6 +54,9 @@ fun HomeScreen(
         )
 
         Spacer(Modifier.height(12.dp))
+
+        Button(onClick = onOpenProjects) { Text("Projects") }
+        Spacer(Modifier.height(8.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ExecutionMode.entries.forEach { option ->
