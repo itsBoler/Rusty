@@ -192,3 +192,12 @@ Measured (x86_64 emulator, 4 cores, 6 GB disk image):
 - Crates with **build scripts / C dependencies** (they `exec` arbitrary files from
   `filesDir`, which W^X blocks; an `LD_PRELOAD` exec shim is the known general fix).
 - wgpu (later phase).
+
+### VERIFIED on a physical ARM64 device (2026-12-10)
+
+The in-app self-test passed on a real **arm64-v8a / Android 12 (SDK 31)** device:
+toolchain SHA-256 verification, on-device compile + link, `dlopen` load, execution
+(`exit 0`, correct stdout), and **Stop** (`exitCode=143`). Compile ~1.2–2.6 s; app
+PSS ~70 MB; bundle 472,812,298 B. This closes the x86_64-emulator ↔ ARM64-device
+gap for compilation and execution. Build scripts / C-dependency crates and wgpu
+remain out of scope.

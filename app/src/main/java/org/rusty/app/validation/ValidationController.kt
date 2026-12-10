@@ -117,7 +117,11 @@ class ValidationController(private val context: Context) {
     private fun runProgram(program: String, name: String, awaitFinish: Boolean) {
         val toolchain = currentToolchain()
         if (toolchain == null) {
-            say("ERROR: install the toolchain first.")
+            say(
+                "No toolchain installed (app data may have been cleared). Tap " +
+                    "“Pick + install toolchain bundle” and choose the aarch64 .zip you " +
+                    "already downloaded — no need to download it again.",
+            )
             return
         }
         scope.launch {

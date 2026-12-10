@@ -1,8 +1,11 @@
 # Phase 2.5 — Physical ARM64 Validation (phone-only)
 
-**Status: artifacts + phone-only procedure ready; device execution PENDING.**
-Do not claim `arm64-v8a` support until this is run on a real device and passes.
-The x86_64 emulator test remains a permanent CI regression.
+**Status: PASSED on a physical ARM64 device (2026-12-10).**
+Validated on a real `arm64-v8a` device running **Android 12 (SDK 31)** via the in-app
+self-test (no PC/ADB): install + SHA-256 verify, compile, link, load, execute
+(`exit 0`, `Hello from on-device Rusty!` / `Result: 30`), and **Stop**
+(`stopped -> Finished(exitCode=143)`). Compile ~1.2–2.6 s, app PSS ~70 MB, bundle
+472,812,298 B. The x86_64 emulator test remains a permanent CI regression.
 
 ## Two ways to run it
 

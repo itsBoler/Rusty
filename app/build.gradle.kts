@@ -32,6 +32,18 @@ android {
         }
     }
 
+    signingConfigs {
+        // Fixed debug keystore so consecutive CI debug APKs share one signature and
+        // install OVER the previous build (preserving filesDir, e.g. the toolchain).
+        // This is a throwaway debug key, not for release.
+        getByName("debug") {
+            storeFile = rootProject.file("keystore/rusty-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
