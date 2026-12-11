@@ -420,9 +420,10 @@ Cargo projects, edit `src/main.rs`, and **Save & Run** compiles the project on-d
 with the installed toolchain and runs it through the runtime (compiler diagnostics on
 failure). Verified by the device test `ProjectRunTest` (`OK (12 tests)`). The editor
 has Rust **syntax highlighting**, **auto-indent**, a **line-number gutter**, a cursor
-**Ln/Col** indicator, and a tap-to-insert **completion bar**, all **verified on device**;
-the code field scrolls without soft-wrapping so the gutter stays aligned. As-you-type
-autocomplete is a follow-up. The runner reuses the toolchain installed by the Phase-2.5
+**Ln/Col** indicator, and a tap-to-insert **completion bar** (all **verified on device**),
+and adds as-you-type **word autocomplete** (implemented and CI-green; on-device
+confirmation pending); the code field scrolls without soft-wrapping so the gutter stays
+aligned. The runner reuses the toolchain installed by the Phase-2.5
 validation, so no second download is needed.
 
 ---
