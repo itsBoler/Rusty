@@ -60,7 +60,7 @@ jobs:
       - name: Install Android packages
         run: |
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 10); do
             if "$SDKMANAGER" --install \
               "platform-tools" \
               "platforms;android-${ANDROID_API}" \
@@ -106,9 +106,9 @@ jobs:
       - name: Build ARM64 release APK
         run: |
           chmod +x ./gradlew
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 10); do
             ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a && break
-            wait=$((attempt * 45))
+            wait=$(( attempt < 4 ? attempt * 30 : 120 ))
             echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
             sleep "$wait"
           done
@@ -329,7 +329,7 @@ jobs:
       - name: Install Android packages
         run: |
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 10); do
             if "$SDKMANAGER" --install \
               "platform-tools" \
               "platforms;android-${ANDROID_API}" \
@@ -375,9 +375,9 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x ./gradlew
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 10); do
             ./gradlew --no-daemon testDebugUnitTest && break
-            wait=$((attempt * 45))
+            wait=$(( attempt < 4 ? attempt * 30 : 120 ))
             echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
             sleep "$wait"
           done
@@ -385,9 +385,9 @@ jobs:
       - name: Build debug + androidTest APKs
         run: |
           chmod +x ./gradlew
-          for attempt in 1 2 3 4 5 6; do
+          for attempt in $(seq 1 10); do
             ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest -PtargetAbis=x86_64 && break
-            wait=$((attempt * 45)); echo "gradle attempt $attempt failed (possible Maven 429); retry ${wait}s"; sleep "$wait"
+            wait=$(( attempt < 4 ? attempt * 30 : 120 )); echo "gradle attempt $attempt failed (possible Maven 429); retry ${wait}s"; sleep "$wait"
           done
 
       - name: Build on-device toolchain bundle (x86_64)
