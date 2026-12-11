@@ -15,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import org.rusty.app.GraphicsActivity
 import org.rusty.app.compilation.BuildEnvironment
 import org.rusty.app.compilation.Builder
+import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
 import org.rusty.app.toolchain.ToolchainManager
@@ -78,8 +79,7 @@ class ProjectRunnerController(private val context: Context) {
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
-                    val diags = result.diagnostics.joinToString("\n") { it.render() }
-                    _output.value = diags.ifEmpty { result.output.takeLast(4000) }
+                    _output.value = buildFailureLog(result.diagnostics, result.output)
                     return@launch
                 }
                 val so = result.sharedLibrary
@@ -109,8 +109,15 @@ class ProjectRunnerController(private val context: Context) {
         }
     }
 
+    /** Terminate the running program. */
     fun stop() {
         run?.stop()
+    }
+
+    /** Full compile log: rendered diagnostics (if any) followed by the untruncated raw output. */
+    private fun buildFailureLog(diagnostics: List<Diagnostic>, rawOutput: String): String {
+        val diags = diagnostics.joinToString("\n") { it.render() }
+        return if (diags.isEmpty()) rawOutput else diags + "\n\n" + rawOutput
     }
 
     /** Forward a line of user input to the running program's stdin. */
@@ -150,8 +157,7 @@ class ProjectRunnerController(private val context: Context) {
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
-                    _output.value = result.diagnostics.joinToString("\n") { it.render() }
-                        .ifEmpty { result.output.takeLast(4000) }
+                    _output.value = buildFailureLog(result.diagnostics, result.output)
                     return@launch
                 }
                 val so = result.sharedLibrary

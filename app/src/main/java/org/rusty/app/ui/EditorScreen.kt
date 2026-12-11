@@ -1,5 +1,6 @@
 package org.rusty.app.ui
 
+import android.content.Intent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -53,6 +58,8 @@ fun EditorScreen(
 ) {
     val status by runner.status.collectAsState()
     val output by runner.output.collectAsState()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val highlight = remember { RustSyntaxHighlight() }
     var editor by remember(project) {
         mutableStateOf(TextFieldValue(manager.readMain(project)))
@@ -251,17 +258,34 @@ fun EditorScreen(
         Spacer(Modifier.height(8.dp))
         Text("Status: $status", style = MaterialTheme.typography.bodyMedium)
 
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(output)) }) {
+                Text("Copy log")
+            }
+            OutlinedButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, output)
+                context.startActivity(Intent.createChooser(send, "Share log"))
+            }) {
+                Text("Share log")
+            }
+        }
+
         Spacer(Modifier.height(8.dp))
         Surface(
             Modifier.fillMaxWidth().weight(0.8f),
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
-            Text(
-                output.ifEmpty { "Program / compiler output appears here." },
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
-            )
+            SelectionContainer {
+                Text(
+                    output.ifEmpty { "Program / compiler output appears here." },
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+                )
+            }
         }
     }
 }
