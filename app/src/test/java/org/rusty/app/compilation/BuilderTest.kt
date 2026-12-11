@@ -37,7 +37,7 @@ class BuilderTest {
         val vars = CargoCommand.environment(e)
         assertTrue(vars["RUSTC"]!!.endsWith("librusty_rustc.so"))
         assertTrue(vars["CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"]!!.endsWith("librusty_linker.so"))
-        assertTrue(vars["RUSTY_LLD_PATH"]!!.endsWith("liblld.so"))
+        assertTrue(vars["RUSTY_LLD_PATH"]!!.endsWith("librusty_lld.so"))
         assertEquals(e.toolchain.prefix.absolutePath, vars["RUSTY_TOOLCHAIN_PREFIX"])
         assertTrue(vars["LD_LIBRARY_PATH"]!!.endsWith("/lib"))
     }

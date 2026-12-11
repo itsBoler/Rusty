@@ -68,6 +68,7 @@ class ProjectManager(private val baseDir: File) {
             var s = name.trim().lowercase()
                 .map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
                 .joinToString("")
+                .trim('_')
             if (s.isEmpty()) throw IllegalArgumentException("Project name is empty")
             if (s.first().isDigit()) s = "p$s"
             return s
