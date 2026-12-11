@@ -106,12 +106,14 @@ jobs:
       - name: Build ARM64 release APK
         run: |
           chmod +x ./gradlew
+          ok=""
           for attempt in $(seq 1 10); do
-            ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a && break
+            ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a && { ok=1; break; }
             wait=$(( attempt < 4 ? attempt * 30 : 120 ))
             echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
             sleep "$wait"
           done
+          [ -n "$ok" ] || { echo "gradle failed after retries"; exit 1; }
           find app/build/outputs/apk -name '*.apk'
 
       - name: Upload ARM64 APK
@@ -375,20 +377,24 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x ./gradlew
+          ok=""
           for attempt in $(seq 1 10); do
-            ./gradlew --no-daemon testDebugUnitTest && break
+            ./gradlew --no-daemon testDebugUnitTest && { ok=1; break; }
             wait=$(( attempt < 4 ? attempt * 30 : 120 ))
             echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
             sleep "$wait"
           done
+          [ -n "$ok" ] || { echo "unit tests failed after retries"; exit 1; }
 
       - name: Build debug + androidTest APKs
         run: |
           chmod +x ./gradlew
+          ok=""
           for attempt in $(seq 1 10); do
-            ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest -PtargetAbis=x86_64 && break
+            ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest -PtargetAbis=x86_64 && { ok=1; break; }
             wait=$(( attempt < 4 ? attempt * 30 : 120 )); echo "gradle attempt $attempt failed (possible Maven 429); retry ${wait}s"; sleep "$wait"
           done
+          [ -n "$ok" ] || { echo "assembleDebug failed after retries"; exit 1; }
 
       - name: Build on-device toolchain bundle (x86_64)
         run: |
