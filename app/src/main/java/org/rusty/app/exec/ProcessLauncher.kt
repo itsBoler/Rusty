@@ -1,11 +1,15 @@
 package org.rusty.app.exec
 
 import java.io.InputStream
+import java.io.OutputStream
 
 /** A launched OS process, abstracted so [ExecutionController] is unit-testable. */
 interface LaunchedProcess {
     val stdout: InputStream
     val stderr: InputStream
+
+    /** The process's standard input; write to feed the program. */
+    val stdin: OutputStream
 
     /** Blocks until exit and returns the exit code. */
     fun waitFor(): Int
@@ -29,6 +33,7 @@ object SystemProcessLauncher : ProcessLauncher {
         return object : LaunchedProcess {
             override val stdout: InputStream get() = process.inputStream
             override val stderr: InputStream get() = process.errorStream
+            override val stdin: OutputStream get() = process.outputStream
             override fun waitFor(): Int = process.waitFor()
             override fun destroy() = process.destroy()
             override fun destroyForcibly() {

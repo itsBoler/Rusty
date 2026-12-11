@@ -87,6 +87,18 @@ class ExecutionController(
         }
     }
 
+    /**
+     * Send [line] to the running program's stdin, framed with a trailing newline.
+     * A safe no-op when nothing is running (or the pipe is already closed).
+     */
+    fun sendInput(line: String) {
+        val launched = process ?: return
+        runCatching {
+            launched.stdin.write((line + "\n").toByteArray(Charsets.UTF_8))
+            launched.stdin.flush()
+        }
+    }
+
     private suspend fun append(stream: InputStream) {
         val buffer = ByteArray(BUFFER_SIZE)
         try {

@@ -1,8 +1,10 @@
 package org.rusty.app.exec
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -19,11 +21,14 @@ class ExecutionControllerTest {
         err: String,
         private val exitCode: Int,
     ) : LaunchedProcess {
+        val stdinBytes = ByteArrayOutputStream()
         override val stdout: InputStream = ByteArrayInputStream(out.toByteArray())
         override val stderr: InputStream = ByteArrayInputStream(err.toByteArray())
+        override val stdin: OutputStream get() = stdinBytes
         override fun waitFor(): Int = exitCode
         override fun destroy() = Unit
         override fun destroyForcibly() = Unit
+        fun inputText(): String = stdinBytes.toString("UTF-8")
     }
 
     private fun tempLib(name: String): File =
@@ -85,5 +90,37 @@ class ExecutionControllerTest {
 
         assertTrue(controller.state.value is ExecutionState.Failed)
         assertFalse(launched)
+    }
+
+    @Test
+    fun sendInputWritesFramedLineToStdin() = runTest {
+        val fake = FakeProcess("", "", 0)
+        val controller = ExecutionController(
+            runtimeLib = tempLib("runtime"),
+            sampleLib = tempLib("sample"),
+            launcher = { fake },
+            scope = this,
+        )
+
+        controller.runSample()
+        controller.sendInput("hello")
+        advanceUntilIdle()
+
+        assertEquals("hello\n", fake.inputText())
+    }
+
+    @Test
+    fun sendInputWithNoProcessIsNoOp() = runTest {
+        val controller = ExecutionController(
+            runtimeLib = tempLib("runtime"),
+            sampleLib = tempLib("sample"),
+            launcher = { FakeProcess("", "", 0) },
+            scope = this,
+        )
+
+        controller.sendInput("ignored")
+        advanceUntilIdle()
+
+        assertEquals(ExecutionState.Idle, controller.state.value)
     }
 }

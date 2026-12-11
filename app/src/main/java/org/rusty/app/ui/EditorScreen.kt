@@ -61,6 +61,7 @@ fun EditorScreen(
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var viewportWidth by remember { mutableStateOf(0) }
     var viewportHeight by remember { mutableStateOf(0) }
+    var input by remember { mutableStateOf("") }
     // The code field's inner padding; the cursor rect is in text-layout space, so it must
     // be added before comparing against the scroll-content coordinates.
     val padPx = with(LocalDensity.current) { 8.dp.roundToPx() }
@@ -219,6 +220,23 @@ fun EditorScreen(
                 Text("Save & Run")
             }
             OutlinedButton(onClick = { runner.stop() }) { Text("Stop") }
+        }
+
+        if (status == "Running") {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text("stdin") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = { runner.sendInput(input); input = "" }) { Text("Send") }
+            }
         }
 
         Spacer(Modifier.height(8.dp))

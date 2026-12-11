@@ -106,4 +106,9 @@ class ProjectRunnerController(private val context: Context) {
     fun stop() {
         run?.stop()
     }
+
+    /** Forward a line of user input to the running program's stdin. */
+    fun sendInput(line: String) {
+        run?.sendInput(line)
+    }
 }
