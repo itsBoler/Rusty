@@ -72,4 +72,13 @@ class EditorLogicTest {
             EditorLogic.autoIndent(old, new),
         )
     }
+
+    @Test
+    fun lineCountMatchesNewlines() {
+        assertEquals(1, EditorLogic.lineCount(""))
+        assertEquals(1, EditorLogic.lineCount("fn main() {}"))
+        assertEquals(2, EditorLogic.lineCount("a\nb"))
+        assertEquals(2, EditorLogic.lineCount("a\n"))
+        assertEquals(3, EditorLogic.lineCount("a\nb\n"))
+    }
 }
