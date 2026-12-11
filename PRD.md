@@ -424,7 +424,9 @@ has Rust **syntax highlighting**, **auto-indent**, a **line-number gutter**, a c
 and adds as-you-type **word autocomplete** (implemented and CI-green; on-device
 confirmation pending); the code field scrolls without soft-wrapping so the gutter stays
 aligned. The runner reuses the toolchain installed by the Phase-2.5
-validation, so no second download is needed.
+validation, so no second download is needed. The terminal runner also accepts a line of
+**standard input** and forwards it to the running program (implemented and CI-green;
+on-device confirmation pending).
 
 ---
 

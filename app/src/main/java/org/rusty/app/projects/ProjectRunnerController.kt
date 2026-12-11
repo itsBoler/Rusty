@@ -62,6 +62,7 @@ class ProjectRunnerController(private val context: Context) {
         scope.launch {
             try {
                 _status.value = "Compiling"
+                val startedAt = System.currentTimeMillis()
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val env = BuildEnvironment(
                     toolchain = toolchain,
@@ -72,8 +73,9 @@ class ProjectRunnerController(private val context: Context) {
                     cargoHome = File(context.filesDir, "rusty/cargo"),
                 )
                 val result = Builder(env).compile(project.dir)
+                val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
-                    _status.value = "Compile failed"
+                    _status.value = "Compile failed (${compileMs}ms)"
                     val diags = result.diagnostics.joinToString("\n") { it.render() }
                     _output.value = diags.ifEmpty { result.output.takeLast(4000) }
                     return@launch
@@ -92,11 +94,13 @@ class ProjectRunnerController(private val context: Context) {
                     controller.state.first { it is ExecutionState.Finished || it is ExecutionState.Failed }
                 }
                 _output.value = controller.output.value
-                _status.value = when {
+                val runMs = System.currentTimeMillis() - startedAt - compileMs
+                val outcome = when {
                     state is ExecutionState.Finished && state.isSuccess -> "Finished"
                     state is ExecutionState.Finished -> "Exited with code ${state.exitCode}"
                     else -> "Failed"
                 }
+                _status.value = "$outcome (compile ${compileMs}ms, run ${runMs}ms)"
             } catch (t: Throwable) {
                 _status.value = "Error: ${t.message}"
             }
