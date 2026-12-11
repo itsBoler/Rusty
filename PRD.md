@@ -426,11 +426,12 @@ confirmation pending); the code field scrolls without soft-wrapping so the gutte
 aligned. The runner reuses the toolchain installed by the Phase-2.5
 validation, so no second download is needed. The terminal runner also accepts a line of
 **standard input** and forwards it to the running program (implemented and CI-green;
-on-device confirmation pending). A **Graphics project** type and the graphics viewport are
-in place, but building wgpu-dependent crates on-device is currently **blocked**: Android
+on-device confirmation pending). Graphics is offered as **bundled, selectable wgpu demo
+programs** (triangle, clear-color, adapter probe) rendered in the graphics viewport.
+Building user-authored wgpu crates on-device is currently **blocked**: Android
 (targetSdk 35) forbids executing files in app storage, so cargo cannot run the crate
-`build.rs` scripts that nearly all wgpu dependencies require (it fails with
-`Permission denied`). Bundled wgpu sample programs still render in the viewport.
+`build.rs` scripts that nearly all wgpu dependencies require (`Permission denied`). The
+graphics-project scaffolding remains in code for a future prebuilt-dependency path.
 
 ---
 

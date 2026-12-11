@@ -16,6 +16,7 @@ import org.rusty.app.graphics.GraphicsHost
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
 import org.rusty.app.ui.EditorScreen
+import org.rusty.app.ui.GraphicsDemosScreen
 import org.rusty.app.ui.HomeScreen
 import org.rusty.app.ui.ProjectsScreen
 import org.rusty.app.ui.ValidationScreen
@@ -44,7 +45,17 @@ class MainActivity : ComponentActivity() {
                                 screen = "editor"
                             },
                             onBack = { screen = "home" },
-                            graphicsSdkDir = runner.graphicsSdkDir(),
+                        )
+                        "graphicsDemos" -> GraphicsDemosScreen(
+                            onRun = { demo ->
+                                startActivity(
+                                    Intent(this, GraphicsActivity::class.java).putExtra(
+                                        GraphicsActivity.EXTRA_PROGRAM,
+                                        GraphicsHost.bundledProgram(applicationContext, demo.file),
+                                    ),
+                                )
+                            },
+                            onBack = { screen = "home" },
                         )
                         "editor" -> {
                             val project = editing
@@ -63,14 +74,7 @@ class MainActivity : ComponentActivity() {
                             controller = controller,
                             onOpenValidation = { screen = "validation" },
                             onOpenProjects = { screen = "projects" },
-                            onOpenGraphics = {
-                                startActivity(
-                                    Intent(this, GraphicsActivity::class.java).putExtra(
-                                        GraphicsActivity.EXTRA_PROGRAM,
-                                        GraphicsHost.bundledProgram(applicationContext, "libgfx_triangle.so"),
-                                    ),
-                                )
-                            },
+                            onOpenGraphics = { screen = "graphicsDemos" },
                         )
                     }
                 }
