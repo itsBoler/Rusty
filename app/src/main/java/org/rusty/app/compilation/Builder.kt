@@ -52,21 +52,33 @@ object CargoCommand {
     fun environment(env: BuildEnvironment): Map<String, String> {
         val clangRes = File(env.toolchain.prefix, "lib/clang")
             .listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
-        return mapOf(
-            // Read by the nativeLibraryDir wrapper launchers.
-            "RUSTY_TOOLCHAIN_PREFIX" to env.toolchain.prefix.absolutePath,
-            "RUSTY_CLANG_TARGET" to env.clangTarget,
-            "RUSTY_TARGET_TRIPLE" to env.triple,
-            "RUSTY_NDK_SYSROOT" to env.toolchain.ndkSysroot.absolutePath,
-            "RUSTY_LLD_PATH" to File(env.nativeLibDir, "librusty_lld.so").absolutePath,
-            "RUSTY_CLANG_RESOURCE_DIR" to (clangRes?.absolutePath ?: ""),
-            // Cargo -> rustc and rustc -> linker both go through our wrappers.
-            "RUSTC" to File(env.nativeLibDir, "librusty_rustc.so").absolutePath,
-            targetLinkerVar(env.triple) to File(env.nativeLibDir, "librusty_linker.so").absolutePath,
-            "LD_LIBRARY_PATH" to File(env.toolchain.prefix, "lib").absolutePath,
-            "CARGO_HOME" to env.cargoHome.absolutePath,
-            "CARGO_TARGET_DIR" to env.targetDir.absolutePath,
-        )
+        // The toolchain ships a CA bundle (Termux ca-certificates); tell cargo/openssl
+        // to trust it so crates.io downloads verify (Android has no system CA for this).
+        val caBundle = File(env.toolchain.prefix, "etc/tls/cert.pem")
+        return buildMap {
+            putAll(
+                mapOf(
+                    // Read by the nativeLibraryDir wrapper launchers.
+                    "RUSTY_TOOLCHAIN_PREFIX" to env.toolchain.prefix.absolutePath,
+                    "RUSTY_CLANG_TARGET" to env.clangTarget,
+                    "RUSTY_TARGET_TRIPLE" to env.triple,
+                    "RUSTY_NDK_SYSROOT" to env.toolchain.ndkSysroot.absolutePath,
+                    "RUSTY_LLD_PATH" to File(env.nativeLibDir, "librusty_lld.so").absolutePath,
+                    "RUSTY_CLANG_RESOURCE_DIR" to (clangRes?.absolutePath ?: ""),
+                    // Cargo -> rustc and rustc -> linker both go through our wrappers.
+                    "RUSTC" to File(env.nativeLibDir, "librusty_rustc.so").absolutePath,
+                    targetLinkerVar(env.triple) to File(env.nativeLibDir, "librusty_linker.so").absolutePath,
+                    "LD_LIBRARY_PATH" to File(env.toolchain.prefix, "lib").absolutePath,
+                    "CARGO_HOME" to env.cargoHome.absolutePath,
+                    "CARGO_TARGET_DIR" to env.targetDir.absolutePath,
+                ),
+            )
+            if (caBundle.isFile) {
+                put("SSL_CERT_FILE", caBundle.absolutePath)
+                put("CARGO_HTTP_CAINFO", caBundle.absolutePath)
+                put("GIT_SSL_CAINFO", caBundle.absolutePath)
+            }
+        }
     }
 }
 

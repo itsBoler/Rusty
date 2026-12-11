@@ -83,4 +83,23 @@ class BuilderTest {
         assertEquals("E0308", result.diagnostics[0].code)
         assertEquals(4, result.diagnostics[0].line)
     }
+
+    @Test
+    fun environmentUsesBundledCaForCargoHttps() {
+        val e = env()
+        val cert = File(e.toolchain.prefix, "etc/tls/cert.pem")
+        cert.parentFile?.mkdirs()
+        cert.writeText("ca\n")
+
+        val vars = CargoCommand.environment(e)
+
+        assertEquals(cert.absolutePath, vars["SSL_CERT_FILE"])
+        assertEquals(cert.absolutePath, vars["CARGO_HTTP_CAINFO"])
+    }
+
+    @Test
+    fun environmentOmitsCaWhenAbsent() {
+        val vars = CargoCommand.environment(env())
+        assertFalse(vars.containsKey("SSL_CERT_FILE"))
+    }
 }
