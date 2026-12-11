@@ -29,6 +29,25 @@ class EditorLogicTest {
     }
 
     @Test
+    fun insertReplacesSelection() {
+        val (text, cursor) = EditorLogic.insert("let  = 1;", 4, 4, "x")
+        assertEquals("let x = 1;", text)
+        assertEquals(5, cursor)
+        val (t2, c2) = EditorLogic.insert("abc", 1, 2, "Z")
+        assertEquals("aZc", t2)
+        assertEquals(2, c2)
+    }
+
+    @Test
+    fun positionComputesLineAndColumn() {
+        val text = "ab\ncde\nf"
+        assertEquals(1 to 1, EditorLogic.position(text, 0))
+        assertEquals(1 to 3, EditorLogic.position(text, 2))
+        assertEquals(2 to 4, EditorLogic.position(text, 6))
+        assertEquals(3 to 1, EditorLogic.position(text, 7))
+    }
+
+    @Test
     fun tabIndentationCopied() {
         val old = "\tfoo"
         val new = "\tfoo\n"

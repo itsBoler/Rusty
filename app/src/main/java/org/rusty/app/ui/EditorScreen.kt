@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -46,7 +47,6 @@ fun EditorScreen(
     var editor by remember(project) {
         mutableStateOf(TextFieldValue(manager.readMain(project)))
     }
-    var debug by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -58,21 +58,11 @@ fun EditorScreen(
         OutlinedTextField(
             value = editor,
             onValueChange = { newValue ->
-                val old = editor.text
-                val new = newValue.text
-                val adjusted = EditorLogic.autoIndent(old, new)
-                debug = buildString {
-                    append("len ").append(old.length).append("->").append(new.length)
-                    if (adjusted != new) {
-                        append(" +indent ").append(adjusted.length - new.length)
-                    } else if (new.length == old.length + 1) {
-                        append(" (newline, no indent)")
-                    }
-                }
-                editor = if (adjusted == new) {
+                val adjusted = EditorLogic.autoIndent(editor.text, newValue.text)
+                editor = if (adjusted == newValue.text) {
                     newValue
                 } else {
-                    val delta = adjusted.length - new.length
+                    val delta = adjusted.length - newValue.text.length
                     TextFieldValue(adjusted, selection = TextRange(newValue.selection.end + delta))
                 }
             },
@@ -83,7 +73,30 @@ fun EditorScreen(
         )
 
         Spacer(Modifier.height(4.dp))
-        Text("edit: $debug", style = MaterialTheme.typography.labelSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val (line, column) = EditorLogic.position(editor.text, editor.selection.start)
+            Text("Ln $line, Col $column", style = MaterialTheme.typography.labelSmall)
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            EditorLogic.SNIPPETS.forEach { snippet ->
+                OutlinedButton(
+                    onClick = {
+                        val (text, cursor) = EditorLogic.insert(
+                            editor.text,
+                            editor.selection.start,
+                            editor.selection.end,
+                            snippet,
+                        )
+                        editor = TextFieldValue(text, selection = TextRange(cursor))
+                    },
+                ) { Text(snippet, fontFamily = FontFamily.Monospace) }
+            }
+        }
 
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

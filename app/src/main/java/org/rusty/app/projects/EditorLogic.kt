@@ -31,4 +31,36 @@ object EditorLogic {
         if (indent.isEmpty()) return newText
         return newText.substring(0, inserted + 1) + indent + newText.substring(inserted + 1)
     }
+
+    /** Insert [snippet] in place of the selection `[start, end)`. Returns text + cursor. */
+    fun insert(source: String, start: Int, end: Int, snippet: String): Pair<String, Int> {
+        val s = start.coerceIn(0, source.length)
+        val e = end.coerceIn(s, source.length)
+        val text = source.substring(0, s) + snippet + source.substring(e)
+        return text to (s + snippet.length)
+    }
+
+    /** 1-based (line, column) of [cursor] in [source]. */
+    fun position(source: String, cursor: Int): Pair<Int, Int> {
+        val c = cursor.coerceIn(0, source.length)
+        val line = source.take(c).count { it == '\n' } + 1
+        val col = c - (source.lastIndexOf('\n', c - 1) + 1) + 1
+        return line to col
+    }
+
+    /** Common Rust snippets offered by the editor's completion bar. */
+    val SNIPPETS = listOf(
+        "fn ",
+        "let ",
+        "mut ",
+        "println!(\"\")",
+        "if ",
+        "else ",
+        "loop ",
+        "for ",
+        "match ",
+        "return ",
+        "-> ",
+        "&",
+    )
 }
