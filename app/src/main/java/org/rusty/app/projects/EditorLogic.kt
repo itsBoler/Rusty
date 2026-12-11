@@ -48,6 +48,9 @@ object EditorLogic {
         return line to col
     }
 
+    /** 1-based number of lines in [source]; a trailing newline opens a final blank line. */
+    fun lineCount(source: String): Int = source.count { it == '\n' } + 1
+
     /** Common Rust snippets offered by the editor's completion bar. */
     val SNIPPETS = listOf(
         "fn ",
