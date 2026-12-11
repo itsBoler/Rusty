@@ -21,6 +21,7 @@ import json
 import lzma
 import os
 import re
+import shutil
 import sys
 import tarfile
 import urllib.request
@@ -138,6 +139,55 @@ def strip_prefix(name: str, marker: str) -> str | None:
     return name[idx + len(marker):].lstrip("/")
 
 
+# Flattened manifests for the Rusty SDK crates so a user project can path-depend on
+# them without the repo's workspace inheritance.
+SDK_MANIFESTS = {
+    "rusty-abi": (
+        '[package]\nname = "rusty-abi"\nversion = "0.1.0"\nedition = "2021"\n'
+        'license = "MIT OR Apache-2.0"\n'
+        'description = "Stable execution ABI shared between Rusty and compiled user programs."\n\n'
+        '[lib]\npath = "src/lib.rs"\n'
+    ),
+    "rusty-wrapper": (
+        '[package]\nname = "rusty-wrapper"\nversion = "0.1.0"\nedition = "2021"\n'
+        'license = "MIT OR Apache-2.0"\n'
+        'description = "Generated-wrapper macro exposing the Rusty execution ABI for user programs."\n\n'
+        '[dependencies]\n'
+        'rusty-abi = { path = "../rusty-abi" }\n'
+        'rusty = { path = "../rusty" }\n'
+    ),
+    "rusty": (
+        '[package]\nname = "rusty"\nversion = "0.1.0"\nedition = "2021"\n'
+        'license = "MIT OR Apache-2.0"\n'
+        'description = "Rusty SDK: user-facing API for programs run inside Rusty (including graphics)."\n\n'
+        '[features]\ndefault = []\n'
+        'wgpu = ["dep:wgpu", "dep:pollster"]\n\n'
+        '[dependencies]\n'
+        'rusty-abi = { path = "../rusty-abi" }\n'
+        'wgpu = { version = "0.20", optional = true }\n'
+        'pollster = { version = "0.3", optional = true }\n'
+    ),
+}
+
+
+def write_sdk(prefix: str, repo_root: str) -> None:
+    """Vendor a flattened copy of the Rusty SDK crates into ``<prefix>/sdk``."""
+    sdk = os.path.join(prefix, "sdk")
+    for name, manifest in SDK_MANIFESTS.items():
+        src = os.path.join(repo_root, "rust", "crates", name, "src")
+        if not os.path.isdir(src):
+            raise FileNotFoundError(f"SDK crate sources not found: {src}")
+        dirty = os.path.join(sdk, name)
+        if os.path.isdir(dirty):
+            shutil.rmtree(dirty)
+        os.makedirs(dirty, exist_ok=True)
+        shutil.copytree(src, os.path.join(dirty, "src"))
+        with open(os.path.join(dirty, "Cargo.toml"), "w") as f:
+            f.write(manifest)
+    print(f"  vendored SDK crates into {sdk}: {', '.join(SDK_MANIFESTS)}", file=sys.stderr)
+
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--abi", required=True, choices=sorted(TRIPLES))
@@ -223,6 +273,10 @@ def main() -> int:
     for required in ("bin/rustc", "bin/cargo", "bin/clang", "bin/ld.lld"):
         if not os.path.exists(os.path.join(prefix, required)):
             print(f"  WARNING: expected {required} missing from bundle", file=sys.stderr)
+
+    # Vendor the Rusty SDK crates so user projects can depend on them by path.
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    write_sdk(prefix, repo_root)
 
     # Record per-file sha256.
     for root, _dirs, files in os.walk(prefix):

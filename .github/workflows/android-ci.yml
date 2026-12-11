@@ -243,12 +243,20 @@ jobs:
           ls -lh dist
           cat dist/*.sha256
           python3 - <<'PY'
-          import glob, zipfile
+          import glob, sys, zipfile
           z = zipfile.ZipFile(glob.glob("dist/*.zip")[0])
-          names = z.namelist()
+          names = set(z.namelist())
           print("entries:", len(names))
-          for req in ("bin/rustc", "bin/cargo", "bin/clang", "bin/ld.lld", "rusty-manifest.json"):
-              print(f"  {req}: {'present' if req in names else 'MISSING'}")
+          required = (
+              "bin/rustc", "bin/cargo", "bin/clang", "bin/ld.lld", "rusty-manifest.json",
+              "sdk/rusty/Cargo.toml", "sdk/rusty/src/lib.rs",
+              "sdk/rusty-wrapper/Cargo.toml", "sdk/rusty-wrapper/src/lib.rs",
+              "sdk/rusty-abi/Cargo.toml", "sdk/rusty-abi/src/lib.rs",
+          )
+          missing = [r for r in required if r not in names]
+          for r in required:
+              print(f"  {r}: {'present' if r in names else 'MISSING'}")
+          sys.exit(1 if missing else 0)
           PY
 
       - name: Upload bundle
