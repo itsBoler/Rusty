@@ -2,6 +2,7 @@ package org.rusty.app.projects
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EditorLogicTest {
@@ -102,5 +103,48 @@ class EditorLogicTest {
     @Test
     fun followScrollNoChangeForZeroViewport() {
         assertNull(EditorLogic.followScroll(start = 10, end = 20, viewport = 0, scroll = 0))
+    }
+
+    @Test
+    fun wordAtFindsIdentifierBeforeCursor() {
+        assertEquals(8 to "pri", EditorLogic.wordAt("let x = pri", 11))
+    }
+
+    @Test
+    fun wordAtAtStartIsEmpty() {
+        assertEquals(0 to "", EditorLogic.wordAt("abc", 0))
+    }
+
+    @Test
+    fun wordAtAfterPunctuation() {
+        assertEquals(4 to "bar", EditorLogic.wordAt("foo.bar", 7))
+    }
+
+    @Test
+    fun suggestionsMatchKeywords() {
+        val s = EditorLogic.suggestions("let x = pri", 11, setOf("print", "println", "private", "fn"))
+        assertEquals(listOf("print", "println", "private"), s)
+    }
+
+    @Test
+    fun suggestionsIncludeDocumentIdentifiers() {
+        val s = EditorLogic.suggestions("count counter co", 16, emptySet())
+        assertEquals(listOf("count", "counter"), s)
+    }
+
+    @Test
+    fun suggestionsEmptyWhenNoPrefix() {
+        assertTrue(EditorLogic.suggestions("let x = 1", 9, setOf("println")).isEmpty())
+    }
+
+    @Test
+    fun suggestionsExcludeExactWord() {
+        assertTrue(EditorLogic.suggestions("println", 7, setOf("println")).isEmpty())
+    }
+
+    @Test
+    fun suggestionsRespectLimitAndDeduplicate() {
+        val s = EditorLogic.suggestions("pr", 2, setOf("print", "print", "private", "println"), limit = 2)
+        assertEquals(listOf("print", "println"), s)
     }
 }

@@ -66,6 +66,34 @@ object EditorLogic {
         }
     }
 
+    /** The identifier run (letters/digits/`_`) ending at [cursor]: (start index, partial). */
+    fun wordAt(source: String, cursor: Int): Pair<Int, String> {
+        val c = cursor.coerceIn(0, source.length)
+        var s = c
+        while (s > 0 && isWordChar(source[s - 1])) s--
+        return s to source.substring(s, c)
+    }
+
+    /**
+     * Completion candidates for the word ending at [cursor]: [extra] plus every distinct
+     * identifier in [source], filtered to those that start with the partial word and are
+     * longer, de-duplicated, sorted, and capped at [limit].
+     */
+    fun suggestions(source: String, cursor: Int, extra: Set<String>, limit: Int = 6): List<String> {
+        val prefix = wordAt(source, cursor).second
+        if (prefix.isEmpty()) return emptyList()
+        return (extra.asSequence() + IDENTIFIER.findAll(source).map { it.value })
+            .filter { it.length > prefix.length && it.startsWith(prefix) }
+            .distinct()
+            .sorted()
+            .take(limit)
+            .toList()
+    }
+
+    private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_'
+
+    private val IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
     /** Common Rust snippets offered by the editor's completion bar. */
     val SNIPPETS = listOf(
         "fn ",

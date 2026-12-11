@@ -166,6 +166,34 @@ fun EditorScreen(
         }
 
         Spacer(Modifier.height(4.dp))
+        val (wordStart, wordPrefix) = EditorLogic.wordAt(editor.text, editor.selection.start)
+        val completions = if (wordPrefix.isEmpty()) {
+            emptyList()
+        } else {
+            EditorLogic.suggestions(editor.text, editor.selection.start, RustSyntaxHighlight.WORDS)
+        }
+        if (completions.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                completions.forEach { word ->
+                    OutlinedButton(
+                        onClick = {
+                            val (text, cursor) = EditorLogic.insert(
+                                editor.text,
+                                wordStart,
+                                editor.selection.start,
+                                word,
+                            )
+                            editor = TextFieldValue(text, selection = TextRange(cursor))
+                        },
+                    ) { Text(word, fontFamily = FontFamily.Monospace) }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

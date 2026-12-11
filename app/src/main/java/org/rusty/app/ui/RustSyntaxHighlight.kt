@@ -65,11 +65,14 @@ class RustSyntaxHighlight : VisualTransformation {
         }
     }
 
-    private companion object {
+    internal companion object {
         val COMMENT = Color(0xFF6A9955)
         val STRING = Color(0xFFCE9178)
         val KEYWORD = Color(0xFFC792EA)
         val TYPE = Color(0xFF4EC9B0)
+
+        /** Keywords and types, offered as autocomplete candidates. */
+        val WORDS: Set<String> by lazy { KEYWORDS + TYPES }
 
         val KEYWORDS = setOf(
             "fn", "let", "mut", "if", "else", "loop", "while", "for", "in", "match",
