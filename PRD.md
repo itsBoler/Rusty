@@ -419,8 +419,9 @@ exposes this via the **Rust + wgpu** mode / â€œDeveloper: wgpu demo (triangle)â€
 Cargo projects, edit `src/main.rs`, and **Save & Run** compiles the project on-device
 with the installed toolchain and runs it through the runtime (compiler diagnostics on
 failure). Verified by the device test `ProjectRunTest` (`OK (12 tests)`). The editor
-has Rust **syntax highlighting**, **auto-indent**, a **line-number gutter**, a cursor
-**Ln/Col** indicator, and a tap-to-insert **completion bar**; the code field scrolls
+has Rust **syntax highlighting** and **auto-indent** (device-verified), and adds a cursor
+**Ln/Col** indicator, a tap-to-insert **completion bar**, and a **line-number gutter**
+(implemented and CI-green; on-device confirmation pending); the code field scrolls
 without soft-wrapping so the gutter stays aligned. As-you-type autocomplete is a
 follow-up. The runner reuses the toolchain installed by the Phase-2.5
 validation, so no second download is needed.

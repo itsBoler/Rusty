@@ -51,6 +51,21 @@ object EditorLogic {
     /** 1-based number of lines in [source]; a trailing newline opens a final blank line. */
     fun lineCount(source: String): Int = source.count { it == '\n' } + 1
 
+    /**
+     * Scroll offset that brings the content span `[start, end)` into a viewport of
+     * [viewport] px currently scrolled to [scroll], or `null` if it already fits.
+     * [start] and [end] are in content coordinates, so callers add any content padding
+     * (e.g. the editor's 8dp) before calling. The result is never negative.
+     */
+    fun followScroll(start: Int, end: Int, viewport: Int, scroll: Int): Int? {
+        if (viewport <= 0) return null
+        return when {
+            start < scroll -> start.coerceAtLeast(0)
+            end > scroll + viewport -> (end - viewport).coerceAtLeast(0)
+            else -> null
+        }
+    }
+
     /** Common Rust snippets offered by the editor's completion bar. */
     val SNIPPETS = listOf(
         "fn ",

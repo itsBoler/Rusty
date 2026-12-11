@@ -1,6 +1,7 @@
 package org.rusty.app.projects
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class EditorLogicTest {
@@ -80,5 +81,26 @@ class EditorLogicTest {
         assertEquals(2, EditorLogic.lineCount("a\nb"))
         assertEquals(2, EditorLogic.lineCount("a\n"))
         assertEquals(3, EditorLogic.lineCount("a\nb\n"))
+    }
+
+    @Test
+    fun followScrollNullWhenAlreadyVisible() {
+        assertNull(EditorLogic.followScroll(start = 100, end = 140, viewport = 200, scroll = 0))
+    }
+
+    @Test
+    fun followScrollMovesRightWhenEndPastViewport() {
+        // end 300 is past scroll 0 + viewport 200, so bring its right edge to the viewport edge.
+        assertEquals(100, EditorLogic.followScroll(start = 250, end = 300, viewport = 200, scroll = 0))
+    }
+
+    @Test
+    fun followScrollMovesLeftWhenStartBeforeViewport() {
+        assertEquals(50, EditorLogic.followScroll(start = 50, end = 60, viewport = 200, scroll = 100))
+    }
+
+    @Test
+    fun followScrollNoChangeForZeroViewport() {
+        assertNull(EditorLogic.followScroll(start = 10, end = 20, viewport = 0, scroll = 0))
     }
 }

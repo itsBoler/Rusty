@@ -20,7 +20,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,7 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -58,6 +60,10 @@ fun EditorScreen(
     val hScroll = rememberScrollState()
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var viewportWidth by remember { mutableStateOf(0) }
+    var viewportHeight by remember { mutableStateOf(0) }
+    // The code field's inner padding; the cursor rect is in text-layout space, so it must
+    // be added before comparing against the scroll-content coordinates.
+    val padPx = with(LocalDensity.current) { 8.dp.roundToPx() }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -70,65 +76,87 @@ fun EditorScreen(
         val codeStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
         val lineCount = EditorLogic.lineCount(editor.text)
         val gutterDigits = lineCount.toString().length
+        val dividerColor = MaterialTheme.colorScheme.outlineVariant
 
-        Column(
+        // Outer Box is the vertical viewport (its height is the scroll window).
+        Box(
             Modifier.fillMaxWidth().weight(1.2f)
                 .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
-                .verticalScroll(vScroll),
+                .onGloballyPositioned { viewportHeight = it.size.height },
         ) {
-            Row {
-                // Line-number gutter. It shares the single vertical scroll with the code,
-                // so alignment is structural rather than synchronised.
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-                    for (n in 1..lineCount) {
-                        Text(
-                            text = n.toString().padStart(gutterDigits),
-                            style = codeStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End,
+            // One shared vertical scroll: the gutter and the code scroll together, so
+            // alignment is structural rather than synchronised.
+            Column(Modifier.verticalScroll(vScroll)) {
+                Row {
+                    // Line-number gutter. The divider is drawn behind the column because a
+                    // fillMaxHeight divider collapses under this unbounded-height constraint.
+                    Column(
+                        Modifier
+                            .drawBehind {
+                                val x = size.width - 1.dp.toPx()
+                                drawLine(dividerColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                            }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        for (n in 1..lineCount) {
+                            Text(
+                                text = n.toString().padStart(gutterDigits),
+                                style = codeStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.End,
+                            )
+                        }
+                    }
+                    // Code field: unbounded width via horizontalScroll, so it never soft-wraps
+                    // and one logical line is always exactly one row.
+                    Box(
+                        Modifier
+                            .onGloballyPositioned { viewportWidth = it.size.width }
+                            .horizontalScroll(hScroll),
+                    ) {
+                        BasicTextField(
+                            value = editor,
+                            onValueChange = { newValue ->
+                                val adjusted = EditorLogic.autoIndent(editor.text, newValue.text)
+                                editor = if (adjusted == newValue.text) {
+                                    newValue
+                                } else {
+                                    val delta = adjusted.length - newValue.text.length
+                                    TextFieldValue(adjusted, selection = TextRange(newValue.selection.end + delta))
+                                }
+                            },
+                            textStyle = codeStyle,
+                            visualTransformation = highlight,
+                            onTextLayout = { textLayout = it },
+                            modifier = Modifier.padding(8.dp),
                         )
                     }
-                }
-                VerticalDivider()
-                // Code field: unbounded width via horizontalScroll, so it never soft-wraps
-                // and one logical line is always exactly one row.
-                Box(
-                    Modifier
-                        .onGloballyPositioned { viewportWidth = it.size.width }
-                        .horizontalScroll(hScroll),
-                ) {
-                    BasicTextField(
-                        value = editor,
-                        onValueChange = { newValue ->
-                            val adjusted = EditorLogic.autoIndent(editor.text, newValue.text)
-                            editor = if (adjusted == newValue.text) {
-                                newValue
-                            } else {
-                                val delta = adjusted.length - newValue.text.length
-                                TextFieldValue(adjusted, selection = TextRange(newValue.selection.end + delta))
-                            }
-                        },
-                        textStyle = codeStyle,
-                        visualTransformation = highlight,
-                        onTextLayout = { textLayout = it },
-                        modifier = Modifier.padding(8.dp),
-                    )
                 }
             }
         }
 
-        // Keep the cursor visible horizontally while typing near the right edge.
-        LaunchedEffect(editor.selection, textLayout, viewportWidth) {
+        // Keep the cursor visible on both axes while typing. Keyed on selection/layout, not
+        // on the scroll states, so the user can scroll to read without the effect snapping back.
+        LaunchedEffect(editor.selection, textLayout, viewportWidth, viewportHeight) {
             val layout = textLayout ?: return@LaunchedEffect
-            if (viewportWidth == 0 || editor.text.isEmpty()) return@LaunchedEffect
+            if (editor.text.isEmpty() || viewportWidth == 0 || viewportHeight == 0) return@LaunchedEffect
             val offset = editor.selection.start.coerceIn(0, editor.text.length)
-            val rect = layout.getCursorRect(offset)
-            val visibleLeft = hScroll.value
-            val visibleRight = hScroll.value + viewportWidth
-            when {
-                rect.left < visibleLeft -> hScroll.animateScrollTo(rect.left.toInt())
-                rect.right > visibleRight -> hScroll.animateScrollTo((rect.right - viewportWidth).toInt())
-            }
+
+            val caret = layout.getCursorRect(offset)
+            EditorLogic.followScroll(
+                start = (caret.left + padPx).toInt(),
+                end = (caret.right + padPx).toInt(),
+                viewport = viewportWidth,
+                scroll = hScroll.value,
+            )?.let { hScroll.animateScrollTo(it) }
+
+            val line = layout.getLineForOffset(offset)
+            EditorLogic.followScroll(
+                start = (layout.getLineTop(line) + padPx).toInt(),
+                end = (layout.getLineBottom(line) + padPx).toInt(),
+                viewport = viewportHeight,
+                scroll = vScroll.value,
+            )?.let { vScroll.animateScrollTo(it) }
         }
 
         Spacer(Modifier.height(4.dp))
