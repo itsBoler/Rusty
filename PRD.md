@@ -426,7 +426,9 @@ confirmation pending); the code field scrolls without soft-wrapping so the gutte
 aligned. The runner reuses the toolchain installed by the Phase-2.5
 validation, so no second download is needed. The terminal runner also accepts a line of
 **standard input** and forwards it to the running program (implemented and CI-green;
-on-device confirmation pending).
+on-device confirmation pending). A **Graphics project** type builds a user-written wgpu
+program on-device (using the `rusty` SDK bundled with the toolchain) and opens it in the
+graphics viewport (implemented and CI-green; first-build cost to be measured on device).
 
 ---
 
