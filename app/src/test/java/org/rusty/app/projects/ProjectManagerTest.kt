@@ -73,4 +73,34 @@ class ProjectManagerTest {
     fun cargoTomlUsesName() {
         assertTrue(ProjectManager.cargoToml("x").contains("name = \"x\""))
     }
+
+    @Test
+    fun terminalProjectIsDefaultKind() {
+        val project = manager().create("Plain")
+        assertEquals(ProjectManager.Kind.Terminal, project.kind)
+        assertTrue(project.mainRs.readText().contains("Hello from Rusty"))
+    }
+
+    @Test
+    fun graphicsProjectDependsOnVendoredSdk() {
+        val sdk = File(tmp.root, "sdk").apply { mkdirs() }
+        val project = manager().create("Shader", graphics = true, sdkDir = sdk)
+
+        assertEquals(ProjectManager.Kind.Graphics, project.kind)
+        val toml = project.cargoToml.readText()
+        assertTrue(toml.contains("features = [\"wgpu\"]"))
+        assertTrue(toml.contains(sdk.absolutePath))
+        assertTrue(project.libRs.readText().contains("rusty_graphics_program!"))
+        assertTrue(project.mainRs.readText().contains("run_wgpu"))
+    }
+
+    @Test
+    fun graphicsProjectRequiresSdk() {
+        try {
+            manager().create("Shader", graphics = true, sdkDir = null)
+            throw AssertionError("expected failure")
+        } catch (expected: IllegalArgumentException) {
+            // ok
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package org.rusty.app.projects
 
 import android.content.Context
+import android.content.Intent
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import org.rusty.app.GraphicsActivity
 import org.rusty.app.compilation.BuildEnvironment
 import org.rusty.app.compilation.Builder
 import org.rusty.app.exec.ExecutionController
@@ -114,5 +116,57 @@ class ProjectRunnerController(private val context: Context) {
     /** Forward a line of user input to the running program's stdin. */
     fun sendInput(line: String) {
         run?.sendInput(line)
+    }
+
+    /** The vendored SDK dir for the installed toolchain, or null if it isn't installed. */
+    fun graphicsSdkDir(): File? = toolchain()?.let { File(it.prefix, "sdk") }
+
+    /**
+     * Compile a graphics project on-device and open it in the graphics viewport.
+     * [GraphicsActivity] loads the produced `cdylib` into this process against its surface.
+     */
+    fun runGraphics(project: ProjectManager.Project, source: String) {
+        val toolchain = toolchain()
+        if (toolchain == null) {
+            _status.value = "Toolchain not installed (open Developer: Phase 2.5 validation to install it)"
+            return
+        }
+        save(project, source)
+        _output.value = ""
+        scope.launch {
+            try {
+                _status.value = "Compiling"
+                val startedAt = System.currentTimeMillis()
+                val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+                val env = BuildEnvironment(
+                    toolchain = toolchain,
+                    nativeLibDir = nativeDir,
+                    clangTarget = "${toolchain.triple}31",
+                    triple = toolchain.triple,
+                    targetDir = File(project.dir, "target"),
+                    cargoHome = File(context.filesDir, "rusty/cargo"),
+                )
+                val result = Builder(env).compile(project.dir)
+                val compileMs = System.currentTimeMillis() - startedAt
+                if (!result.success) {
+                    _status.value = "Compile failed (${compileMs}ms)"
+                    _output.value = result.diagnostics.joinToString("\n") { it.render() }
+                        .ifEmpty { result.output.takeLast(4000) }
+                    return@launch
+                }
+                val so = result.sharedLibrary
+                if (so == null) {
+                    _status.value = "No library produced (${compileMs}ms)"
+                    return@launch
+                }
+                _status.value = "Launching (compile ${compileMs}ms)"
+                val intent = Intent(context, GraphicsActivity::class.java)
+                    .putExtra(GraphicsActivity.EXTRA_PROGRAM, so.absolutePath)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            } catch (t: Throwable) {
+                _status.value = "Error: ${t.message}"
+            }
+        }
     }
 }

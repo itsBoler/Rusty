@@ -5,17 +5,30 @@ import java.io.File
 /**
  * Manages user Cargo projects under `filesDir/projects/<name>/`.
  *
- * Each project is a normal `src/main.rs` the user edits, plus a generated
- * `src/lib.rs` that wraps `fn main()` with the Rusty ABI so it compiles to a
- * `cdylib` the runtime can load. `autobins = false` stops cargo treating
- * `src/main.rs` as a separate binary.
+ * A **terminal** project is a normal `src/main.rs` the user edits, plus a generated
+ * `src/lib.rs` that wraps `fn main()` with the Rusty ABI so it compiles to a `cdylib`
+ * the runtime can load. A **graphics** project is the same shape but its `src/lib.rs`
+ * uses the graphics wrapper macro and its `Cargo.toml` depends on the Rusty SDK with
+ * the `wgpu` feature. `autobins = false` stops cargo treating `src/main.rs` as a binary.
  */
 class ProjectManager(private val baseDir: File) {
+
+    enum class Kind { Terminal, Graphics }
 
     data class Project(val name: String, val dir: File) {
         val cargoToml: File get() = File(dir, "Cargo.toml")
         val mainRs: File get() = File(dir, "src/main.rs")
         val libRs: File get() = File(dir, "src/lib.rs")
+
+        val kind: Kind
+            get() {
+                val marker = File(dir, KIND_FILE)
+                return if (marker.isFile && marker.readText().trim() == "graphics") {
+                    Kind.Graphics
+                } else {
+                    Kind.Terminal
+                }
+            }
     }
 
     fun list(): List<Project> =
@@ -26,14 +39,22 @@ class ProjectManager(private val baseDir: File) {
             ?.sortedBy { it.name.lowercase() }
             ?: emptyList()
 
-    fun create(name: String): Project {
+    fun create(name: String, graphics: Boolean = false, sdkDir: File? = null): Project {
         val sanitized = sanitize(name)
         val dir = File(baseDir, sanitized)
         require(!dir.exists()) { "Project \"$sanitized\" already exists" }
         File(dir, "src").mkdirs()
-        File(dir, "Cargo.toml").writeText(cargoToml(sanitized))
-        File(dir, "src/lib.rs").writeText(WRAPPER)
-        File(dir, "src/main.rs").writeText(DEFAULT_MAIN)
+        if (graphics) {
+            val sdk = requireNotNull(sdkDir) { "A graphics SDK directory is required" }
+            File(dir, "Cargo.toml").writeText(graphicsCargoToml(sanitized, sdk))
+            File(dir, "src/lib.rs").writeText(GRAPHICS_WRAPPER)
+            File(dir, "src/main.rs").writeText(DEFAULT_GRAPHICS_MAIN)
+        } else {
+            File(dir, "Cargo.toml").writeText(cargoToml(sanitized))
+            File(dir, "src/lib.rs").writeText(WRAPPER)
+            File(dir, "src/main.rs").writeText(DEFAULT_MAIN)
+        }
+        File(dir, KIND_FILE).writeText(if (graphics) "graphics" else "terminal")
         return Project(sanitized, dir)
     }
 
@@ -49,6 +70,8 @@ class ProjectManager(private val baseDir: File) {
     }
 
     companion object {
+        const val KIND_FILE = ".rusty-kind"
+
         const val DEFAULT_MAIN = "fn main() {\n    println!(\"Hello from Rusty!\");\n}\n"
 
         const val WRAPPER = "mod user {\n" +
@@ -59,9 +82,30 @@ class ProjectManager(private val baseDir: File) {
             "    pub extern \"C\" fn rusty_entry() -> i32 { main(); 0 }\n" +
             "}\n"
 
+        const val GRAPHICS_WRAPPER = "rusty_wrapper::rusty_graphics_program!(\"main.rs\");\n"
+
+        const val DEFAULT_GRAPHICS_MAIN =
+            "fn main() {\n" +
+                "    // Runs until Stop — an animated triangle.\n" +
+                "    let _ = rusty::gfx::run_wgpu(|ctx| {\n" +
+                "        let _ = ctx.render_triangle();\n" +
+                "        std::thread::sleep(std::time::Duration::from_millis(16));\n" +
+                "    });\n" +
+                "}\n"
+
         fun cargoToml(name: String): String =
             "[package]\nname = \"$name\"\nversion = \"0.1.0\"\nedition = \"2021\"\nautobins = false\n\n" +
                 "[lib]\ncrate-type = [\"cdylib\"]\npath = \"src/lib.rs\"\n"
+
+        /** A graphics project additionally depends on the vendored Rusty SDK with wgpu. */
+        fun graphicsCargoToml(name: String, sdkDir: File): String {
+            val sdk = sdkDir.absolutePath
+            return "[package]\nname = \"$name\"\nversion = \"0.1.0\"\nedition = \"2021\"\nautobins = false\n\n" +
+                "[lib]\ncrate-type = [\"cdylib\"]\npath = \"src/lib.rs\"\n\n" +
+                "[dependencies]\n" +
+                "rusty-wrapper = { path = \"$sdk/rusty-wrapper\" }\n" +
+                "rusty = { path = \"$sdk/rusty\", features = [\"wgpu\"] }\n"
+        }
 
         /** Turn a display name into a valid crate/package name. */
         fun sanitize(name: String): String {
