@@ -1,0 +1,15 @@
+[package]
+name = "rusty"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rusty SDK: user-facing API for programs run inside Rusty (including graphics)."
+
+[features]
+default = []
+wgpu = ["dep:wgpu", "dep:pollster"]
+
+[dependencies]
+rusty-abi.workspace = true
+wgpu = { version = "0.20", optional = true }
+pollster = { version = "0.3", optional = true }

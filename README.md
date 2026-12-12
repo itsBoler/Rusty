@@ -1,1 +1,141 @@
 # Rusty
+
+**Rusty is a local Rust execution environment for Android.** Write Rust, press
+**Run**, and see the result on your phone — terminal output, or a **wgpu**-rendered
+graphics viewport. Compilation and execution happen **on the device**; there is no
+cloud and no PC.
+
+> **Status: MVP, verified on a physical ARM64 device.**
+> - **Terminal runner:** compile → link → run a Rust program in a separate
+>   on-device process, streaming real `stdout`/`stderr`, with diagnostics,
+>   durations, **stdin**, and **Stop**.
+> - **Graphics runner:** write a **wgpu** program, build it **on-device with
+>   `cargo`**, and render it into an in-app viewport (verified — a user-authored
+>   triangle program compiled and rendered on an ARM64 phone).
+> - **Editor:** syntax highlighting, line-number gutter, auto-indent, as-you-type
+>   autocomplete, snippet bar, cursor Ln/Col, and a selectable / copy / share log.
+
+## Documents
+
+- Product requirements: [`PRD.md`](PRD.md)
+- CI/CD workflow: [`workflow.md`](workflow.md)
+- Architecture and decisions: [`docs/specs/2026-12-09-rusty-architecture-design.md`](docs/specs/2026-12-09-rusty-architecture-design.md)
+- Designs and plans: [`docs/specs/`](docs/specs) and [`docs/plans/`](docs/plans)
+
+## Platform: Android 9 (API 28) or later
+
+Rusty targets **`targetSdk 28`** deliberately. An app's SELinux domain is chosen by
+`targetSdkVersion`, and `>= 29` denies `execute` on app-private files — which would
+stop `cargo` from running crate **`build.rs` scripts** on-device (nearly every
+dependency, including all of wgpu's, has one). At `targetSdk 28` the app's domain
+permits it (this is how Termux works), so the normal `cargo` build path functions.
+
+**Trade-off:** this build **cannot be published on Google Play** (which requires a
+recent `targetSdk`). Rusty is **sideload-only** anyway (see below). Primary ABI:
+`arm64-v8a`.
+
+## How execution works on Android
+
+Apps may `dlopen()` a shared library from their private storage and may execute a
+binary from `nativeLibraryDir`, but may not directly `execve()` arbitrary files in
+app storage.
+
+- **Terminal programs** are compiled to a `cdylib`, loaded with `dlopen()` by a small
+  native host, `librusty_runtime.so` (packaged in `jniLibs/`, executed from
+  `nativeLibraryDir`), which forwards the program's `stdout`/`stderr` over pipes to
+  the terminal UI. Programs run in a **separate process** (crash-isolated, stoppable).
+- **Graphics programs** are compiled on-device to a `cdylib` and loaded **into the
+  app's own process** by `GraphicsActivity`, which owns the `ANativeWindow` (a
+  `SurfaceView`) and passes it to the program; wgpu builds its surface from that
+  window. Surface create/resize/destroy and activity pause/resume are forwarded.
+
+The toolchain itself (cargo/rustc/linker, and crate build scripts) runs from app
+storage, which is why `targetSdk 28` is required.
+
+### Distribution
+
+Rusty is distributed by **sideload / GitHub Releases**, not Google Play: Play forbids
+compiling code at runtime, which is the core of the product.
+
+### Security
+
+Native code loaded into Rusty's process is **not sandboxed**. Terminal programs run in
+a separate process but share Rusty's UID and SELinux domain; graphics programs run
+inside Rusty's own process. The MVP is for code the user trusts.
+
+## Repository layout
+
+```
+app/                     Android app (Kotlin + Jetpack Compose)
+  src/main/java/...      UI (Compose), controllers, compilation, exec
+  src/test/              JVM unit tests
+  src/androidTest/       Instrumented tests (emulator)
+rust/                    Rust workspace
+  crates/rusty-abi/      Stable execution ABI (types, version, symbol names)
+  crates/rusty-runtime/  Host: loads a terminal cdylib and runs it
+  crates/rusty/          SDK for user programs (incl. wgpu `gfx`)
+  crates/rusty-wrapper/  `rusty_program!` / `rusty_graphics_program!` macros
+  examples/              Sample programs (hello, spin, gfx_triangle, ...)
+tools/                   Build & validation tooling
+  toolchain/make_bundle.py   Builds the on-device toolchain (+ vendored SDK)
+  phase2_5_arm64_test.sh     Physical-device Phase 2.5 validation
+  smoke.sh                   Rust end-to-end smoke test
+docs/                    specs/ (designs), plans/, archive/
+.github/workflows/       CI
+```
+
+## Building
+
+### App + native libraries
+
+The Rust native libraries must be built for the target ABI into
+`app/src/main/jniLibs/<abi>/` before the APK is assembled (CI does this
+automatically). For `arm64-v8a`:
+
+```bash
+export NDK="$ANDROID_HOME/ndk/28.2.13676358"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
+cd rust
+cargo build --release --target aarch64-linux-android \
+  -p rusty-runtime -p hello -p spin -p rusty-graphics \
+  -p gfx_probe -p gfx_clear -p gfx_triangle
+DEST=../app/src/main/jniLibs/arm64-v8a && mkdir -p "$DEST"
+cp target/aarch64-linux-android/release/rusty-runtime "$DEST/librusty_runtime.so"
+cp target/aarch64-linux-android/release/libhello.so  "$DEST/libhello.so"
+cp target/aarch64-linux-android/release/libspin.so   "$DEST/libspin.so"
+cp target/aarch64-linux-android/release/librusty_graphics.so "$DEST/librusty_graphics.so"
+cp target/aarch64-linux-android/release/libgfx_*.so  "$DEST/"
+cd ..
+./gradlew assembleRelease -PtargetAbis=arm64-v8a
+```
+
+### On-device toolchain bundle
+
+The app downloads a toolchain bundle at first run (Phase 2.5 validation screen).
+Build one with `tools/toolchain/make_bundle.py` (see `.github/workflows/toolchain-release.yml`).
+
+### Rust tests
+
+```bash
+cd rust && cargo test --workspace
+bash tools/smoke.sh
+```
+
+## CI (`.github/workflows/android-ci.yml`)
+
+- **build-android** — builds the Rust native libraries and the ARM64 release + debug
+  APKs.
+- **rust-tests** / **rust-arm64** — `cargo test --workspace` + smoke test on x86_64
+  and on an ARM64 host.
+- **toolchain-bundle** — builds the `aarch64` and `x86_64` on-device toolchain bundles.
+- **phase25-package** — assembles a version-matched set (APKs + aarch64 bundle) for
+  physical-device validation.
+- **emulator-test** — unit tests + instrumented tests on an `x86_64` emulator
+  (artifacts: screenshots and logcat).
+
+> The emulator validates Android UI/logic only; it does not validate ARM64 native
+> execution or real GPU rendering. Those are validated on a physical ARM64 device.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). Third-party components: see [`NOTICE`](NOTICE).

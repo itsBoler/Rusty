@@ -1,0 +1,14 @@
+[package]
+name = "rusty-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Wrapper launchers that run on-device toolchain binaries via the system linker."
+
+[[bin]]
+name = "rusty-launcher"
+path = "src/main.rs"
+
+[lib]
+name = "rusty_launcher"
+path = "src/lib.rs"

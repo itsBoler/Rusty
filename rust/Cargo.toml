@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rusty-abi",
+    "crates/rusty-runtime",
+    "crates/rusty-wrapper",
+    "crates/rusty-launcher",
+    "crates/rusty",
+    "crates/rusty-graphics-host",
+    "crates/rusty-graphics",
+    "examples/hello",
+    "examples/spin",
+    "examples/gfx_probe",
+    "examples/gfx_clear",
+    "examples/gfx_triangle",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+rusty-abi = { path = "crates/rusty-abi" }
+rusty = { path = "crates/rusty" }
+rusty-graphics-host = { path = "crates/rusty-graphics-host" }
+rusty-wrapper = { path = "crates/rusty-wrapper" }
+libloading = "0.8"
+clap = { version = "4", features = ["derive"] }

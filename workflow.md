@@ -81,7 +81,25 @@ This baseline assumes:
 
 Adapt module names and Gradle tasks if the actual project differs.
 
-**Rusty-specific integration note:** This is an Android/Gradle CI template. It does not, by itself, compile Rust source code or validate the Rust toolchain. Rusty will need additional Rust-specific setup and build steps, such as installing a pinned Rust toolchain, adding the required Rust target, configuring the Android linker, and using the project's chosen Cargo/NDK integration. Those commands must be finalized after the Rusty build architecture and repository structure are established.
+**Rusty-specific integration (resolved 2026-12-09):** This template builds the
+Android app. Rusty's Rust components are built in the same workflow with an
+explicit, pinned toolchain:
+
+- A pinned Rust toolchain is installed in CI and the `aarch64-linux-android` target
+  (plus `x86_64-linux-android` for the emulator job) is added.
+- `cargo` builds the Rusty SDK crate, the `rusty_runtime` host binary, the
+  generated wrapper, and a sample `cdylib` for the target ABI.
+- Android native libraries are produced with the NDK clang linker, either via
+  `cargo-ndk` or by setting `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` to the NDK
+  `aarch64-linux-android<API>-clang`. Setting Gradle `abiFilters` does **not** set
+  Cargo's Rust target.
+- Packaged native launchers are placed in `app/src/main/jniLibs/<abi>/` with file
+  names ending in `.so`, and `android:extractNativeLibs="true"` is set so Android
+  extracts them to an executable location. See
+  `docs/specs/2026-12-09-rusty-architecture-design.md` (D3, D5).
+
+The Rust host unit tests run on the CI runner host; the `x86_64` emulator job
+validates Kotlin/Compose UI and emulator-compatible native behavior only.
 
 ## 4. GitHub Actions Workflow
 
@@ -311,6 +329,54 @@ The implementation must determine and document:
 - Whether a separate `x86_64` Rust build is required for emulator tests.
 
 Do not assume that setting Gradle `abiFilters` also configures Cargo's Rust target.
+
+**Resolved (2026-12-09):**
+
+- Toolchain: pinned stable Rust (recorded in `rust-toolchain.toml`); targets
+  `aarch64-linux-android` (device) and `x86_64-linux-android` (emulator).
+- Target triple for user code and Rusty host: `aarch64-linux-android`.
+- NDK: `28.2.13676358`; linker = NDK `clang` wrapper
+  (`aarch64-linux-android<API>-clang`).
+- Cargo builds **both**: a `cdylib` (user programs, `dlopen`ed) and an executable
+  host (`librusty_runtime.so`) that is packaged as a native library and executed
+  from `nativeLibraryDir`.
+- Packaging: Rusty host binaries go in `app/src/main/jniLibs/<abi>/` with `.so`
+  names; user-built libraries are written at runtime into app-private storage and
+  loaded with `dlopen` (exec from app storage is blocked; see design D3).
+- wgpu: built for the `aarch64-linux-android` target; on Android it uses the Vulkan
+  backend via a Rusty-owned `ANativeWindow` (`raw-window-handle`
+  `AndroidNdkWindowHandle`), with lifecycle events forwarded over JNI.
+- `x86_64` Rust build: required only for the emulator job's native smoke tests, not
+  for the shipping APK.
+
+## 6.1 Runtime Execution Mechanism and Toolchain Artifacts (2026-12-09)
+
+How the built APK runs user code on-device (never `execve` from app storage):
+
+- **Bundled launcher:** `librusty_runtime.so` is packaged in `jniLibs/<abi>/` and
+  executed from `nativeLibraryDir` (the only app-writable-adjacent location Android
+  lets an app execute from). It is the terminal-mode process host.
+- **User programs:** compiled as `cdylib` and loaded with `dlopen` from app-private
+  storage (permitted; `execve` is not). A generated wrapper exports the versioned
+  Rusty ABI (`rusty_abi_version`, `rusty_entry`, `rusty_graphics_main`,
+  `rusty_graphics_event`).
+- **Toolchain executables:** run through `/system/bin/linker64 <path>` plus an
+  `LD_PRELOAD` exec shim so nested processes (rustc → linker) also launch correctly.
+
+**Toolchain release workflow (`toolchain-release.yml`, manual):** builds/repackages
+the `aarch64-linux-android`-host `rustc`+`cargo`+NDK bundle, checksums it
+(sha256), and uploads it as a GitHub Release asset. The app downloads, verifies,
+and stages it under `filesDir/rusty/toolchain/<version>/`. This workflow is separate
+from `android-ci.yml` because the toolchain bundle is large and changes rarely.
+
+> Sourcing the Android-host `rustc` is the project's primary technical risk; see
+> the design document (D6) for the evaluation order.
+
+**Phase 2 toolchain jobs (2026-12-09):** `android-ci.yml` now has a
+`toolchain-bundle` job that runs `tools/toolchain/make_bundle.py` for `aarch64`
+and `x86_64` and uploads `rusty-toolchain-<abi>` artifacts (the app installs these
+into `filesDir`). `toolchain-release.yml` is the manual, release-asset equivalent
+(only dispatchable once present on the default branch).
 
 ## 7. Instrumented Tests
 

@@ -49,7 +49,12 @@ Make running Rust programs on Android as simple as writing code and pressing **R
 
 ### 3.1 Target Platform
 
-- Android 12 or later.
+- **Android 9 (API 28) or later.** The app targets `targetSdk 28` on purpose: an
+  app's SELinux domain is chosen by `targetSdkVersion`, and `>= 29` denies `execute` on
+  app-private files, which would stop `cargo` from running crate `build.rs` scripts
+  on-device (needed to build crates with dependencies, e.g. wgpu). Trade-off: this build
+  cannot be published on Google Play (which requires a recent `targetSdk`); Rusty ships
+  via sideload anyway (see §7).
 - Primary native ABI: `arm64-v8a` (`aarch64`).
 - Application format: native Android APK.
 - User interface: native Android UI.
@@ -199,6 +204,13 @@ Rusty must provide integration between:
 
 On Android, rendering must use a compatible native surface and correctly handle the Android application lifecycle.
 
+**Resolution (2026-12-09):** Rusty owns the `ANativeWindow` (from a `SurfaceView`).
+The compiled program is loaded as a shared library (`cdylib`) into Rusty's process
+and receives the window through a Rusty-provided API; wgpu creates its surface from
+that window handle. Surface create/resize/destroy and activity pause/resume are
+forwarded to the program. A standalone executable cannot own an on-screen surface,
+so this integration is mandatory.
+
 #### Graphics viewport
 
 The graphics output must appear in a dedicated viewport.
@@ -341,6 +353,93 @@ Uses wgpu for GPU rendering.
 
 The backend must select a graphics backend based on the device's capabilities and the wgpu version in use.
 
+### G. Confirmed Architecture Decisions (2026-12-09)
+
+These decisions resolve the platform-level questions the original PRD left open.
+Full rationale and trade-offs are recorded in
+`docs/specs/2026-12-09-rusty-architecture-design.md`.
+
+- **Distribution:** sideload / GitHub Releases, not Google Play. Google Play
+  forbids executing code compiled at runtime, which is the core of Rusty.
+- **Executing user code (W^X):** on-device compilation produces Android-native
+  **shared libraries (`cdylib`)** for `aarch64-linux-android`. They are loaded with
+  `dlopen()` from app-private storage and never `execve()`d. The **toolchain**, by
+  contrast, does run `cargo`/`rustc`/linker and crate `build.rs` scripts from app data;
+  that requires `targetSdk <= 28` (see §3.1) because a higher `targetSdk` selects an
+  SELinux domain that denies `execute` on app-private files.
+- **Bundled native launcher:** `librusty_runtime.so` is packaged in `jniLibs/` and
+  executed from `nativeLibraryDir`. It is the process host for terminal programs
+  (`dlopen` the user library, call a stable ABI entry point, stream stdio).
+- **Stable execution ABI + wrapper:** a generated wrapper exposes a versioned C ABI
+  (`rusty_abi_version`, `rusty_entry`, `rusty_graphics_main`, `rusty_graphics_event`),
+  so ordinary `fn main()` programs run unmodified in the terminal runner.
+- **Toolchain:** an `aarch64-linux-android`-host `rustc` + `cargo` + NDK linker,
+  downloaded and checksum-verified on first run (not bundled, to keep the APK
+  small). Toolchain binaries and their child processes run via
+  `/system/bin/linker64` and an `LD_PRELOAD` exec shim.
+- **Graphics:** Rusty owns the `ANativeWindow`; the user `cdylib` is `dlopen`ed into
+  the app process and renders through wgpu into Rusty's viewport, driven by the
+  Android lifecycle. Graphics code is **not** isolated.
+- **ABI scope:** user code targets `arm64-v8a` only; `x86_64` is built solely for
+  emulator testing.
+
+**Verification status (2026-12-09, updated):** verified on the `x86_64` API 35
+emulator: a bundled Rust program executes inside the app (host `dlopen`s the
+`.so`, stdout reaches the UI, exit code 0); Stop terminates it without crashing
+the app; `MainActivity` launches and renders; and a compiler-produced `.so` can be
+`dlopen`ed from app-private `filesDir` (writable and read-only), while `exec` from
+`filesDir` fails with `EACCES` (W^X). Still unverified: on-device compilation (no
+toolchain yet — the app runs a **prebuilt bundled** program, not arbitrary user
+code), `arm64-v8a` physical-device behavior, and wgpu rendering (not implemented).
+See `docs/specs/2026-12-09-rusty-architecture-design.md` §6.1.
+
+**Phase 2 status (2026-12-09, verified on emulator):** on-device compilation is
+**proven end-to-end on the x86_64 API-35 emulator** — the app installs an
+Android-native Rust toolchain into `filesDir` (sha256-verified), compiles a user
+`cdylib` with `rustc`/`cargo`, links with `clang`+`ld.lld`, and runs it through the
+existing Rusty runtime (`Hello from on-device Rusty!` / `Result: 30`, exit 0).
+Measured: bundle 487 MB, extracted 1.52 GB, install 15 s. **Not verified:** physical
+`arm64-v8a` execution (emulator is x86_64), crates with build scripts / C
+dependencies, and wgpu. See
+`docs/specs/2026-12-09-phase-2-toolchain-design.md` §11.
+
+**Phase 2.5 status (2026-12-10, VERIFIED on a physical ARM64 device):** validated
+end-to-end on a real `arm64-v8a` device running **Android 12 (SDK 31)** using the
+in-app self-test (no PC/ADB): toolchain install + SHA-256 verification, on-device
+`rustc`/`cargo` compile, `clang`+`ld.lld` link, `dlopen` load, execution
+(`exit 0`, output `Hello from on-device Rusty!` / `Result: 30`), and **Stop**
+(`stopped -> Finished(exitCode=143)`). Observed: compile ~1.2–2.6 s, app PSS ~70 MB,
+bundle 472,812,298 B. The x86_64 emulator end-to-end test remains a permanent CI
+regression. See `docs/phase-2.5-arm64-validation.md`.
+
+**Phase 3/4 status (2026-12-10, VERIFIED on a physical ARM64 device):** the graphics
+execution host is implemented — a `SurfaceView` surface becomes an `ANativeWindow`,
+`librusty_graphics.so` `dlopen`s a user graphics `cdylib`, runs it, and forwards
+resize/pause/resume/destroy (emulator-verified via `GraphicsHostTest`). wgpu bring-up
+(instance → adapter → device/queue → surface, Vulkan + GLES) renders an animated
+triangle on a **real arm64-v8a device**, and the viewport's **Run/Stop/Restart** and
+**resize (rotation)** work on-device. wgpu cannot run on the CI emulator
+(SwiftShader/headless; test skipped), so rendering is validated on a device. The app
+exposes this via the **Rust + wgpu** mode / “Developer: wgpu demo (triangle)”.
+
+**Project layer (2026-12-10, VERIFIED on device):** users can **create/open/save**
+Cargo projects, edit `src/main.rs`, and **Save & Run** compiles the project on-device
+with the installed toolchain and runs it through the runtime (compiler diagnostics on
+failure). Verified by the device test `ProjectRunTest` (`OK (12 tests)`). The editor
+has Rust **syntax highlighting**, **auto-indent**, a **line-number gutter**, a cursor
+**Ln/Col** indicator, and a tap-to-insert **completion bar** (all **verified on device**),
+and adds as-you-type **word autocomplete** (implemented and CI-green; on-device
+confirmation pending); the code field scrolls without soft-wrapping so the gutter stays
+aligned. The runner reuses the toolchain installed by the Phase-2.5
+validation, so no second download is needed. The terminal runner also accepts a line of
+**standard input** and forwards it to the running program (implemented and CI-green;
+on-device confirmation pending). Graphics offers **bundled demos** (triangle, clear-color)
+in the viewport, **and user-authored wgpu programs**: a **Graphics project** is built
+on-device with `cargo` (fetching `wgpu` from crates.io, with the SDK vendored alongside
+the toolchain) and rendered in the viewport — **verified on a physical ARM64 device** (the
+first build compiles wgpu from source and is slow; later builds are incremental). This
+needs `targetSdk 28` (see §3.1) so cargo can run crate `build.rs` scripts.
+
 ---
 
 ## 7. Security and Stability
@@ -356,6 +455,12 @@ Because Rusty executes user-provided code, process isolation and failure handlin
 - Rusty must not claim to provide a complete security sandbox until that mechanism has been implemented and tested.
 
 The MVP is intended for code that the user trusts.
+
+**Clarification (2026-12-09):** Terminal programs run in a separate process
+(crash-isolated and stoppable), but that process shares Rusty's UID and SELinux
+domain, so it is **not** a security boundary. Graphics programs are loaded directly
+into Rusty's own process and are **not** isolated at all. Rusty must describe its
+isolation accurately and must not label either mode a sandbox.
 
 ---
 

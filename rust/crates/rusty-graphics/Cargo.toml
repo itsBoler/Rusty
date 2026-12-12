@@ -1,0 +1,17 @@
+[package]
+name = "rusty-graphics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Android JNI graphics host: owns the ANativeWindow and drives a user graphics cdylib."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-abi.workspace = true
+rusty-graphics-host.workspace = true
+jni = "0.21"
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-sys = "0.6"

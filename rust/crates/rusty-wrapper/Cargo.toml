@@ -1,0 +1,10 @@
+[package]
+name = "rusty-wrapper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Generated-wrapper macro exposing the Rusty execution ABI for user programs."
+
+[dependencies]
+rusty-abi.workspace = true
+rusty.workspace = true
