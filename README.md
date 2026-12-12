@@ -114,6 +114,20 @@ cd ..
 The app downloads a toolchain bundle at first run (Phase 2.5 validation screen).
 Build one with `tools/toolchain/make_bundle.py` (see `.github/workflows/toolchain-release.yml`).
 
+### Release signing
+
+Release APKs are signed in CI with a dedicated **release key** provided via GitHub
+Secrets — `RELEASE_KEYSTORE_BASE64` (base64 PKCS#12), `RELEASE_STORE_PASSWORD`,
+`RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. When those secrets are absent (local
+builds, forks), the release build falls back to the fixed **debug** key so the APK
+still installs. `apksigner verify` in CI asserts the release key is used when the
+secret is present.
+
+Keep the release key forever: Android only installs an update signed with the **same**
+key, and switching keys forces an uninstall — which wipes the extracted toolchain in
+app data. Because builds so far were debug-signed, moving to the release key requires a
+**one-time** uninstall + toolchain reinstall.
+
 ### Rust tests
 
 ```bash

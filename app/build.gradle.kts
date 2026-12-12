@@ -46,11 +46,28 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Real release key, supplied by CI from GitHub Secrets (never committed).
+        // When absent, release builds fall back to the debug key so local/CI APKs stay
+        // installable; releases (Phase 1.4) always provide it.
+        val releaseStoreFile: String? = System.getenv("RELEASE_KEYSTORE_FILE")
+            ?: project.findProperty("RELEASE_KEYSTORE_FILE")?.toString()
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                    ?: project.findProperty("RELEASE_STORE_PASSWORD")?.toString()
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                    ?: project.findProperty("RELEASE_KEY_ALIAS")?.toString()
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+                    ?: project.findProperty("RELEASE_KEY_PASSWORD")?.toString()
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

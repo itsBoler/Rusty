@@ -453,6 +453,7 @@ Because Rusty executes user-provided code, process isolation and failure handlin
 - Compilation or program failures must not crash the Rusty UI.
 - CPU, RAM, and storage usage should be monitored.
 - Rusty must not claim to provide a complete security sandbox until that mechanism has been implemented and tested.
+- **Release signing:** release APKs are signed with a dedicated release key kept in CI secrets; debug builds use a throwaway debug key. The release key is stable for the life of the app — switching keys would force an uninstall that wipes the on-device toolchain.
 
 The MVP is intended for code that the user trusts.
 
