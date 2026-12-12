@@ -24,6 +24,7 @@ class GraphicsBuilder(
         if (rusty == null || wrapper == null) {
             return failure("Prebuilt Rusty/wgpu libraries are missing. Reinstall the toolchain bundle, then retry.")
         }
+        val wgpu = newestRlib(deps, "libwgpu-")
 
         val libRs = File(projectDir, "src/lib.rs")
         if (!libRs.isFile) return failure("Missing src/lib.rs in the project.")
@@ -31,19 +32,17 @@ class GraphicsBuilder(
         val outDir = File(env.targetDir, "${env.triple}/debug").apply { mkdirs() }
         val outSo = File(outDir, "lib$crateName.so")
 
-        val argv = listOf(
-            File(env.nativeLibDir, "librusty_rustc.so").absolutePath,
-            "--edition", "2021",
-            "--crate-type", "cdylib",
-            "--crate-name", crateName,
-            "--target", env.triple,
-            libRs.absolutePath,
-            "-L", "dependency=${deps.absolutePath}",
-            "--extern", "rusty=${rusty.absolutePath}",
-            "--extern", "rusty_wrapper=${wrapper.absolutePath}",
-            "-C", "linker=${File(env.nativeLibDir, "librusty_linker.so").absolutePath}",
-            "-o", outSo.absolutePath,
-        )
+        val argv = buildList {
+            add(File(env.nativeLibDir, "librusty_rustc.so").absolutePath)
+            addAll(listOf("--edition", "2021", "--crate-type", "cdylib", "--crate-name", crateName))
+            addAll(listOf("--target", env.triple, libRs.absolutePath))
+            addAll(listOf("-L", "dependency=${deps.absolutePath}"))
+            addAll(listOf("--extern", "rusty=${rusty.absolutePath}"))
+            addAll(listOf("--extern", "rusty_wrapper=${wrapper.absolutePath}"))
+            if (wgpu != null) addAll(listOf("--extern", "wgpu=${wgpu.absolutePath}"))
+            addAll(listOf("-C", "linker=${File(env.nativeLibDir, "librusty_linker.so").absolutePath}"))
+            addAll(listOf("-o", outSo.absolutePath))
+        }
         val result = runner.run(argv, CargoCommand.environment(env), projectDir)
         val output = buildString {
             append(result.stdout)
