@@ -8,7 +8,7 @@
 
 **Tech Stack:** Kotlin, Jetpack Compose (BOM `2024.09.03`), JUnit4.
 
-**Spec:** `docs/superpowers/specs/2026-12-11-editor-autocomplete-design.md`
+**Spec:** `docs/specs/2026-12-11-editor-autocomplete-design.md`
 
 ## Global Constraints
 

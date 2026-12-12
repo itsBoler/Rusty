@@ -17,7 +17,7 @@ executed from `nativeLibraryDir`), a wrapper macro (`rusty-wrapper`), and a samp
 **Tech Stack:** Rust (stable, targets `aarch64-linux-android` + `x86_64-linux-android`;
 `libloading`), Kotlin + Jetpack Compose, Gradle/AGP, GitHub Actions, NDK clang.
 
-**Spec:** `docs/superpowers/specs/2026-12-09-rusty-architecture-design.md`
+**Spec:** `docs/specs/2026-12-09-rusty-architecture-design.md`
 
 ## Global Constraints
 

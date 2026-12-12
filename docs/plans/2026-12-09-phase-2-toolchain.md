@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust, Kotlin/Compose, Gradle/AGP, GitHub Actions, Termux packages, NDK sysroot.
 
-**Spec:** `docs/superpowers/specs/2026-12-09-phase-2-toolchain-design.md`
+**Spec:** `docs/specs/2026-12-09-phase-2-toolchain-design.md`
 
 ## Global Constraints
 

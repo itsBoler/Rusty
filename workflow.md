@@ -96,7 +96,7 @@ explicit, pinned toolchain:
 - Packaged native launchers are placed in `app/src/main/jniLibs/<abi>/` with file
   names ending in `.so`, and `android:extractNativeLibs="true"` is set so Android
   extracts them to an executable location. See
-  `docs/superpowers/specs/2026-12-09-rusty-architecture-design.md` (D3, D5).
+  `docs/specs/2026-12-09-rusty-architecture-design.md` (D3, D5).
 
 The Rust host unit tests run on the CI runner host; the `x86_64` emulator job
 validates Kotlin/Compose UI and emulator-compatible native behavior only.

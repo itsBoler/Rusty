@@ -5,7 +5,7 @@
 # execute -> diagnostics -> Stop) against ONE attached Android 12+ arm64-v8a device.
 #
 # Usage:
-#   scripts/phase2_5_arm64_test.sh <app-debug.apk> <app-debug-androidTest.apk> <toolchain-aarch64.zip>
+#   tools/phase2_5_arm64_test.sh <app-debug.apk> <app-debug-androidTest.apk> <toolchain-aarch64.zip>
 #
 # Get the artifacts from CI:
 #   gh run download <run-id> -n android-arm64-debug-apk -D artifacts/apk

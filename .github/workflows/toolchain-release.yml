@@ -2,7 +2,7 @@ name: Toolchain Release
 
 # Manual only. Repackages the pinned Termux Android-native Rust toolchain into a
 # downloadable bundle the app installs into filesDir. See
-# docs/superpowers/specs/2026-12-09-phase-2-toolchain-design.md.
+# docs/specs/2026-12-09-phase-2-toolchain-design.md.
 
 on:
   workflow_dispatch:

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Kotlin, kotlinx-coroutines-test, JUnit4.
 
-**Spec:** `docs/superpowers/specs/2026-12-11-stdin-support-design.md`
+**Spec:** `docs/specs/2026-12-11-stdin-support-design.md`
 
 ## Global Constraints
 

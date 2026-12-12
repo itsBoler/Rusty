@@ -181,7 +181,7 @@ jobs:
           cargo test --workspace
 
       - name: Smoke test (real sample program)
-        run: bash rust/scripts/smoke.sh
+        run: bash tools/smoke.sh
 
   # Proves the Rust components build and pass their tests on an ARM64 host.
   rust-arm64:
@@ -210,7 +210,7 @@ jobs:
           cargo test --workspace
 
       - name: Smoke test
-        run: bash rust/scripts/smoke.sh
+        run: bash tools/smoke.sh
 
   # Builds the downloadable on-device toolchain bundle from Termux packages.
   # Validates tools/toolchain/make_bundle.py and produces the artifact the app

@@ -14,9 +14,9 @@ graphics. Compilation and execution happen on the device; there is no cloud.
 - Product requirements: [`PRD.md`](PRD.md)
 - CI/CD workflow: [`workflow.md`](workflow.md)
 - Architecture and decisions:
-  [`docs/superpowers/specs/2026-12-09-rusty-architecture-design.md`](docs/superpowers/specs/2026-12-09-rusty-architecture-design.md)
+  [`docs/specs/2026-12-09-rusty-architecture-design.md`](docs/specs/2026-12-09-rusty-architecture-design.md)
 - Phase plan:
-  [`docs/superpowers/plans/2026-12-09-phase-1-foundation-and-terminal-core.md`](docs/superpowers/plans/2026-12-09-phase-1-foundation-and-terminal-core.md)
+  [`docs/plans/2026-12-09-phase-1-foundation-and-terminal-core.md`](docs/plans/2026-12-09-phase-1-foundation-and-terminal-core.md)
 
 ## How execution works on Android
 
@@ -90,7 +90,7 @@ cd ..
 ### Rust tests
 
 ```bash
-cd rust && cargo test --workspace && bash scripts/smoke.sh
+cd rust && cargo test --workspace && bash tools/smoke.sh
 ```
 
 ## CI

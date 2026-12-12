@@ -84,7 +84,7 @@ adb exec-out run-as org.rusty.app cat files/validation-it/e2e-success.txt > e2e-
 adb exec-out run-as org.rusty.app cat files/validation-it/e2e-stop.txt    > e2e-stop.txt
 ```
 
-Or use `scripts/phase2_5_arm64_test.sh` with the three files.
+Or use `tools/phase2_5_arm64_test.sh` with the three files.
 
 ### Manual fallback if instrumentation cannot launch
 

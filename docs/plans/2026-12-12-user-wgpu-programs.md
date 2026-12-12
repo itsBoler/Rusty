@@ -8,7 +8,7 @@
 
 **Tech Stack:** Kotlin/Compose, Rust (`rusty` SDK, wgpu 0.20), Python (`make_bundle.py`), Gradle/CI.
 
-**Spec:** `docs/superpowers/specs/2026-12-11-user-wgpu-programs-design.md`
+**Spec:** `docs/specs/2026-12-11-user-wgpu-programs-design.md`
 
 ## Global Constraints
 

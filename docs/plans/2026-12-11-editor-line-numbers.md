@@ -8,7 +8,7 @@
 
 **Tech Stack:** Kotlin, Jetpack Compose (BOM `2024.09.03`, Foundation/UI 1.7.x), Material3, JUnit4.
 
-**Spec:** `docs/superpowers/specs/2026-12-11-editor-line-numbers-design.md`
+**Spec:** `docs/specs/2026-12-11-editor-line-numbers-design.md`
 
 ## Global Constraints
 

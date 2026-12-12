@@ -3,7 +3,7 @@
 # and assert its real output.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../rust"
 
 echo "building sample program (hello)..."
 cargo build -p hello

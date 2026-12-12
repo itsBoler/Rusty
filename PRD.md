@@ -357,7 +357,7 @@ The backend must select a graphics backend based on the device's capabilities an
 
 These decisions resolve the platform-level questions the original PRD left open.
 Full rationale and trade-offs are recorded in
-`docs/superpowers/specs/2026-12-09-rusty-architecture-design.md`.
+`docs/specs/2026-12-09-rusty-architecture-design.md`.
 
 - **Distribution:** sideload / GitHub Releases, not Google Play. Google Play
   forbids executing code compiled at runtime, which is the core of Rusty.
@@ -391,7 +391,7 @@ the app; `MainActivity` launches and renders; and a compiler-produced `.so` can 
 `filesDir` fails with `EACCES` (W^X). Still unverified: on-device compilation (no
 toolchain yet — the app runs a **prebuilt bundled** program, not arbitrary user
 code), `arm64-v8a` physical-device behavior, and wgpu rendering (not implemented).
-See `docs/superpowers/specs/2026-12-09-rusty-architecture-design.md` §6.1.
+See `docs/specs/2026-12-09-rusty-architecture-design.md` §6.1.
 
 **Phase 2 status (2026-12-09, verified on emulator):** on-device compilation is
 **proven end-to-end on the x86_64 API-35 emulator** — the app installs an
@@ -401,7 +401,7 @@ existing Rusty runtime (`Hello from on-device Rusty!` / `Result: 30`, exit 0).
 Measured: bundle 487 MB, extracted 1.52 GB, install 15 s. **Not verified:** physical
 `arm64-v8a` execution (emulator is x86_64), crates with build scripts / C
 dependencies, and wgpu. See
-`docs/superpowers/specs/2026-12-09-phase-2-toolchain-design.md` §11.
+`docs/specs/2026-12-09-phase-2-toolchain-design.md` §11.
 
 **Phase 2.5 status (2026-12-10, VERIFIED on a physical ARM64 device):** validated
 end-to-end on a real `arm64-v8a` device running **Android 12 (SDK 31)** using the
