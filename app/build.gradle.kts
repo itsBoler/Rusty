@@ -19,8 +19,12 @@ android {
 
     defaultConfig {
         applicationId = "org.rusty.app"
-        minSdk = 31
-        targetSdk = 35
+        // Lowered from 31/35 on purpose: the SELinux domain for an app is chosen by
+        // targetSdkVersion, and targetSdk >= 29 denies `execute` on app_data_file, which
+        // blocks cargo running crate build scripts on-device. targetSdk 28 maps to a domain
+        // that permits it (as Termux relies on). Trade-off: cannot ship on Play (needs 33+).
+        minSdk = 28
+        targetSdk = 28
         versionCode = 1
         versionName = "0.1.0"
 

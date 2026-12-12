@@ -225,23 +225,17 @@ fun EditorScreen(
         Spacer(Modifier.height(8.dp))
         val isGraphics = project.kind == ProjectManager.Kind.Graphics
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { runner.save(project, editor.text); runner.run(project, editor.text) },
-                enabled = !isGraphics,
-            ) {
-                Text("Save & Run")
+            Button(onClick = {
+                if (isGraphics) {
+                    runner.runGraphics(project, editor.text)
+                } else {
+                    runner.save(project, editor.text)
+                    runner.run(project, editor.text)
+                }
+            }) {
+                Text(if (isGraphics) "Save & Run (graphics)" else "Save & Run")
             }
             OutlinedButton(onClick = { runner.stop() }) { Text("Stop") }
-        }
-        if (isGraphics) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "This is a graphics project. Building wgpu crates on-device isn't supported " +
-                    "(Android blocks it), so it can't be run from here. Use Graphics demos " +
-                    "from the home screen.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
         }
 
         if (status == "Running") {
