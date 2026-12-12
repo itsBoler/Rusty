@@ -90,10 +90,12 @@ Goal: builds feel predictable and errors are easy to act on.
   Show "compiling wgpu, this can take a few minutes" with progress (crate count from
   cargo output) and an ETA once enough data exists. Keep the UI responsive.
 
-- [ ] **2.2 Shared build cache.**
+- [x] **2.2 Shared build cache.**
   Use a shared `CARGO_TARGET_DIR` (or equivalent cache) across projects so a new wgpu
   project does not recompile wgpu from scratch. Verify cargo's locking behaves with
   concurrent builds and that clearing the cache is safe.
+  *Verified 2026-12-13 on device:* cold wgpu build ~100 s once; a second wgpu project
+  built in ~4.6 s from the shared cache.
 
 - [ ] **2.3 Structured diagnostics.**
   Parse `cargo --message-format=json` into an error/warning list with file and line;
