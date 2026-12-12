@@ -1,7 +1,7 @@
 # Prebuilt wgpu rlibs + direct rustc — design
 
 **Date:** 2026-12-12
-**Status:** proposed (experiment; on-device result is the gate)
+**Status:** rejected by spike (on-device builds are not possible on this platform)
 **Size:** project
 
 ## Intent / why
@@ -62,3 +62,21 @@ directly** against those rlibs — no build scripts, no proc-macros, no network.
 - **Ship a prebuilt `target/` for cargo** — fingerprints embed absolute paths;
   cargo rebuilds and re-runs build scripts.
 - **Lower `targetSdk`** — ruled out by the user.
+
+## Result (2026-12-12): rejected
+
+Implemented and tested on device. The bundle shipped the prebuilt rlibs and the app
+compiled the user crate with `rustc` directly (no cargo, no build scripts) — but the
+device rejected them:
+
+```
+error[E0514]: found crate `rusty_wrapper` compiled by an incompatible version of rustc
+  note: crate `rusty_wrapper` compiled by rustc 1.100.1 (20ddd0171 2026-11-25)
+  help: ... using this compiler (rustc 1.100.1 (20ddd0171 2026-11-25) (built from a source tarball))
+```
+
+The same commit hash is not enough: the on-device Termux rustc reports
+`(built from a source tarball)`, which changes the rustc version hash, so rlibs from any
+redistributable compiler (rustup/Official) are incompatible. Matching would require
+building Rust from the source tarball in CI (≈1 h, fragile) — not worth it. **Reverted to
+Approach C** (bundled demos). On-device user wgpu builds are not feasible on targetSdk 35.

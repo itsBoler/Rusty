@@ -45,7 +45,6 @@ class MainActivity : ComponentActivity() {
                                 screen = "editor"
                             },
                             onBack = { screen = "home" },
-                            graphicsSdkDir = runner.graphicsSdkDir(),
                         )
                         "graphicsDemos" -> GraphicsDemosScreen(
                             onRun = { demo ->

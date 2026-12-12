@@ -224,16 +224,8 @@ fun EditorScreen(
 
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val isGraphics = project.kind == ProjectManager.Kind.Graphics
-            Button(onClick = {
-                if (isGraphics) {
-                    runner.runGraphics(project, editor.text)
-                } else {
-                    runner.save(project, editor.text)
-                    runner.run(project, editor.text)
-                }
-            }) {
-                Text(if (isGraphics) "Save & Run (graphics)" else "Save & Run")
+            Button(onClick = { runner.save(project, editor.text); runner.run(project, editor.text) }) {
+                Text("Save & Run")
             }
             OutlinedButton(onClick = { runner.stop() }) { Text("Stop") }
         }

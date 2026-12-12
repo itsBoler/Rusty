@@ -233,45 +233,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Set up Rust 1.100.1 (match the on-device toolchain)
-        if: matrix.abi == 'aarch64'
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          rustup default 1.100.1
-          rustup target add aarch64-linux-android
-
-      - name: Build prebuilt graphics rlibs (release, aarch64)
-        if: matrix.abi == 'aarch64'
-        working-directory: rust
-        run: |
-          cargo build --release --target aarch64-linux-android \
-            -p rusty -p rusty-wrapper --features rusty/wgpu
-          echo "--- target dirs (diagnostic) ---"
-          find target -maxdepth 3 -type d | head -40
-          mkdir -p ../dist/prebuilt-aarch64
-          find target -path '*aarch64-linux-android*' -name '*.rlib' \
-            -exec cp -n {} ../dist/prebuilt-aarch64/ \;
-          count=$(find ../dist/prebuilt-aarch64 -name '*.rlib' | wc -l)
-          echo "prebuilt rlibs collected: $count"
-          test "$count" -gt 0
-
       - name: Build bundle
         run: |
-          PRE=""
-          if [ "${{ matrix.abi }}" = "aarch64" ]; then
-            PRE="--prebuilt-dir dist/prebuilt-aarch64"
-          fi
           python3 tools/toolchain/make_bundle.py \
-            --abi "${{ matrix.abi }}" --rust-version 1.100.1 --out-dir dist $PRE
+            --abi "${{ matrix.abi }}" --rust-version 1.100.1 --out-dir dist
 
       - name: Inspect bundle
-        env:
-          ABI: ${{ matrix.abi }}
         run: |
           ls -lh dist
           cat dist/*.sha256
           python3 - <<'PY'
-          import glob, os, sys, zipfile
+          import glob, sys, zipfile
           z = zipfile.ZipFile(glob.glob("dist/*.zip")[0])
           names = set(z.namelist())
           print("entries:", len(names))
@@ -284,12 +256,6 @@ jobs:
           missing = [r for r in required if r not in names]
           for r in required:
               print(f"  {r}: {'present' if r in names else 'MISSING'}")
-          if os.environ.get("ABI") == "aarch64":
-              rlibs = [n for n in names
-                       if n.startswith("sdk/prebuilt/aarch64-linux-android/deps/") and n.endswith(".rlib")]
-              print(f"  prebuilt rlibs: {len(rlibs)}")
-              if not any("librusty" in n for n in rlibs):
-                  missing.append("sdk/prebuilt/aarch64-linux-android/deps/librusty-*.rlib")
           sys.exit(1 if missing else 0)
           PY
 

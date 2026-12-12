@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.io.File
 import org.rusty.app.projects.ProjectManager
 
 @Composable
@@ -32,12 +31,10 @@ fun ProjectsScreen(
     manager: ProjectManager,
     onOpen: (ProjectManager.Project) -> Unit,
     onBack: () -> Unit,
-    graphicsSdkDir: File? = null,
 ) {
     var projects by remember { mutableStateOf(manager.list()) }
     var showNew by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
-    var graphics by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -61,7 +58,7 @@ fun ProjectsScreen(
                 )
                 Button(onClick = {
                     try {
-                        manager.create(newName, graphics = graphics, sdkDir = graphicsSdkDir)
+                        manager.create(newName)
                         projects = manager.list()
                         newName = ""
                         showNew = false
@@ -70,10 +67,6 @@ fun ProjectsScreen(
                         error = e.message
                     }
                 }) { Text("Create") }
-            }
-            Spacer(Modifier.height(4.dp))
-            TextButton(onClick = { graphics = !graphics }) {
-                Text(if (graphics) "Graphics (wgpu): ON" else "Graphics (wgpu): off")
             }
         }
 
@@ -93,11 +86,7 @@ fun ProjectsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (project.kind == ProjectManager.Kind.Graphics) {
-                                "${project.name}  (graphics)"
-                            } else {
-                                project.name
-                            },
+                            project.name,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { onOpen(project) }) { Text("Open") }
