@@ -80,3 +80,12 @@ The same commit hash is not enough: the on-device Termux rustc reports
 redistributable compiler (rustup/Official) are incompatible. Matching would require
 building Rust from the source tarball in CI (≈1 h, fragile) — not worth it. **Reverted to
 Approach C** (bundled demos). On-device user wgpu builds are not feasible on targetSdk 35.
+
+## Superseded (2026-12-12): the real fix was targetSdk
+
+The E0514 detour was unnecessary. The actual blocker was Android's **SELinux domain**,
+which is selected by `targetSdkVersion`: `>= 29` denies `execute` on app-private files, so
+cargo could not run crate `build.rs` scripts. Setting **`targetSdk = 28`** (the app's own
+domain then permits it, as Termux relies on) makes `cargo` build wgpu on-device normally —
+**verified: a user-authored wgpu project compiled on-device and rendered its triangle**.
+No prebuilt rlibs, no direct-rustc path. Trade-off: cannot ship on Google Play (needs 33+).

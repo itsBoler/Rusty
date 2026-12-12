@@ -49,7 +49,12 @@ Make running Rust programs on Android as simple as writing code and pressing **R
 
 ### 3.1 Target Platform
 
-- Android 12 or later.
+- **Android 9 (API 28) or later.** The app targets `targetSdk 28` on purpose: an
+  app's SELinux domain is chosen by `targetSdkVersion`, and `>= 29` denies `execute` on
+  app-private files, which would stop `cargo` from running crate `build.rs` scripts
+  on-device (needed to build crates with dependencies, e.g. wgpu). Trade-off: this build
+  cannot be published on Google Play (which requires a recent `targetSdk`); Rusty ships
+  via sideload anyway (see §7).
 - Primary native ABI: `arm64-v8a` (`aarch64`).
 - Application format: native Android APK.
 - User interface: native Android UI.
@@ -358,8 +363,10 @@ Full rationale and trade-offs are recorded in
   forbids executing code compiled at runtime, which is the core of Rusty.
 - **Executing user code (W^X):** on-device compilation produces Android-native
   **shared libraries (`cdylib`)** for `aarch64-linux-android`. They are loaded with
-  `dlopen()` from app-private storage, which remains permitted on modern
-  `targetSdk`. Direct `execve()` of files in app storage is blocked and is not used.
+  `dlopen()` from app-private storage and never `execve()`d. The **toolchain**, by
+  contrast, does run `cargo`/`rustc`/linker and crate `build.rs` scripts from app data;
+  that requires `targetSdk <= 28` (see §3.1) because a higher `targetSdk` selects an
+  SELinux domain that denies `execute` on app-private files.
 - **Bundled native launcher:** `librusty_runtime.so` is packaged in `jniLibs/` and
   executed from `nativeLibraryDir`. It is the process host for terminal programs
   (`dlopen` the user library, call a stable ABI entry point, stream stdio).
@@ -426,15 +433,12 @@ confirmation pending); the code field scrolls without soft-wrapping so the gutte
 aligned. The runner reuses the toolchain installed by the Phase-2.5
 validation, so no second download is needed. The terminal runner also accepts a line of
 **standard input** and forwards it to the running program (implemented and CI-green;
-on-device confirmation pending). Graphics is offered as **bundled, selectable wgpu demo
-programs** (triangle, clear-color) rendered in the graphics viewport. Building
-user-authored wgpu crates on-device is **not possible** on this platform: Android
-(targetSdk 35) forbids executing files in app storage, so cargo cannot run the crate
-`build.rs` scripts that nearly all wgpu dependencies require (`Permission denied`); and
-precompiling those dependencies elsewhere does not work either, because the on-device
-(Termux) rustc is not binary-compatible with any redistributable compiler (`E0514` —
-the Termux build is "built from a source tarball", a different rustc version hash). The
-graphics-project scaffolding remains in code for reference.
+on-device confirmation pending). Graphics offers **bundled demos** (triangle, clear-color)
+in the viewport, **and user-authored wgpu programs**: a **Graphics project** is built
+on-device with `cargo` (fetching `wgpu` from crates.io, with the SDK vendored alongside
+the toolchain) and rendered in the viewport — **verified on a physical ARM64 device** (the
+first build compiles wgpu from source and is slow; later builds are incremental). This
+needs `targetSdk 28` (see §3.1) so cargo can run crate `build.rs` scripts.
 
 ---
 
