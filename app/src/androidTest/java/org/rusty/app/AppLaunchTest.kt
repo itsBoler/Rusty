@@ -29,8 +29,8 @@ class AppLaunchTest {
     fun mainActivityRendersRustyUiAndCapturesScreenshot() {
         // createAndroidComposeRule launched MainActivity; assert the real UI.
         composeRule.onNodeWithText("Rusty").assertIsDisplayed()
-        composeRule.onNodeWithText("Run").assertIsDisplayed()
-        composeRule.onNodeWithText("Stop").assertIsDisplayed()
+        composeRule.onNodeWithText("Projects").assertIsDisplayed()
+        composeRule.onNodeWithText("New project").assertIsDisplayed()
 
         // Capture a screenshot while the app is visibly on screen.
         val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()

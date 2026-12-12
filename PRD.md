@@ -433,12 +433,12 @@ confirmation pending); the code field scrolls without soft-wrapping so the gutte
 aligned. The runner reuses the toolchain installed by the Phase-2.5
 validation, so no second download is needed. The terminal runner also accepts a line of
 **standard input** and forwards it to the running program (implemented and CI-green;
-on-device confirmation pending). Graphics offers **bundled demos** (triangle, clear-color)
-in the viewport, **and user-authored wgpu programs**: a **Graphics project** is built
-on-device with `cargo` (fetching `wgpu` from crates.io, with the SDK vendored alongside
-the toolchain) and rendered in the viewport — **verified on a physical ARM64 device** (the
-first build compiles wgpu from source and is slow; later builds are incremental). This
-needs `targetSdk 28` (see §3.1) so cargo can run crate `build.rs` scripts.
+on-device confirmation pending). Graphics supports **user-authored wgpu programs**: a
+**Graphics project** is built on-device with `cargo` (fetching `wgpu` from crates.io,
+with the SDK vendored alongside the toolchain) and rendered in the viewport — **verified
+on a physical ARM64 device** (the first build compiles wgpu from source and is slow;
+later builds are incremental). This needs `targetSdk 28` (see §3.1) so cargo can run
+crate `build.rs` scripts.
 
 ---
 
@@ -453,6 +453,7 @@ Because Rusty executes user-provided code, process isolation and failure handlin
 - Compilation or program failures must not crash the Rusty UI.
 - CPU, RAM, and storage usage should be monitored.
 - Rusty must not claim to provide a complete security sandbox until that mechanism has been implemented and tested.
+- **Release signing:** release APKs are signed with a dedicated release key kept in CI secrets; debug builds use a throwaway debug key. The release key is stable for the life of the app — switching keys would force an uninstall that wipes the on-device toolchain.
 
 The MVP is intended for code that the user trusts.
 

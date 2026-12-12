@@ -30,6 +30,11 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // Expected SHA-256 of the aarch64 toolchain bundle, embedded at build time by the
+        // release workflow (item 1.2 verifies the download against this, not a fetched sums file).
+        val bundleSha = providers.gradleProperty("BUNDLE_SHA256").orElse("").get()
+        buildConfigField("String", "TOOLCHAIN_BUNDLE_SHA256", "\"$bundleSha\"")
+
         ndk {
             abiFilters.clear()
             abiFilters.addAll(targetAbis)
@@ -46,11 +51,34 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Real release key, supplied by CI from GitHub Secrets (never committed).
+        // When absent, release builds fall back to the debug key so local/CI APKs stay
+        // installable; releases (Phase 1.4) always provide it.
+        val releaseStoreFile: String? = System.getenv("RELEASE_KEYSTORE_FILE")
+            ?: project.findProperty("RELEASE_KEYSTORE_FILE")?.toString()
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                    ?: project.findProperty("RELEASE_STORE_PASSWORD")?.toString()
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                    ?: project.findProperty("RELEASE_KEY_ALIAS")?.toString()
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+                    ?: project.findProperty("RELEASE_KEY_PASSWORD")?.toString()
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            if (signingConfigs.findByName("release") == null) {
+                logger.warn(
+                    "WARNING: RELEASE_KEYSTORE_FILE is not set; the release APK is DEBUG-signed " +
+                        "and must NOT be published. Releases are signed only by the release workflow.",
+                )
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -65,6 +93,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {
