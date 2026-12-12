@@ -84,7 +84,7 @@ class ProjectManagerTest {
     @Test
     fun graphicsProjectDependsOnVendoredSdk() {
         val sdk = File(tmp.root, "sdk").apply { mkdirs() }
-        val project = manager().create("Shader", graphics = true, sdkDir = sdk)
+        val project = manager().create("Shader", ProjectManager.Template.GraphicsTriangle, sdk)
 
         assertEquals(ProjectManager.Kind.Graphics, project.kind)
         val toml = project.cargoToml.readText()
@@ -95,9 +95,18 @@ class ProjectManagerTest {
     }
 
     @Test
+    fun clearColorTemplateUsesClearProgram() {
+        val sdk = File(tmp.root, "sdk").apply { mkdirs() }
+        val project = manager().create("Clear", ProjectManager.Template.GraphicsClearColor, sdk)
+
+        assertEquals(ProjectManager.Kind.Graphics, project.kind)
+        assertTrue(project.mainRs.readText().contains("ctx.clear("))
+    }
+
+    @Test
     fun graphicsProjectRequiresSdk() {
         try {
-            manager().create("Shader", graphics = true, sdkDir = null)
+            manager().create("Shader", ProjectManager.Template.GraphicsTriangle, null)
             throw AssertionError("expected failure")
         } catch (expected: IllegalArgumentException) {
             // ok

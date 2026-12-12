@@ -15,6 +15,13 @@ class ProjectManager(private val baseDir: File) {
 
     enum class Kind { Terminal, Graphics }
 
+    /** Initial project contents offered when creating a project. */
+    enum class Template(val label: String, val graphics: Boolean) {
+        TerminalHello("Hello (terminal)", false),
+        GraphicsTriangle("wgpu triangle", true),
+        GraphicsClearColor("wgpu clear color", true),
+    }
+
     data class Project(val name: String, val dir: File) {
         val cargoToml: File get() = File(dir, "Cargo.toml")
         val mainRs: File get() = File(dir, "src/main.rs")
@@ -39,22 +46,24 @@ class ProjectManager(private val baseDir: File) {
             ?.sortedBy { it.name.lowercase() }
             ?: emptyList()
 
-    fun create(name: String, graphics: Boolean = false, sdkDir: File? = null): Project {
+    fun create(name: String, template: Template = Template.TerminalHello, sdkDir: File? = null): Project {
         val sanitized = sanitize(name)
         val dir = File(baseDir, sanitized)
         require(!dir.exists()) { "Project \"$sanitized\" already exists" }
         File(dir, "src").mkdirs()
-        if (graphics) {
+        if (template.graphics) {
             val sdk = requireNotNull(sdkDir) { "A graphics SDK directory is required" }
             File(dir, "Cargo.toml").writeText(graphicsCargoToml(sanitized, sdk))
             File(dir, "src/lib.rs").writeText(GRAPHICS_WRAPPER)
-            File(dir, "src/main.rs").writeText(DEFAULT_GRAPHICS_MAIN)
+            File(dir, "src/main.rs").writeText(
+                if (template == Template.GraphicsClearColor) DEFAULT_GRAPHICS_CLEAR_MAIN else DEFAULT_GRAPHICS_MAIN,
+            )
         } else {
             File(dir, "Cargo.toml").writeText(cargoToml(sanitized))
             File(dir, "src/lib.rs").writeText(WRAPPER)
             File(dir, "src/main.rs").writeText(DEFAULT_MAIN)
         }
-        File(dir, KIND_FILE).writeText(if (graphics) "graphics" else "terminal")
+        File(dir, KIND_FILE).writeText(if (template.graphics) "graphics" else "terminal")
         return Project(sanitized, dir)
     }
 
@@ -89,6 +98,15 @@ class ProjectManager(private val baseDir: File) {
                 "    // Runs until Stop — an animated triangle.\n" +
                 "    let _ = rusty::gfx::run_wgpu(|ctx| {\n" +
                 "        let _ = ctx.render_triangle();\n" +
+                "        std::thread::sleep(std::time::Duration::from_millis(16));\n" +
+                "    });\n" +
+                "}\n"
+
+        const val DEFAULT_GRAPHICS_CLEAR_MAIN =
+            "fn main() {\n" +
+                "    // Runs until Stop — clears the viewport to a colour.\n" +
+                "    let _ = rusty::gfx::run_wgpu(|ctx| {\n" +
+                "        let _ = ctx.clear(0.10, 0.20, 0.45);\n" +
                 "        std::thread::sleep(std::time::Duration::from_millis(16));\n" +
                 "    });\n" +
                 "}\n"
