@@ -34,7 +34,6 @@ fun GraphicsDemosScreen(onRun: (GraphicsDemo) -> Unit, onBack: () -> Unit) {
         listOf(
             GraphicsDemo("Triangle", "libgfx_triangle.so", "Animated triangle rendered with wgpu."),
             GraphicsDemo("Clear color", "libgfx_clear.so", "Fills the viewport with a solid color."),
-            GraphicsDemo("Adapter probe", "libgfx_probe.so", "Initializes wgpu and reports the chosen adapter."),
         )
     }
 

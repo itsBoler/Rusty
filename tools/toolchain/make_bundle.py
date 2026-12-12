@@ -187,6 +187,27 @@ def write_sdk(prefix: str, repo_root: str) -> None:
     print(f"  vendored SDK crates into {sdk}: {', '.join(SDK_MANIFESTS)}", file=sys.stderr)
 
 
+def write_prebuilt(prefix: str, triple: str, prebuilt_dir: str | None) -> None:
+    """Vendor prebuilt `.rlib` dependencies (for graphics) into ``<prefix>/sdk/prebuilt``.
+
+    Shipping these lets the device compile a user graphics crate with `rustc` directly,
+    without cargo running any crate `build.rs` (which Android blocks in app storage)."""
+    if not prebuilt_dir:
+        return
+    if not os.path.isdir(prebuilt_dir):
+        raise FileNotFoundError(f"prebuilt dir not found: {prebuilt_dir}")
+    dest = os.path.join(prefix, "sdk", "prebuilt", triple, "deps")
+    os.makedirs(dest, exist_ok=True)
+    count = 0
+    for fn in sorted(os.listdir(prebuilt_dir)):
+        if fn.endswith(".rlib"):
+            shutil.copy2(os.path.join(prebuilt_dir, fn), os.path.join(dest, fn))
+            count += 1
+    if count == 0:
+        raise RuntimeError(f"no .rlib files found in {prebuilt_dir}")
+    print(f"  vendored {count} prebuilt rlibs into {dest}", file=sys.stderr)
+
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -194,6 +215,8 @@ def main() -> int:
     ap.add_argument("--rust-version", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--repo-base", default=REPO_BASE)
+    ap.add_argument("--prebuilt-dir", default=None,
+                    help="Directory of prebuilt .rlib dependencies to vendor under sdk/prebuilt/.")
     args = ap.parse_args()
 
     triple = TRIPLES[args.abi]
@@ -277,6 +300,7 @@ def main() -> int:
     # Vendor the Rusty SDK crates so user projects can depend on them by path.
     repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     write_sdk(prefix, repo_root)
+    write_prebuilt(prefix, triple, args.prebuilt_dir)
 
     # Record per-file sha256.
     for root, _dirs, files in os.walk(prefix):
