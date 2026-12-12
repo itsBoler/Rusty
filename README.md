@@ -111,8 +111,17 @@ cd ..
 
 ### On-device toolchain bundle
 
-The app downloads a toolchain bundle at first run (Phase 2.5 validation screen).
-Build one with `tools/toolchain/make_bundle.py` (see `.github/workflows/toolchain-release.yml`).
+The app downloads a toolchain bundle at first run. Build one with
+`tools/toolchain/make_bundle.py` (see `.github/workflows/toolchain-release.yml`).
+
+### First run (automatic provisioning)
+
+Release builds embed the aarch64 bundle **URL and SHA-256** at build time (injected by
+`.github/workflows/release.yml`). On first launch the home screen offers **Download
+toolchain** (~470 MB download, ~1.5 GB extracted): it checks free space, downloads
+resumably with progress, verifies the embedded SHA-256 (not a checksum fetched from the
+same release), and installs atomically. Debug builds don't embed the URL; use
+*Developer: Phase 2.5 validation* to install a bundle manually.
 
 ### Release signing and publishing
 

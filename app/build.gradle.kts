@@ -34,6 +34,8 @@ android {
         // release workflow (item 1.2 verifies the download against this, not a fetched sums file).
         val bundleSha = providers.gradleProperty("BUNDLE_SHA256").orElse("").get()
         buildConfigField("String", "TOOLCHAIN_BUNDLE_SHA256", "\"$bundleSha\"")
+        val bundleUrl = providers.gradleProperty("BUNDLE_URL").orElse("").get()
+        buildConfigField("String", "TOOLCHAIN_BUNDLE_URL", "\"$bundleUrl\"")
 
         ndk {
             abiFilters.clear()

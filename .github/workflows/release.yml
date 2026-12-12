@@ -67,9 +67,11 @@ jobs:
           python3 tools/toolchain/make_bundle.py --abi aarch64 --rust-version 1.100.1 --out-dir dist
           ZIP="$(ls dist/rusty-toolchain-aarch64-*.zip)"
           SHA="$(cut -d' ' -f1 dist/*.sha256)"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${{ steps.meta.outputs.tag }}/$(basename "$ZIP")"
           echo "BUNDLE_ZIP=$ZIP" >> "$GITHUB_ENV"
           echo "BUNDLE_SHA=$SHA" >> "$GITHUB_ENV"
-          echo "bundle=$ZIP sha256=$SHA"
+          echo "BUNDLE_URL=$URL" >> "$GITHUB_ENV"
+          echo "bundle=$ZIP sha256=$SHA url=$URL"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -152,7 +154,7 @@ jobs:
           ok=""
           for attempt in $(seq 1 10); do
             ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a \
-              -PBUNDLE_SHA256="$BUNDLE_SHA" && { ok=1; break; }
+              -PBUNDLE_SHA256="$BUNDLE_SHA" -PBUNDLE_URL="$BUNDLE_URL" && { ok=1; break; }
             wait=$(( attempt < 4 ? attempt * 30 : 120 ))
             echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
             sleep "$wait"
@@ -175,6 +177,21 @@ jobs:
             "release-assets/rusty-${{ steps.meta.outputs.tag }}-arm64.apk"
           cp "$BUNDLE_ZIP" release-assets/
           ( cd release-assets && sha256sum * > SHA256SUMS && cat SHA256SUMS )
+
+      # Debug-signed APK with the same embedded bundle URL/SHA, for testing first-run
+      # onboarding without doing the release-key switch yet.
+      - name: Build debug onboarding APK
+        run: |
+          ./gradlew --no-daemon assembleDebug -PtargetAbis=arm64-v8a \
+            -PBUNDLE_SHA256="$BUNDLE_SHA" -PBUNDLE_URL="$BUNDLE_URL"
+
+      - name: Upload debug onboarding APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-debug-onboarding-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Publish GitHub Release
         env:

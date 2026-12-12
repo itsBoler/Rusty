@@ -15,12 +15,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,17 +33,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.io.File
 import org.rusty.app.projects.ProjectManager
+import org.rusty.app.toolchain.ToolchainProvisioner
 
 /**
- * Home: the project list plus "New project" with templates. The execution mode follows
- * the project type (graphics projects run in the viewport; terminal projects in the
- * terminal runner) — there is no global mode toggle.
+ * Home: first-run toolchain onboarding (when needed), then the project list and
+ * "New project" with templates. The execution mode follows the project type.
  */
 @Composable
 fun ProjectsScreen(
     manager: ProjectManager,
+    provisioner: ToolchainProvisioner,
     onOpen: (ProjectManager.Project) -> Unit,
-    graphicsSdkDir: File? = null,
+    graphicsSdkDir: () -> File? = { null },
     showDeveloperTools: Boolean = false,
     onOpenValidation: () -> Unit = {},
 ) {
@@ -49,10 +53,13 @@ fun ProjectsScreen(
     var newName by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(ProjectManager.Template.TerminalHello) }
     var error by remember { mutableStateOf<String?>(null) }
+    val toolchain by provisioner.state.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Rusty", style = MaterialTheme.typography.headlineMedium)
         Text("Projects", style = MaterialTheme.typography.titleMedium)
+
+        ToolchainSection(toolchain, provisioner, showDeveloperTools, onOpenValidation)
 
         Spacer(Modifier.height(8.dp))
         Button(onClick = { showNew = true }) { Text("New project") }
@@ -83,7 +90,7 @@ fun ProjectsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     try {
-                        manager.create(newName, template, graphicsSdkDir)
+                        manager.create(newName, template, graphicsSdkDir())
                         projects = manager.list()
                         newName = ""
                         showNew = false
@@ -131,3 +138,73 @@ fun ProjectsScreen(
         }
     }
 }
+
+@Composable
+private fun ToolchainSection(
+    state: ToolchainProvisioner.State,
+    provisioner: ToolchainProvisioner,
+    showDeveloperTools: Boolean,
+    onOpenValidation: () -> Unit,
+) {
+    if (state is ToolchainProvisioner.State.Installed) return
+
+    val busy = state is ToolchainProvisioner.State.Downloading ||
+        state is ToolchainProvisioner.State.Extracting
+
+    Spacer(Modifier.height(8.dp))
+    Surface(
+        Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Rust toolchain", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            when (state) {
+                is ToolchainProvisioner.State.Downloading -> {
+                    val pct = if (state.total > 0) (state.bytes * 100 / state.total).toInt() else null
+                    Text(
+                        "Downloading" + (pct?.let { " $it%" } ?: "") +
+                            " — ${state.bytes / MB} MB" +
+                            if (state.total > 0) " / ${state.total / MB} MB" else "",
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    if (state.total > 0) {
+                        LinearProgressIndicator(
+                            progress = { (state.bytes.toFloat() / state.total).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
+                is ToolchainProvisioner.State.Extracting -> {
+                    Text("Extracting toolchain…")
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                is ToolchainProvisioner.State.Failed ->
+                    Text("Error: ${state.message}", color = MaterialTheme.colorScheme.error)
+                else ->
+                    Text("Install the Rust toolchain to build and run programs (~470 MB download, ~1.5 GB on disk).")
+            }
+
+            Spacer(Modifier.height(8.dp))
+            if (provisioner.configured) {
+                Button(onClick = { provisioner.install() }, enabled = !busy) {
+                    Text(if (state is ToolchainProvisioner.State.Failed) "Retry install" else "Download toolchain")
+                }
+            } else if (showDeveloperTools) {
+                TextButton(onClick = onOpenValidation) {
+                    Text("Developer: install via Phase 2.5 validation")
+                }
+            } else {
+                Text(
+                    "Toolchain download is not configured in this build.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+private const val MB = 1024 * 1024
