@@ -20,6 +20,7 @@ import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
 import org.rusty.app.toolchain.ToolchainManager
+import org.rusty.app.toolchain.WarmUpState
 
 /**
  * Compiles the user's project on-device with the installed toolchain and runs the
@@ -57,6 +58,22 @@ class ProjectRunnerController(private val context: Context) {
      */
     private fun sharedTargetDir(): File = File(context.filesDir, "rusty/target")
 
+    /**
+     * Stamp the shared cache with rustc version + template profile + cache format. On a
+     * mismatch (app update changed any of these) the cache is cleared so stale artifacts
+     * are never reused.
+     */
+    private fun ensureCacheKey(toolchain: ToolchainManager.Installed) {
+        val dir = sharedTargetDir()
+        val keyFile = File(dir, ".rusty-cache-key")
+        val key = "format=${ProjectManager.CACHE_FORMAT};rustc=${toolchain.rustVersion};" +
+            "profile=${ProjectManager.CACHE_PROFILE_KEY}"
+        if (keyFile.isFile && keyFile.readText().trim() == key) return
+        dir.deleteRecursively()
+        dir.mkdirs()
+        keyFile.writeText(key)
+    }
+
     fun save(project: ProjectManager.Project, source: String) {
         project.mainRs.parentFile?.mkdirs()
         project.mainRs.writeText(source)
@@ -74,6 +91,7 @@ class ProjectRunnerController(private val context: Context) {
             try {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
+                ensureCacheKey(toolchain)
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val env = BuildEnvironment(
                     toolchain = toolchain,
@@ -97,13 +115,21 @@ class ProjectRunnerController(private val context: Context) {
                 }
 
                 _status.value = "Running"
+                _output.value = result.output
                 val controller = ExecutionController(File(nativeDir, "librusty_runtime.so"), so)
                 run = controller
                 controller.runSample()
                 val state = withTimeout(120_000) {
                     controller.state.first { it is ExecutionState.Finished || it is ExecutionState.Failed }
                 }
-                _output.value = controller.output.value
+                _output.value = buildString {
+                    append(result.output)
+                    val program = controller.output.value
+                    if (program.isNotEmpty()) {
+                        append('\n')
+                        append(program)
+                    }
+                }
                 val runMs = System.currentTimeMillis() - startedAt - compileMs
                 val outcome = when {
                     state is ExecutionState.Finished && state.isSuccess -> "Finished"
@@ -156,10 +182,12 @@ class ProjectRunnerController(private val context: Context) {
                 val ticker = launch {
                     while (true) {
                         val s = (System.currentTimeMillis() - startedAt) / 1000
-                        _status.value = "Compiling… ${s}s — the first wgpu build can take a few minutes"
+                        val lead = if (WarmUpState.running.value) "Waiting for warm-up…" else "Compiling…"
+                        _status.value = "$lead ${s}s — the first wgpu build can take a few minutes"
                         delay(1_000)
                     }
                 }
+                ensureCacheKey(toolchain)
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val env = BuildEnvironment(
                     toolchain = toolchain,
@@ -186,6 +214,7 @@ class ProjectRunnerController(private val context: Context) {
                     return@launch
                 }
                 _status.value = "Launching (compile ${compileMs}ms)"
+                _output.value = result.output
                 val intent = Intent(context, GraphicsActivity::class.java)
                     .putExtra(GraphicsActivity.EXTRA_PROGRAM, so.absolutePath)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

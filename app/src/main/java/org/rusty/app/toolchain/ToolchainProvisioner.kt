@@ -90,7 +90,9 @@ class ToolchainProvisioner(private val context: Context) {
      */
     private fun warmUpAfterInstall() {
         val installed = manager?.installedOrNull() ?: return
+        if (!batteryOkToWarmUp()) return
         scope.launch {
+            WarmUpState.set(true)
             try {
                 val sdk = File(installed.prefix, "sdk")
                 val warmManager = ProjectManager(File(File(context.filesDir, "rusty/warmup"), "projects"))
@@ -107,8 +109,18 @@ class ToolchainProvisioner(private val context: Context) {
                 Builder(env).compile(project.dir, "warmup")
             } catch (_: Exception) {
                 // ignore — warm-up is an optimisation only
+            } finally {
+                WarmUpState.set(false)
             }
         }
+    }
+
+    /** Warm up only when the battery is not low (or the device is charging). */
+    private fun batteryOkToWarmUp(): Boolean {
+        val bm = context.getSystemService(android.os.BatteryManager::class.java) ?: return true
+        val capacity = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        if (capacity in 0..19) return bm.isCharging
+        return true
     }
 
     private fun download(url: String, dest: File) {

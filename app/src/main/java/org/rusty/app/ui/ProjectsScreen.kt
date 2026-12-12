@@ -36,6 +36,7 @@ import java.io.File
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainProvisioner
+import org.rusty.app.toolchain.WarmUpState
 
 /**
  * Home: first-run toolchain onboarding (when needed), then the project list and
@@ -56,12 +57,22 @@ fun ProjectsScreen(
     var template by remember { mutableStateOf(ProjectManager.Template.TerminalHello) }
     var error by remember { mutableStateOf<String?>(null) }
     val toolchain by provisioner.state.collectAsState()
+    val warming by WarmUpState.running.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Rusty", style = MaterialTheme.typography.headlineMedium)
         Text("Projects", style = MaterialTheme.typography.titleMedium)
 
         ToolchainSection(toolchain, provisioner, showDeveloperTools, onOpenValidation)
+
+        if (warming) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Preparing graphics… (compiling wgpu once; first run only)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
         Button(onClick = { showNew = true }) { Text("New project") }

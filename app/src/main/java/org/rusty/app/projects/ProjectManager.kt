@@ -81,6 +81,12 @@ class ProjectManager(private val baseDir: File) {
     companion object {
         const val KIND_FILE = ".rusty-kind"
 
+        /** Cache format version — bump when the shared target layout/invocation changes. */
+        const val CACHE_FORMAT = "v1"
+
+        /** Template profile/feature signature — bump when the generated profile or deps change. */
+        const val CACHE_PROFILE_KEY = "profiles-v1;deps-debug=false;wgpu=default"
+
         const val DEFAULT_MAIN = "fn main() {\n    println!(\"Hello from Rusty!\");\n}\n"
 
         const val WRAPPER = "mod user {\n" +

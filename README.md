@@ -133,7 +133,12 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   projects, so wgpu compiles once and is reused; cargo's target-dir lock serialises
   concurrent builds.
 - **Warm-up:** after the toolchain installs, a background build pre-compiles the wgpu
-  dependency graph into the shared cache so the first graphics build is fast.
+  dependency graph into the shared cache so the first graphics build is fast. It is
+  skipped on low battery; while it runs the home shows **Preparing graphics…**, and a
+  build started meanwhile reports **waiting for warm-up**.
+- **Cache versioning:** the shared cache is stamped with rustc version + template
+  profile + cache format; on a mismatch (app update) it is cleared automatically, so
+  stale artifacts are never reused.
 - **Feedback:** while a graphics build runs, the status shows elapsed time ("the first
   wgpu build can take a few minutes") and stays responsive. The log starts with
   `phase timing: fetch X ms, compile Y ms (crates compiled=N, fresh=M)` so cache hits
