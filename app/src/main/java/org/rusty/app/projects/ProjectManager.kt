@@ -81,6 +81,12 @@ class ProjectManager(private val baseDir: File) {
     companion object {
         const val KIND_FILE = ".rusty-kind"
 
+        /** Cache format version — bump when the shared target layout/invocation changes. */
+        const val CACHE_FORMAT = "v1"
+
+        /** Template profile/feature signature — bump when the generated profile or deps change. */
+        const val CACHE_PROFILE_KEY = "profiles-v1;deps-debug=false;wgpu=default"
+
         const val DEFAULT_MAIN = "fn main() {\n    println!(\"Hello from Rusty!\");\n}\n"
 
         const val WRAPPER = "mod user {\n" +
@@ -113,7 +119,16 @@ class ProjectManager(private val baseDir: File) {
 
         fun cargoToml(name: String): String =
             "[package]\nname = \"$name\"\nversion = \"0.1.0\"\nedition = \"2021\"\nautobins = false\n\n" +
-                "[lib]\ncrate-type = [\"cdylib\"]\npath = \"src/lib.rs\"\n"
+                "[lib]\ncrate-type = [\"cdylib\"]\npath = \"src/lib.rs\"\n" +
+                PROFILE_BLOCK
+
+        /**
+         * Trim debug info: the user's own crate keeps line tables (useful backtraces),
+         * dependencies get none. This noticeably cuts compile time and the produced
+         * `.so` size for dependency-heavy (wgpu) builds.
+         */
+        const val PROFILE_BLOCK = "\n[profile.dev]\ndebug = \"line-tables-only\"\n\n" +
+            "[profile.dev.package.\"*\"]\ndebug = false\n"
 
         /** A graphics project additionally depends on the vendored Rusty SDK with wgpu. */
         fun graphicsCargoToml(name: String, sdkDir: File): String {
@@ -122,7 +137,8 @@ class ProjectManager(private val baseDir: File) {
                 "[lib]\ncrate-type = [\"cdylib\"]\npath = \"src/lib.rs\"\n\n" +
                 "[dependencies]\n" +
                 "rusty-wrapper = { path = \"$sdk/rusty-wrapper\" }\n" +
-                "rusty = { path = \"$sdk/rusty\", features = [\"wgpu\"] }\n"
+                "rusty = { path = \"$sdk/rusty\", features = [\"wgpu\"] }\n" +
+                PROFILE_BLOCK
         }
 
         /** Turn a display name into a valid crate/package name. */

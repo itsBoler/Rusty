@@ -30,10 +30,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
+import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainProvisioner
+import org.rusty.app.toolchain.WarmUpState
 
 /**
  * Home: first-run toolchain onboarding (when needed), then the project list and
@@ -54,12 +57,22 @@ fun ProjectsScreen(
     var template by remember { mutableStateOf(ProjectManager.Template.TerminalHello) }
     var error by remember { mutableStateOf<String?>(null) }
     val toolchain by provisioner.state.collectAsState()
+    val warming by WarmUpState.running.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Rusty", style = MaterialTheme.typography.headlineMedium)
         Text("Projects", style = MaterialTheme.typography.titleMedium)
 
         ToolchainSection(toolchain, provisioner, showDeveloperTools, onOpenValidation)
+
+        if (warming) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Preparing graphics… (compiling wgpu once; first run only)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
         Button(onClick = { showNew = true }) { Text("New project") }
@@ -134,6 +147,19 @@ fun ProjectsScreen(
         }
 
         if (showDeveloperTools) {
+            val context = LocalContext.current
+            var jobs by remember { mutableStateOf(BuildOptions.jobs) }
+            TextButton(onClick = {
+                BuildOptions.jobs = when (BuildOptions.jobs) {
+                    0 -> 1; 1 -> 2; 2 -> 4; 4 -> 6; 6 -> 8; else -> 0
+                }
+                jobs = BuildOptions.jobs
+            }) {
+                Text("Build jobs: ${if (jobs == 0) "auto" else jobs.toString()}")
+            }
+            TextButton(onClick = {
+                File(context.filesDir, "rusty/target").deleteRecursively()
+            }) { Text("Developer: clear build cache") }
             TextButton(onClick = onOpenValidation) { Text("Developer: Phase 2.5 validation") }
         }
     }

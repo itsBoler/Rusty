@@ -6,6 +6,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +20,7 @@ import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
 import org.rusty.app.toolchain.ToolchainManager
+import org.rusty.app.toolchain.WarmUpState
 
 /**
  * Compiles the user's project on-device with the installed toolchain and runs the
@@ -49,6 +51,29 @@ class ProjectRunnerController(private val context: Context) {
         return ToolchainManager(validationBase, abi).installedOrNull()
     }
 
+    /**
+     * One `CARGO_TARGET_DIR` shared by every project, so compiled dependencies (e.g.
+     * wgpu) are built once and reused across projects. Cargo locks it for the duration
+     * of a build, so concurrent builds serialize safely.
+     */
+    private fun sharedTargetDir(): File = File(context.filesDir, "rusty/target")
+
+    /**
+     * Stamp the shared cache with rustc version + template profile + cache format. On a
+     * mismatch (app update changed any of these) the cache is cleared so stale artifacts
+     * are never reused.
+     */
+    private fun ensureCacheKey(toolchain: ToolchainManager.Installed) {
+        val dir = sharedTargetDir()
+        val keyFile = File(dir, ".rusty-cache-key")
+        val key = "format=${ProjectManager.CACHE_FORMAT};rustc=${toolchain.rustVersion};" +
+            "profile=${ProjectManager.CACHE_PROFILE_KEY}"
+        if (keyFile.isFile && keyFile.readText().trim() == key) return
+        dir.deleteRecursively()
+        dir.mkdirs()
+        keyFile.writeText(key)
+    }
+
     fun save(project: ProjectManager.Project, source: String) {
         project.mainRs.parentFile?.mkdirs()
         project.mainRs.writeText(source)
@@ -66,16 +91,17 @@ class ProjectRunnerController(private val context: Context) {
             try {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
+                ensureCacheKey(toolchain)
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val env = BuildEnvironment(
                     toolchain = toolchain,
                     nativeLibDir = nativeDir,
                     clangTarget = "${toolchain.triple}31",
                     triple = toolchain.triple,
-                    targetDir = File(project.dir, "target"),
+                    targetDir = sharedTargetDir(),
                     cargoHome = File(context.filesDir, "rusty/cargo"),
                 )
-                val result = Builder(env).compile(project.dir)
+                val result = Builder(env).compile(project.dir, project.name.replace('-', '_'))
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
@@ -89,13 +115,21 @@ class ProjectRunnerController(private val context: Context) {
                 }
 
                 _status.value = "Running"
+                _output.value = result.output
                 val controller = ExecutionController(File(nativeDir, "librusty_runtime.so"), so)
                 run = controller
                 controller.runSample()
                 val state = withTimeout(120_000) {
                     controller.state.first { it is ExecutionState.Finished || it is ExecutionState.Failed }
                 }
-                _output.value = controller.output.value
+                _output.value = buildString {
+                    append(result.output)
+                    val program = controller.output.value
+                    if (program.isNotEmpty()) {
+                        append('\n')
+                        append(program)
+                    }
+                }
                 val runMs = System.currentTimeMillis() - startedAt - compileMs
                 val outcome = when {
                     state is ExecutionState.Finished && state.isSuccess -> "Finished"
@@ -142,18 +176,32 @@ class ProjectRunnerController(private val context: Context) {
         _output.value = ""
         scope.launch {
             try {
-                _status.value = "Compiling"
+                _status.value = "Compiling…"
                 val startedAt = System.currentTimeMillis()
+                // Live elapsed feedback: the first wgpu build compiles the dependency tree.
+                val ticker = launch {
+                    while (true) {
+                        val s = (System.currentTimeMillis() - startedAt) / 1000
+                        val lead = if (WarmUpState.running.value) "Waiting for warm-up…" else "Compiling…"
+                        _status.value = "$lead ${s}s — the first wgpu build can take a few minutes"
+                        delay(1_000)
+                    }
+                }
+                ensureCacheKey(toolchain)
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val env = BuildEnvironment(
                     toolchain = toolchain,
                     nativeLibDir = nativeDir,
                     clangTarget = "${toolchain.triple}31",
                     triple = toolchain.triple,
-                    targetDir = File(project.dir, "target"),
+                    targetDir = sharedTargetDir(),
                     cargoHome = File(context.filesDir, "rusty/cargo"),
                 )
-                val result = Builder(env).compile(project.dir)
+                val result = try {
+                    Builder(env).compile(project.dir, project.name.replace('-', '_'))
+                } finally {
+                    ticker.cancel()
+                }
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
@@ -166,6 +214,7 @@ class ProjectRunnerController(private val context: Context) {
                     return@launch
                 }
                 _status.value = "Launching (compile ${compileMs}ms)"
+                _output.value = result.output
                 val intent = Intent(context, GraphicsActivity::class.java)
                     .putExtra(GraphicsActivity.EXTRA_PROGRAM, so.absolutePath)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

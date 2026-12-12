@@ -5,7 +5,7 @@ see the result (terminal output or wgpu graphics) on the device. This roadmap
 covers what comes after the `v0.1.0` MVP. It complements `PRD.md`, which defines
 the product and the MVP acceptance criteria.
 
-## Status snapshot (v0.1.0)
+## Status snapshot
 
 **Verified on a physical ARM64 device (Android 12):**
 
@@ -13,23 +13,27 @@ the product and the MVP acceptance criteria.
 - Cargo projects: create, open, edit `src/main.rs`, Save & Run, compiler diagnostics.
 - User-authored wgpu programs built on-device with `cargo` (requires `targetSdk 28`)
   and rendered in the graphics viewport with Run / Stop / Restart / resize.
+  First wgpu build measured at **~125 s** (clean install).
 - Editor: syntax highlighting, auto-indent, line-number gutter, Ln/Col, completion bar,
   selectable / copyable / shareable build log.
+- **First-run onboarding (1.2):** a fresh install downloads + verifies (embedded SHA-256)
+  + installs the toolchain unattended, then runs a terminal and a wgpu project.
+- **Release signing (1.1):** release APKs are signed with a dedicated key
+  (`CN=Rusty Release`) by a tag/dispatch-only workflow; verified in CI. The one-time
+  switch off the debug key happens at 1.4.
+- **Home / projects (1.3):** home is the project list with templates (Hello terminal,
+  wgpu triangle, wgpu clear color); the run mode follows the project type; developer
+  tooling is debug-only.
 
 **Implemented and CI-green, on-device confirmation still pending:**
 stdin forwarding, compile/run duration, as-you-type word autocomplete.
 
 **Known gaps:**
 
-- Toolchain is installed manually (pick bundle file + paste SHA-256).
-- Home screen still contains development scaffolding (mode toggle, "Developer: ..."
-  entries, "Graphics demos" screen left over from the prebuilt-demo path).
-- Release APKs would be signed with the public debug keystore.
 - Graphics programs run inside the app process; a crash takes the whole app down.
 - Only `src/main.rs` is editable; no file explorer, no `Cargo.toml` editing.
 - Build log shows raw `cargo --message-format=json` output.
-- The first wgpu build compiles wgpu from source and gives no progress feedback.
-- No GitHub Release has been published yet (only the `v0.1.0` tag).
+- The first wgpu build compiles wgpu from source (~125 s) with limited progress feedback.
 
 ## Working rules
 
@@ -45,26 +49,33 @@ stdin forwarding, compile/run duration, as-you-type word autocomplete.
 Goal: someone who is not the developer can install Rusty, get a working toolchain,
 and run their first program without touching internals.
 
-- [ ] **1.1 Release signing key.**
+- [x] **1.1 Release signing key.**
   Generate a real release keystore, keep it in GitHub Secrets, sign release APKs in CI.
   The debug keystore stays for debug and CI builds only.
   *Why now:* updates must be signed with the same key forever. Changing the key later
   forces an uninstall, which wipes the ~1.5 GB extracted toolchain in app data.
   *Done when:* CI produces a signed release APK and installing a newer build over an
   older one keeps the installed toolchain.
+  *Verified 2026-12-13:* release APK signed `CN=Rusty Release` by the tag/dispatch
+  workflow; the release-over-release "keeps the toolchain" check is done at 1.4 (the
+  one-time key switch).
 
-- [ ] **1.2 First-run toolchain onboarding.**
+- [x] **1.2 First-run toolchain onboarding.**
   Download the toolchain bundle from GitHub Releases automatically, with the expected
   SHA-256 embedded in the app (or fetched from a signed `SHA256SUMS`). Show progress,
   support resume, and check free space first (bundle ~470 MB, extracted ~1.5 GB).
   Move the manual picker and SHA field into developer-only tooling.
   *Done when:* a fresh install reaches a working "Run" with no manual steps.
+  *Verified 2026-12-13:* clean install downloaded + SHA-verified + installed the
+  toolchain unattended; the Hello terminal project ran and the wgpu triangle rendered.
 
-- [ ] **1.3 UI cleanup.**
+- [x] **1.3 UI cleanup.**
   Home = project list + New project with templates (Hello terminal, wgpu triangle,
   wgpu clear color). The execution mode follows the project type instead of a global
   toggle. "Developer: ..." screens appear only in debug builds. Remove the
   "Graphics demos" (prebuilt) screen.
+  *Verified 2026-12-13:* project-list home with the three templates; mode follows the
+  project type; dev tooling debug-only; demos removed; toolchain kept after over-install.
 
 - [ ] **1.4 First public release.**
   Publish GitHub Release `v0.2.0` with the signed APK, the toolchain bundle and
@@ -79,10 +90,12 @@ Goal: builds feel predictable and errors are easy to act on.
   Show "compiling wgpu, this can take a few minutes" with progress (crate count from
   cargo output) and an ETA once enough data exists. Keep the UI responsive.
 
-- [ ] **2.2 Shared build cache.**
+- [x] **2.2 Shared build cache.**
   Use a shared `CARGO_TARGET_DIR` (or equivalent cache) across projects so a new wgpu
   project does not recompile wgpu from scratch. Verify cargo's locking behaves with
   concurrent builds and that clearing the cache is safe.
+  *Verified 2026-12-13 on device:* cold wgpu build ~100 s once; a second wgpu project
+  built in ~4.6 s from the shared cache.
 
 - [ ] **2.3 Structured diagnostics.**
   Parse `cargo --message-format=json` into an error/warning list with file and line;
