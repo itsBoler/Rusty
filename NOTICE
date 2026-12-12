@@ -1,0 +1,42 @@
+# NOTICE — third-party components
+
+Rusty itself is licensed under the MIT License (see `LICENSE`). The Rust crates in
+this repository declare `MIT OR Apache-2.0`.
+
+Rusty redistributes and/or runs third-party components. This file is a register of
+them and their licenses. It is informational, not a substitute for the license texts
+shipped with each component.
+
+## Bundled Rust toolchain (downloaded at first run)
+
+Rusty ships a repackaged, Android-native Rust toolchain built from **Termux**
+packages (see `tools/toolchain/make_bundle.py`). The exact package set and versions
+are recorded in each bundle's `rusty-manifest.json` (the `packages` map). Principal
+components:
+
+- **Rust** (`rustc`, `cargo`, `rust-std-aarch64-linux-android`) — MIT OR Apache-2.0.
+- **LLVM / clang / lld / compiler-rt / libc++** — Apache-2.0 with LLVM exception.
+- **Vendored terminal modules** used by the repackaged toolchain tools:
+  **ncurses** (MIT-style), **libedit** (BSD-3-Clause), **zlib** (zlib), **libffi**
+  (MIT), **libxml2** (MIT), **openssl** (Apache-2.0), **zstd** (BSD-3-Clause / GPLv2),
+  **libiconv** (LGPL-2.1), **libandroid-support**, **libandroid-glob**,
+  **libandroid-execinfo**, **ndk-sysroot** (Android NDK terms).
+- **ca-certificates** — MPL-2.0 (CA bundle).
+- **termux-licenses** — aggregates the license texts above.
+
+Components under GPLv3 (notably **binutils**) are intentionally **excluded** from the
+bundle (`EXCLUDE` in `make_bundle.py`).
+
+## User-built dependencies (not redistributed)
+
+Graphics projects build crates from **crates.io** on the device (e.g. **wgpu**,
+**naga**, and their transitive dependencies). These are compiled locally by the user's
+own `cargo` and are **not** distributed by Rusty. Their licenses (predominantly
+MIT OR Apache-2.0) are those declared by each crate.
+
+## App and SDK
+
+- **Kotlin** standard library — Apache-2.0.
+- **AndroidX / Jetpack Compose** (`androidx.*`) — Apache-2.0.
+- **kotlinx.coroutines** — Apache-2.0.
+- **JUnit** (test only) — EPL-2.0.
