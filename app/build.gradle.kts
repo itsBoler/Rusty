@@ -67,6 +67,12 @@ android {
         compose = true
     }
 
+    lint {
+        // targetSdk 28 is intentional (see defaultConfig): silence the fatal
+        // "ExpiredTargetSdkVersion" check that otherwise fails lintVitalRelease.
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     // Extract packaged native libraries to an executable location on install.
     // Required because Rusty executes librusty_runtime.so from nativeLibraryDir.
     packaging {
