@@ -6,6 +6,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +50,13 @@ class ProjectRunnerController(private val context: Context) {
         return ToolchainManager(validationBase, abi).installedOrNull()
     }
 
+    /**
+     * One `CARGO_TARGET_DIR` shared by every project, so compiled dependencies (e.g.
+     * wgpu) are built once and reused across projects. Cargo locks it for the duration
+     * of a build, so concurrent builds serialize safely.
+     */
+    private fun sharedTargetDir(): File = File(context.filesDir, "rusty/target")
+
     fun save(project: ProjectManager.Project, source: String) {
         project.mainRs.parentFile?.mkdirs()
         project.mainRs.writeText(source)
@@ -72,10 +80,10 @@ class ProjectRunnerController(private val context: Context) {
                     nativeLibDir = nativeDir,
                     clangTarget = "${toolchain.triple}31",
                     triple = toolchain.triple,
-                    targetDir = File(project.dir, "target"),
+                    targetDir = sharedTargetDir(),
                     cargoHome = File(context.filesDir, "rusty/cargo"),
                 )
-                val result = Builder(env).compile(project.dir)
+                val result = Builder(env).compile(project.dir, project.name.replace('-', '_'))
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
@@ -142,18 +150,30 @@ class ProjectRunnerController(private val context: Context) {
         _output.value = ""
         scope.launch {
             try {
-                _status.value = "Compiling"
+                _status.value = "Compiling…"
                 val startedAt = System.currentTimeMillis()
+                // Live elapsed feedback: the first wgpu build compiles the dependency tree.
+                val ticker = launch {
+                    while (true) {
+                        val s = (System.currentTimeMillis() - startedAt) / 1000
+                        _status.value = "Compiling… ${s}s — the first wgpu build can take a few minutes"
+                        delay(1_000)
+                    }
+                }
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val env = BuildEnvironment(
                     toolchain = toolchain,
                     nativeLibDir = nativeDir,
                     clangTarget = "${toolchain.triple}31",
                     triple = toolchain.triple,
-                    targetDir = File(project.dir, "target"),
+                    targetDir = sharedTargetDir(),
                     cargoHome = File(context.filesDir, "rusty/cargo"),
                 )
-                val result = Builder(env).compile(project.dir)
+                val result = try {
+                    Builder(env).compile(project.dir, project.name.replace('-', '_'))
+                } finally {
+                    ticker.cancel()
+                }
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"

@@ -123,6 +123,25 @@ resumably with progress, verifies the embedded SHA-256 (not a checksum fetched f
 same release), and installs atomically. Debug builds don't embed the URL; use
 *Developer: Phase 2.5 validation* to install a bundle manually.
 
+### Build performance
+
+- **Trimmed dependency debug info:** templates set `[profile.dev.package."*"] debug = false`
+  and `[profile.dev] debug = "line-tables-only"` — the user's crate keeps line tables;
+  dependencies (wgpu, naga, …) get none. This cuts compile time and `.so` size for
+  dependency-heavy builds.
+- **Shared build cache:** one `CARGO_TARGET_DIR` (`filesDir/rusty/target`) is shared by all
+  projects, so wgpu compiles once and is reused; cargo's target-dir lock serialises
+  concurrent builds.
+- **Warm-up:** after the toolchain installs, a background build pre-compiles the wgpu
+  dependency graph into the shared cache so the first graphics build is fast.
+- **Feedback:** while a graphics build runs, the status shows elapsed time ("the first
+  wgpu build can take a few minutes") and stays responsive.
+
+The toolchain's linker is **lld** (`--ld-path` → `ld.lld -flavor gnu`); `--jobs` is left
+at cargo's default (one job per CPU). `wgpu` keeps its default backend features (Vulkan
++ GLES): on Android the desktop backends aren't compiled, and dropping GLES would remove
+a compatibility fallback for marginal gain.
+
 ### Release signing and publishing
 
 Release APKs are built and signed by `.github/workflows/release.yml`, which runs only

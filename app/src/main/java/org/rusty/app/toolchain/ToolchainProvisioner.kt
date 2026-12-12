@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.rusty.app.BuildConfig
+import org.rusty.app.compilation.BuildEnvironment
+import org.rusty.app.compilation.Builder
+import org.rusty.app.projects.ProjectManager
 
 /**
  * First-run toolchain onboarding: downloads the bundle from the release URL embedded at
@@ -74,8 +77,36 @@ class ToolchainProvisioner(private val context: Context) {
                 m.installFromZip(cache, BuildConfig.TOOLCHAIN_BUNDLE_SHA256)
                 cache.delete()
                 _state.value = State.Installed
+                warmUpAfterInstall()
             } catch (e: Exception) {
                 _state.value = State.Failed(e.message ?: "Toolchain install failed")
+            }
+        }
+    }
+
+    /**
+     * After install, pre-build the wgpu dependency graph into the shared target dir so the
+     * user's first graphics build is fast. Best-effort: failures just mean a slower first build.
+     */
+    private fun warmUpAfterInstall() {
+        val installed = manager?.installedOrNull() ?: return
+        scope.launch {
+            try {
+                val sdk = File(installed.prefix, "sdk")
+                val warmManager = ProjectManager(File(File(context.filesDir, "rusty/warmup"), "projects"))
+                val project = warmManager.list().firstOrNull()
+                    ?: warmManager.create("warmup", ProjectManager.Template.GraphicsTriangle, sdk)
+                val env = BuildEnvironment(
+                    toolchain = installed,
+                    nativeLibDir = File(context.applicationInfo.nativeLibraryDir),
+                    clangTarget = "${installed.triple}31",
+                    triple = installed.triple,
+                    targetDir = File(context.filesDir, "rusty/target"),
+                    cargoHome = File(context.filesDir, "rusty/cargo"),
+                )
+                Builder(env).compile(project.dir, "warmup")
+            } catch (_: Exception) {
+                // ignore — warm-up is an optimisation only
             }
         }
     }

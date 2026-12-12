@@ -87,12 +87,12 @@ class Builder(
     private val env: BuildEnvironment,
     private val runner: ProcessRunner = SystemProcessRunner,
 ) {
-    fun compile(crateDir: File): BuildResult {
+    fun compile(crateDir: File, crateName: String? = null): BuildResult {
         val result = runner.run(CargoCommand.argv(env), CargoCommand.environment(env), crateDir)
         val diagnostics = DiagnosticParser.parseAll(result.stdout)
         val buildFailed = result.exitCode != 0 ||
             result.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
-        val so = findProducedLibrary()
+        val so = findProducedLibrary(crateName)
         return BuildResult(
             success = !buildFailed && so != null,
             sharedLibrary = so,
@@ -108,11 +108,19 @@ class Builder(
         )
     }
 
-    private fun findProducedLibrary(): File? {
+    /**
+     * The produced `cdylib`. With a shared target dir, several projects' libraries
+     * coexist, so match the expected crate name when known (falling back to the newest).
+     */
+    private fun findProducedLibrary(crateName: String?): File? {
         val libDir = File(env.targetDir, "${env.triple}/debug")
-        return libDir.listFiles()
+        val libs = libDir.listFiles()
             ?.filter { it.isFile && it.name.startsWith("lib") && it.name.endsWith(".so") }
-            ?.maxByOrNull { it.lastModified() }
+            ?: return null
+        if (crateName != null) {
+            libs.firstOrNull { it.name == "lib$crateName.so" }?.let { return it }
+        }
+        return libs.maxByOrNull { it.lastModified() }
     }
 }
 
