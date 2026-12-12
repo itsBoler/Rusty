@@ -114,19 +114,28 @@ cd ..
 The app downloads a toolchain bundle at first run (Phase 2.5 validation screen).
 Build one with `tools/toolchain/make_bundle.py` (see `.github/workflows/toolchain-release.yml`).
 
-### Release signing
+### Release signing and publishing
 
-Release APKs are signed in CI with a dedicated **release key** provided via GitHub
-Secrets — `RELEASE_KEYSTORE_BASE64` (base64 PKCS#12), `RELEASE_STORE_PASSWORD`,
-`RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. When those secrets are absent (local
-builds, forks), the release build falls back to the fixed **debug** key so the APK
-still installs. `apksigner verify` in CI asserts the release key is used when the
-secret is present.
+Release APKs are built and signed by `.github/workflows/release.yml`, which runs only
+on a version tag or a manual dispatch **from `main`** — never on pull requests. It:
+
+- builds the aarch64 toolchain bundle first and **embeds its SHA-256 in the app**
+  (`BuildConfig.TOOLCHAIN_BUNDLE_SHA256`), so the app verifies the download itself
+  rather than trusting a checksum fetched from the same release;
+- requires the release key secrets (`RELEASE_KEYSTORE_BASE64`,
+  `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) and fails if
+  any is missing;
+- builds the APK and **fails unless `apksigner` reports the signer as
+  `CN=Rusty Release`** — a release can never silently ship debug-signed;
+- publishes a GitHub Release with the signed APK, the bundle and `SHA256SUMS`.
+
+`android-ci.yml` (PR / push) never signs with the release key; its release APK is
+debug-signed for checks only and is not publishable.
 
 Keep the release key forever: Android only installs an update signed with the **same**
 key, and switching keys forces an uninstall — which wipes the extracted toolchain in
-app data. Because builds so far were debug-signed, moving to the release key requires a
-**one-time** uninstall + toolchain reinstall.
+app data. Because builds before v0.2.0 were debug-signed, moving to the release key
+requires a **one-time** uninstall + toolchain reinstall.
 
 ### Rust tests
 

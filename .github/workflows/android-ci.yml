@@ -103,23 +103,7 @@ jobs:
           ls -l "$DEST"
 
 
-      - name: Decode release keystore
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/rusty-release.p12"
-            echo "RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/rusty-release.p12" >> "$GITHUB_ENV"
-            echo "release keystore ready"
-          else
-            echo "::warning::RELEASE_KEYSTORE_BASE64 is not set; the release APK will use the debug key"
-          fi
-
       - name: Build ARM64 release APK
-        env:
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
           ok=""
@@ -131,19 +115,6 @@ jobs:
           done
           [ -n "$ok" ] || { echo "gradle failed after retries"; exit 1; }
           find app/build/outputs/apk -name '*.apk'
-
-      - name: Verify release APK signature
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-        run: |
-          APK=app/build/outputs/apk/release/app-release.apk
-          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/${BUILD_TOOLS}/apksigner"
-          "$APKSIGNER" verify --print-certs "$APK" | sed -n '1,6p'
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            "$APKSIGNER" verify --print-certs "$APK" | grep -q "Rusty Release" \
-              || { echo "release APK is not signed with the release key"; exit 1; }
-            echo "release APK is signed with the release key"
-          fi
 
       - name: Upload ARM64 APK
         uses: actions/upload-artifact@v4

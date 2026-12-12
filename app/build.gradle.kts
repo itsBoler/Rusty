@@ -30,6 +30,11 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // Expected SHA-256 of the aarch64 toolchain bundle, embedded at build time by the
+        // release workflow (item 1.2 verifies the download against this, not a fetched sums file).
+        val bundleSha = providers.gradleProperty("BUNDLE_SHA256").orElse("").get()
+        buildConfigField("String", "TOOLCHAIN_BUNDLE_SHA256", "\"$bundleSha\"")
+
         ndk {
             abiFilters.clear()
             abiFilters.addAll(targetAbis)
@@ -68,6 +73,12 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            if (signingConfigs.findByName("release") == null) {
+                logger.warn(
+                    "WARNING: RELEASE_KEYSTORE_FILE is not set; the release APK is DEBUG-signed " +
+                        "and must NOT be published. Releases are signed only by the release workflow.",
+                )
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

@@ -1,0 +1,193 @@
+name: Release
+
+# Builds a SIGNED release APK and the aarch64 toolchain bundle, then publishes a
+# GitHub Release. Runs only on a version tag or a manual dispatch from main — never
+# on pull_request — so the release key is never used for PR builds, and a release
+# can never silently ship debug-signed. No Rust tests/emulator here: android-ci
+# already gates the code; this job gates the *artifact*.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0-rc.1)"
+        required: true
+        default: "v0.2.0-rc.1"
+      prerelease:
+        description: "Mark as pre-release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  JAVA_VERSION: "17"
+  ANDROID_API: "35"
+  BUILD_TOOLS: "35.0.0"
+  ANDROID_NDK: "28.2.13676358"
+  CMAKE_VERSION: "3.22.1"
+
+jobs:
+  release:
+    name: Build + publish signed release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # A manual dispatch must be from main (never a feature branch).
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            PRE="${{ inputs.prerelease }}"
+          else
+            TAG="${{ github.ref_name }}"
+            PRE="true"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "release $TAG (prerelease=$PRE)"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Build the bundle FIRST so its SHA-256 can be embedded in the APK.
+      - name: Build aarch64 toolchain bundle
+        run: |
+          python3 tools/toolchain/make_bundle.py --abi aarch64 --rust-version 1.100.1 --out-dir dist
+          ZIP="$(ls dist/rusty-toolchain-aarch64-*.zip)"
+          SHA="$(cut -d' ' -f1 dist/*.sha256)"
+          echo "BUNDLE_ZIP=$ZIP" >> "$GITHUB_ENV"
+          echo "BUNDLE_SHA=$SHA" >> "$GITHUB_ENV"
+          echo "bundle=$ZIP sha256=$SHA"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+          test -n "$SDKMANAGER" || { echo "sdkmanager not found under $SDK_ROOT"; exit 1; }
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+      - name: Install Android packages
+        run: |
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          for attempt in $(seq 1 10); do
+            if "$SDKMANAGER" --install \
+              "platform-tools" "platforms;android-${ANDROID_API}" \
+              "build-tools;${BUILD_TOOLS}" "ndk;${ANDROID_NDK}" "cmake;${CMAKE_VERSION}"; then
+              break
+            fi
+            echo "sdkmanager attempt $attempt failed; retrying"
+            rm -rf "$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK}"
+            sleep 20
+          done
+          test -d "$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK}"
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - name: Build Rust native libraries (arm64-v8a)
+        working-directory: rust
+        run: |
+          export NDK="${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK}"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
+          cargo build --release --target aarch64-linux-android \
+            -p rusty-runtime -p hello -p spin -p rusty-launcher \
+            -p rusty-graphics -p gfx_probe -p gfx_clear -p gfx_triangle
+
+          DEST=../app/src/main/jniLibs/arm64-v8a
+          mkdir -p "$DEST"
+          cp target/aarch64-linux-android/release/rusty-runtime "$DEST/librusty_runtime.so"
+          cp target/aarch64-linux-android/release/libhello.so "$DEST/libhello.so"
+          cp target/aarch64-linux-android/release/libspin.so "$DEST/libspin.so"
+          cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_rustc.so"
+          cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_linker.so"
+          cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_lld.so"
+          cp target/aarch64-linux-android/release/librusty_graphics.so "$DEST/librusty_graphics.so"
+          cp target/aarch64-linux-android/release/libgfx_probe.so "$DEST/libgfx_probe.so"
+          cp target/aarch64-linux-android/release/libgfx_clear.so "$DEST/libgfx_clear.so"
+          cp target/aarch64-linux-android/release/libgfx_triangle.so "$DEST/libgfx_triangle.so"
+
+      - name: Decode release keystore (required)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$RELEASE_KEYSTORE_BASE64" \
+            || { echo "::error::RELEASE_KEYSTORE_BASE64 is required for a release"; exit 1; }
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/rusty-release.p12"
+          echo "RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/rusty-release.p12" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ok=""
+          for attempt in $(seq 1 10); do
+            ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a \
+              -PBUNDLE_SHA256="$BUNDLE_SHA" && { ok=1; break; }
+            wait=$(( attempt < 4 ? attempt * 30 : 120 ))
+            echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
+            sleep "$wait"
+          done
+          [ -n "$ok" ] || { echo "gradle failed after retries"; exit 1; }
+
+      - name: Verify release signature (must be CN=Rusty Release)
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/${BUILD_TOOLS}/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
+          grep -q "CN=Rusty Release" /tmp/certs.txt \
+            || { echo "::error::release APK is not signed with the Rusty Release key"; exit 1; }
+          echo "release APK signed with CN=Rusty Release"
+
+      - name: Assemble release assets + SHA256SUMS
+        run: |
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk \
+            "release-assets/rusty-${{ steps.meta.outputs.tag }}-arm64.apk"
+          cp "$BUNDLE_ZIP" release-assets/
+          ( cd release-assets && sha256sum * > SHA256SUMS && cat SHA256SUMS )
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FLAGS=""
+          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then FLAGS="--prerelease"; fi
+          if gh release view "${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
+            gh release upload "${{ steps.meta.outputs.tag }}" release-assets/* --clobber
+          else
+            gh release create "${{ steps.meta.outputs.tag }}" release-assets/* \
+              --target main \
+              --title "Rusty ${{ steps.meta.outputs.tag }}" \
+              --notes "Rusty ${{ steps.meta.outputs.tag }} (pre-release). The aarch64 toolchain bundle SHA-256 is embedded in the app; assets are checksummed in SHA256SUMS." \
+              $FLAGS
+          fi
