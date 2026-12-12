@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import java.io.File
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
+import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.ui.EditorScreen
 import org.rusty.app.ui.ProjectsScreen
 import org.rusty.app.ui.ValidationScreen
@@ -28,6 +29,7 @@ class MainActivity : ComponentActivity() {
         val validation = ValidationController(applicationContext)
         val projectManager = ProjectManager(File(applicationContext.filesDir, "projects"))
         val runner = ProjectRunnerController(applicationContext)
+        val provisioner = ToolchainProvisioner(applicationContext)
 
         setContent {
             MaterialTheme {
@@ -52,11 +54,12 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> ProjectsScreen(
                             manager = projectManager,
+                            provisioner = provisioner,
                             onOpen = { project ->
                                 editing = project
                                 screen = "editor"
                             },
-                            graphicsSdkDir = runner.graphicsSdkDir(),
+                            graphicsSdkDir = { runner.graphicsSdkDir() },
                             showDeveloperTools = BuildConfig.DEBUG,
                             onOpenValidation = { screen = "validation" },
                         )
