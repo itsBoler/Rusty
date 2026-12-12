@@ -1,0 +1,128 @@
+# Rusty Roadmap
+
+Rusty is a local Rust execution environment for Android: write Rust, press Run,
+see the result (terminal output or wgpu graphics) on the device. This roadmap
+covers what comes after the `v0.1.0` MVP. It complements `PRD.md`, which defines
+the product and the MVP acceptance criteria.
+
+## Status snapshot (v0.1.0)
+
+**Verified on a physical ARM64 device (Android 12):**
+
+- On-device `rustc` / `cargo` compile, link and run of terminal programs, with Stop.
+- Cargo projects: create, open, edit `src/main.rs`, Save & Run, compiler diagnostics.
+- User-authored wgpu programs built on-device with `cargo` (requires `targetSdk 28`)
+  and rendered in the graphics viewport with Run / Stop / Restart / resize.
+- Editor: syntax highlighting, auto-indent, line-number gutter, Ln/Col, completion bar,
+  selectable / copyable / shareable build log.
+
+**Implemented and CI-green, on-device confirmation still pending:**
+stdin forwarding, compile/run duration, as-you-type word autocomplete.
+
+**Known gaps:**
+
+- Toolchain is installed manually (pick bundle file + paste SHA-256).
+- Home screen still contains development scaffolding (mode toggle, "Developer: ..."
+  entries, "Graphics demos" screen left over from the prebuilt-demo path).
+- Release APKs would be signed with the public debug keystore.
+- Graphics programs run inside the app process; a crash takes the whole app down.
+- Only `src/main.rs` is editable; no file explorer, no `Cargo.toml` editing.
+- Build log shows raw `cargo --message-format=json` output.
+- The first wgpu build compiles wgpu from source and gives no progress feedback.
+- No GitHub Release has been published yet (only the `v0.1.0` tag).
+
+## Working rules
+
+- An item is only ticked after it is verified on a physical ARM64 device, not just in CI.
+- One commit per item; no unrelated behavior changes.
+- Docs (`PRD.md` status, `README.md`) are updated in the same change as the feature.
+- Distribution stays sideload / GitHub Releases (Google Play forbids runtime-compiled code).
+
+---
+
+## Phase 1: Ready for other people (target `v0.2.0`)
+
+Goal: someone who is not the developer can install Rusty, get a working toolchain,
+and run their first program without touching internals.
+
+- [ ] **1.1 Release signing key.**
+  Generate a real release keystore, keep it in GitHub Secrets, sign release APKs in CI.
+  The debug keystore stays for debug and CI builds only.
+  *Why now:* updates must be signed with the same key forever. Changing the key later
+  forces an uninstall, which wipes the ~1.5 GB extracted toolchain in app data.
+  *Done when:* CI produces a signed release APK and installing a newer build over an
+  older one keeps the installed toolchain.
+
+- [ ] **1.2 First-run toolchain onboarding.**
+  Download the toolchain bundle from GitHub Releases automatically, with the expected
+  SHA-256 embedded in the app (or fetched from a signed `SHA256SUMS`). Show progress,
+  support resume, and check free space first (bundle ~470 MB, extracted ~1.5 GB).
+  Move the manual picker and SHA field into developer-only tooling.
+  *Done when:* a fresh install reaches a working "Run" with no manual steps.
+
+- [ ] **1.3 UI cleanup.**
+  Home = project list + New project with templates (Hello terminal, wgpu triangle,
+  wgpu clear color). The execution mode follows the project type instead of a global
+  toggle. "Developer: ..." screens appear only in debug builds. Remove the
+  "Graphics demos" (prebuilt) screen.
+
+- [ ] **1.4 First public release.**
+  Publish GitHub Release `v0.2.0` with the signed APK, the toolchain bundle and
+  `SHA256SUMS`. (`v0.1.0` stays an internal tag because it predates the release key.)
+  Tick the completed items in `PRD.md` section 9 and update its status notes.
+
+## Phase 2: Build experience (target `v0.3.0`)
+
+Goal: builds feel predictable and errors are easy to act on.
+
+- [ ] **2.1 First-build feedback.**
+  Show "compiling wgpu, this can take a few minutes" with progress (crate count from
+  cargo output) and an ETA once enough data exists. Keep the UI responsive.
+
+- [ ] **2.2 Shared build cache.**
+  Use a shared `CARGO_TARGET_DIR` (or equivalent cache) across projects so a new wgpu
+  project does not recompile wgpu from scratch. Verify cargo's locking behaves with
+  concurrent builds and that clearing the cache is safe.
+
+- [ ] **2.3 Structured diagnostics.**
+  Parse `cargo --message-format=json` into an error/warning list with file and line;
+  tapping an entry jumps to the source location. Keep the full raw log available behind
+  a toggle (still selectable, copyable and shareable). Hide JSON noise by default.
+
+- [ ] **2.4 Project files.**
+  File explorer, multiple source files, and editing `Cargo.toml` (adding dependencies),
+  as required by PRD sections 4.3 and 5.2.
+
+## Phase 3: Stability (target `v0.4.0`)
+
+Goal: a broken user program can never take Rusty down, and long sessions stay healthy.
+
+- [ ] **3.1 Graphics process isolation.**
+  Run graphics programs in a separate Android process (`android:process`) and pass the
+  `Surface` over Binder. A crash or hang in a wgpu program must not crash the UI process
+  (PRD acceptance criterion AC-10). Keep Stop / Restart / resize / lifecycle behavior intact.
+  Describe isolation accurately in the docs: separate process is crash isolation,
+  not a security sandbox.
+
+- [ ] **3.2 Device verification matrix.**
+  Confirm the pending items on device (stdin, duration, autocomplete) and test rotation,
+  pause/resume, low-memory behavior, long builds, and app update without losing the toolchain.
+  Record results per item as PASS / FAIL / NOT TESTED.
+
+- [ ] **3.3 Settings and storage management.**
+  Show toolchain and cache sizes, reinstall or remove the toolchain, clear the build
+  cache, and surface free-space warnings.
+
+## Later (post-MVP, not committed)
+
+- rust-analyzer integration (diagnostics, completion, go to definition).
+- More project templates and sample galleries.
+- User code for `x86_64` (today `x86_64` is built only for emulator testing).
+- Debugger support.
+- Update checker for the app and the toolchain.
+
+## Out of scope
+
+Cloud compilation, online execution, multiplayer editing, an AI code assistant, a
+built-in Android emulator, and a claim of a complete security sandbox. See `PRD.md`
+section 11.
