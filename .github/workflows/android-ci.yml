@@ -246,13 +246,20 @@ jobs:
         run: |
           cargo build --release --target aarch64-linux-android \
             -p rusty -p rusty-wrapper --features rusty/wgpu
-          ls target/aarch64-linux-android/release/deps/*.rlib | wc -l
+          echo "--- target dirs (diagnostic) ---"
+          find target -maxdepth 3 -type d | head -40
+          mkdir -p ../dist/prebuilt-aarch64
+          find target -path '*aarch64-linux-android*' -name '*.rlib' \
+            -exec cp -n {} ../dist/prebuilt-aarch64/ \;
+          count=$(find ../dist/prebuilt-aarch64 -name '*.rlib' | wc -l)
+          echo "prebuilt rlibs collected: $count"
+          test "$count" -gt 0
 
       - name: Build bundle
         run: |
           PRE=""
           if [ "${{ matrix.abi }}" = "aarch64" ]; then
-            PRE="--prebuilt-dir rust/target/aarch64-linux-android/release/deps"
+            PRE="--prebuilt-dir dist/prebuilt-aarch64"
           fi
           python3 tools/toolchain/make_bundle.py \
             --abi "${{ matrix.abi }}" --rust-version 1.100.1 --out-dir dist $PRE
