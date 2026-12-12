@@ -30,8 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
+import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainProvisioner
 
@@ -134,6 +136,19 @@ fun ProjectsScreen(
         }
 
         if (showDeveloperTools) {
+            val context = LocalContext.current
+            var jobs by remember { mutableStateOf(BuildOptions.jobs) }
+            TextButton(onClick = {
+                BuildOptions.jobs = when (BuildOptions.jobs) {
+                    0 -> 1; 1 -> 2; 2 -> 4; 4 -> 6; 6 -> 8; else -> 0
+                }
+                jobs = BuildOptions.jobs
+            }) {
+                Text("Build jobs: ${if (jobs == 0) "auto" else jobs.toString()}")
+            }
+            TextButton(onClick = {
+                File(context.filesDir, "rusty/target").deleteRecursively()
+            }) { Text("Developer: clear build cache") }
             TextButton(onClick = onOpenValidation) { Text("Developer: Phase 2.5 validation") }
         }
     }

@@ -135,7 +135,11 @@ same release), and installs atomically. Debug builds don't embed the URL; use
 - **Warm-up:** after the toolchain installs, a background build pre-compiles the wgpu
   dependency graph into the shared cache so the first graphics build is fast.
 - **Feedback:** while a graphics build runs, the status shows elapsed time ("the first
-  wgpu build can take a few minutes") and stays responsive.
+  wgpu build can take a few minutes") and stays responsive. The log starts with
+  `phase timing: fetch X ms, compile Y ms (crates compiled=N, fresh=M)` so cache hits
+  (fresh) vs recompiles are visible on the device.
+- **Developer controls (debug builds):** a build-jobs selector (`cargo -j`) and a
+  "clear build cache" action, for on-device tuning experiments.
 
 The toolchain's linker is **lld** (`--ld-path` → `ld.lld -flavor gnu`); `--jobs` is left
 at cargo's default (one job per CPU). `wgpu` keeps its default backend features (Vulkan

@@ -44,7 +44,19 @@ object CargoCommand {
         "--message-format=json",
         "--target",
         env.triple,
-    )
+    ) + jobArgs()
+
+    /** Fetch dependencies only, so the build log can separate fetch from compile time. */
+    fun fetchArgv(env: BuildEnvironment): List<String> = listOf(
+        "/system/bin/linker64",
+        File(env.toolchain.prefix, "bin/cargo").absolutePath,
+        "fetch",
+        "--target",
+        env.triple,
+    ) + jobArgs()
+
+    private fun jobArgs(): List<String> =
+        if (BuildOptions.jobs > 0) listOf("-j", BuildOptions.jobs.toString()) else emptyList()
 
     fun targetLinkerVar(triple: String): String =
         "CARGO_TARGET_${triple.uppercase().replace('-', '_')}_LINKER"
@@ -88,16 +100,34 @@ class Builder(
     private val runner: ProcessRunner = SystemProcessRunner,
 ) {
     fun compile(crateDir: File, crateName: String? = null): BuildResult {
+        // Fetch first so the log can report the fetch vs compile split (mobile data is slow).
+        val fetchStart = System.currentTimeMillis()
+        runner.run(CargoCommand.fetchArgv(env), CargoCommand.environment(env), crateDir)
+        val fetchMs = System.currentTimeMillis() - fetchStart
+
+        val buildStart = System.currentTimeMillis()
         val result = runner.run(CargoCommand.argv(env), CargoCommand.environment(env), crateDir)
+        val buildMs = System.currentTimeMillis() - buildStart
+
         val diagnostics = DiagnosticParser.parseAll(result.stdout)
         val buildFailed = result.exitCode != 0 ||
             result.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
+        val compiled = result.stdout.lineSequence().count {
+            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":false")
+        }
+        val fresh = result.stdout.lineSequence().count {
+            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":true")
+        }
         val so = findProducedLibrary(crateName)
         return BuildResult(
             success = !buildFailed && so != null,
             sharedLibrary = so,
             diagnostics = diagnostics,
             output = buildString {
+                append(
+                    "phase timing: fetch ${fetchMs} ms, compile ${buildMs} ms " +
+                        "(crates compiled=$compiled, fresh=$fresh)\n\n",
+                )
                 append(result.stdout)
                 if (result.stderr.isNotEmpty()) {
                     if (isNotEmpty()) append('\n')
