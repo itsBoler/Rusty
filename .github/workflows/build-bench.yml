@@ -77,31 +77,35 @@ jobs:
           echo "== fetch =="
           f0=$(date +%s); cargo fetch --target aarch64-linux-android > /tmp/fetch.log 2>&1; f1=$(date +%s)
 
-          echo "== cold build (${{ inputs.label }}) =="
-          b0=$(date +%s)
-          cargo build --target aarch64-linux-android -p gfx_triangle --timings=json > /tmp/timings.json 2> /tmp/build.log || cat /tmp/build.log
-          b1=$(date +%s)
+          echo "== cold build, serial (-j1) for per-crate times =="
+          python3 - <<'PY'
+          import subprocess, time, re
+          p = subprocess.Popen(
+              ["cargo", "build", "--target", "aarch64-linux-android", "-p", "gfx_triangle", "-j", "1"],
+              stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True, bufsize=1,
+          )
+          t0 = time.time(); events = []
+          for line in p.stderr:
+              m = re.match(r"\s*Compiling\s+(\S+)", line)
+              if m:
+                  events.append((time.time(), m.group(1)))
+              if line.strip().startswith("Finished"):
+                  break
+          p.wait(); t1 = time.time()
+          print(f"SERIAL_COLD_S={t1 - t0:.1f} crates={len(events)}")
+          rows = []
+          for i, (t, name) in enumerate(events):
+              nxt = events[i + 1][0] if i + 1 < len(events) else t1
+              rows.append((nxt - t, name))
+          rows.sort(reverse=True)
+          print("slowest crates (serial seconds):")
+          for dt, name in rows[:15]:
+              print(f"  {dt:6.2f}s  {name}")
+          PY
 
-          echo "== one-line edit, incremental build =="
+          echo "== one-line edit, parallel incremental build =="
           sed -i 's/from_millis(16)/from_millis(15)/' examples/gfx_triangle/src/program.rs
           i0=$(date +%s); cargo build --target aarch64-linux-android -p gfx_triangle > /tmp/inc.log 2>&1; i1=$(date +%s)
           tail -2 /tmp/inc.log
 
-          echo "RESULT label=${{ inputs.label }} deps_debug=${{ inputs.deps_debug }} fetch_s=$((f1-f0)) cold_build_s=$((b1-b0)) incremental_s=$((i1-i0))"
-
-          python3 - <<'PY'
-          import json
-          try:
-              data = json.load(open("/tmp/timings.json"))
-          except Exception as e:
-              print("timings json not parseable:", e)
-              print(open("/tmp/timings.json").read()[:1500])
-              raise SystemExit(0)
-          units = [u for u in data if isinstance(u, dict) and u.get("duration")]
-          units.sort(key=lambda u: u["duration"], reverse=True)
-          print("slowest units (seconds):")
-          for u in units[:15]:
-              print(f"  {u['duration']:.2f}  {u.get('name')}")
-          tot = sum(u['duration'] for u in units)
-          print(f"units={len(units)} summed_unit_time={tot:.1f}s")
-          PY
+          echo "RESULT label=${{ inputs.label }} deps_debug=${{ inputs.deps_debug }} fetch_s=$((f1-f0)) incremental_s=$((i1-i0))"
