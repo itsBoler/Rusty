@@ -37,9 +37,12 @@ object WarmUp {
                 val manager = ProjectManager(File(File(context.filesDir, "rusty/warmup"), "projects"))
                 val project = manager.list().firstOrNull()
                     ?: manager.create("warmup", ProjectManager.Template.GraphicsTriangle, sdk)
-                val result = ProjectBuilder.build(context, toolchain, project) { n ->
-                    WarmUpState.setCompiled(n)
-                }
+                val result = ProjectBuilder.build(
+                    context,
+                    toolchain,
+                    project,
+                    onCompiling = { n -> WarmUpState.setCompiled(n) },
+                )
                 val ms = System.currentTimeMillis() - startedAt
                 val phase = result.output.lineSequence()
                     .firstOrNull { it.startsWith("phase timing") } ?: "(no phase timing)"
