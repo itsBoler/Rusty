@@ -52,9 +52,16 @@ jobs:
             TAG="${{ github.ref_name }}"
             PRE="true"
           fi
+          # versionName from the tag (drop leading v), versionCode = major*10000+minor*100+patch.
+          VNAME="${TAG#v}"
+          BASE="${VNAME%%-*}"
+          IFS=. read -r MA MI PA <<< "$BASE"
+          VCODE=$(( ${MA:-0} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
-          echo "release $TAG (prerelease=$PRE)"
+          echo "version_name=$VNAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
+          echo "release $TAG (prerelease=$PRE) versionName=$VNAME versionCode=$VCODE"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -154,7 +161,9 @@ jobs:
           ok=""
           for attempt in $(seq 1 10); do
             ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a \
-              -PBUNDLE_SHA256="$BUNDLE_SHA" -PBUNDLE_URL="$BUNDLE_URL" && { ok=1; break; }
+              -PBUNDLE_SHA256="$BUNDLE_SHA" -PBUNDLE_URL="$BUNDLE_URL" \
+              -PVERSION_NAME="${{ steps.meta.outputs.version_name }}" \
+              -PVERSION_CODE="${{ steps.meta.outputs.version_code }}" && { ok=1; break; }
             wait=$(( attempt < 4 ? attempt * 30 : 120 ))
             echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
             sleep "$wait"
@@ -183,7 +192,9 @@ jobs:
       - name: Build debug onboarding APK
         run: |
           ./gradlew --no-daemon assembleDebug -PtargetAbis=arm64-v8a \
-            -PBUNDLE_SHA256="$BUNDLE_SHA" -PBUNDLE_URL="$BUNDLE_URL"
+            -PBUNDLE_SHA256="$BUNDLE_SHA" -PBUNDLE_URL="$BUNDLE_URL" \
+            -PVERSION_NAME="${{ steps.meta.outputs.version_name }}" \
+            -PVERSION_CODE="${{ steps.meta.outputs.version_code }}"
 
       - name: Upload debug onboarding APK
         uses: actions/upload-artifact@v4

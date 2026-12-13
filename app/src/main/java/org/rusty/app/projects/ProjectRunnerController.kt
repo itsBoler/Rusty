@@ -75,11 +75,13 @@ class ProjectRunnerController(private val context: Context) {
             try {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
-                if (ProjectBuilder.ensureCacheKey(context, toolchain)) {
-                    WarmUp.run(context, toolchain)
-                }
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-                val result = ProjectBuilder.build(context, toolchain, project)
+                val result = ProjectBuilder.build(
+                    context,
+                    toolchain,
+                    project,
+                    onCacheCleared = { WarmUp.run(context, toolchain) },
+                )
                 record(result)
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
@@ -174,11 +176,13 @@ class ProjectRunnerController(private val context: Context) {
                         delay(1_000)
                     }
                 }
-                if (ProjectBuilder.ensureCacheKey(context, toolchain)) {
-                    WarmUp.run(context, toolchain)
-                }
                 val result = try {
-                    ProjectBuilder.build(context, toolchain, project)
+                    ProjectBuilder.build(
+                        context,
+                        toolchain,
+                        project,
+                        onCacheCleared = { WarmUp.run(context, toolchain) },
+                    )
                 } finally {
                     ticker.cancel()
                 }

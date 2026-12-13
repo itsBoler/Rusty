@@ -64,8 +64,8 @@ class WarmUpCacheTest {
         assertTrue("warm-up build failed:\n${warm.output.takeLast(2000)}", warm.success)
 
         // Simulate an app update / relaunch: the key is unchanged, so the cache must be kept.
-        val cleared = ProjectBuilder.ensureCacheKey(context, toolchain)
-        assertTrue("cache was cleared on an unchanged key", !cleared)
+        val cacheResult = ProjectBuilder.ensureCacheKey(context, toolchain)
+        assertTrue("cache was cleared on an unchanged key", !cacheResult.cleared)
 
         val result = ProjectBuilder.build(context, toolchain, throwaway)
         assertTrue("second build failed:\n${result.output.takeLast(2000)}", result.success)

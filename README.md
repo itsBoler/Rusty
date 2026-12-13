@@ -145,10 +145,16 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   first build says it is downloading crates.
 - **Warm-up progress:** while the warm-up runs the home shows
   **Preparing graphics… N/76** with a progress bar.
+- **Diagnostics (release builds):** a **Diagnostics** screen (home → Diagnostics) shows
+  the app version, rustc version, template profile, cache key and cache size; the
+  persisted **cache-decision history** (kept/cleared with old→new key, timestamp and app
+  version, last ~20); the last warm-up result; and **Clear build cache / Retry warm-up /
+  Copy / Share diagnostics** actions. Each build log also starts with a `cache: kept|cleared`
+  line above the `phase timing` line.
 - **Structured diagnostics:** compiler messages are parsed into an error/warning list
-  with `file:line:column`; tapping an entry jumps the editor to that spot. The raw
-  JSON log is hidden behind a **Raw log** toggle (still selectable/copyable/shareable),
-  and the `phase timing` line stays at the top of the log.
+  with `file:line:column`; tapping an entry jumps the editor to that spot (the whole
+  error span is selected). The raw JSON log is hidden behind a **Raw log** toggle
+  (still selectable/copyable/shareable), and the `phase timing` line stays at the top.
 - **Feedback:** while a graphics build runs, the status shows elapsed time ("the first
   wgpu build can take a few minutes") and stays responsive. The log starts with
   `phase timing: fetch X ms, compile Y ms (crates compiled=N, fresh=M)` so cache hits

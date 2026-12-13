@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.rusty.app.BuildConfig
+import org.rusty.app.diagnostics.DiagnosticsStore
+import org.rusty.app.diagnostics.WarmUpRecord
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.projects.ProjectManager
 
@@ -34,12 +37,29 @@ object WarmUp {
                 val manager = ProjectManager(File(File(context.filesDir, "rusty/warmup"), "projects"))
                 val project = manager.list().firstOrNull()
                     ?: manager.create("warmup", ProjectManager.Template.GraphicsTriangle, sdk)
-                val result = ProjectBuilder.build(context, toolchain, project) { n ->
-                    WarmUpState.setCompiled(n)
-                }
+                val result = ProjectBuilder.build(
+                    context,
+                    toolchain,
+                    project,
+                    onCompiling = { n -> WarmUpState.setCompiled(n) },
+                )
                 val ms = System.currentTimeMillis() - startedAt
                 val phase = result.output.lineSequence()
                     .firstOrNull { it.startsWith("phase timing") } ?: "(no phase timing)"
+                val compiled = Regex("compiled=(\\d+)").find(phase)?.groupValues?.get(1)?.toInt() ?: 0
+                val fresh = Regex("fresh=(\\d+)").find(phase)?.groupValues?.get(1)?.toInt() ?: 0
+                DiagnosticsStore.appendWarmUp(
+                    context,
+                    WarmUpRecord(
+                        timestampMs = System.currentTimeMillis(),
+                        appVersion = BuildConfig.VERSION_NAME,
+                        ok = result.success,
+                        durationMs = ms,
+                        compiled = compiled,
+                        fresh = fresh,
+                        detail = phase,
+                    ),
+                )
                 WarmUpState.append("warm-up ${if (result.success) "ok" else "FAILED"} in ${ms}ms; $phase")
                 WarmUpState.setFailed(!result.success)
             } catch (e: Exception) {
