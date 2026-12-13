@@ -95,7 +95,10 @@ jobs:
           echo "===== B: counts ====="
           echo "A compiling lines: $(grep -c 'Compiling ' /tmp/a.log)"
           echo "B compiling lines: $(grep -c 'Compiling ' /tmp/b.log)"
-          echo "B Fresh lines:     $(grep -c 'Fresh ' /tmp/b.log)"
+          FB=$(grep -c 'Fresh ' /tmp/b.log || true)
+          echo "B Fresh lines:     $FB"
+          test "$FB" -ge 60 || { echo "ASSERT FAILED: second project expected fresh>=60, got $FB"; exit 1; }
+          echo "ASSERT OK: second project reused the cache (fresh=$FB)"
 
       - name: B fingerprint dirty reasons (if it rebuilt)
         env:
