@@ -77,18 +77,24 @@ and run their first program without touching internals.
   *Verified 2026-12-13:* project-list home with the three templates; mode follows the
   project type; dev tooling debug-only; demos removed; toolchain kept after over-install.
 
-- [ ] **1.4 First public release.**
+- [x] **1.4 First public release.**
   Publish GitHub Release `v0.2.0` with the signed APK, the toolchain bundle and
   `SHA256SUMS`. (`v0.1.0` stays an internal tag because it predates the release key.)
   Tick the completed items in `PRD.md` section 9 and update its status notes.
+  *Verified 2026-12-13:* `v0.2.0` (and `v0.2.1`) published with the release-signed APK,
+  bundle and `SHA256SUMS`; `PRD.md` §9 ticked and updated; an in-place update kept the
+  toolchain. `v0.1.0` remains an internal tag.
 
 ## Phase 2: Build experience (target `v0.3.0`)
 
 Goal: builds feel predictable and errors are easy to act on.
 
-- [ ] **2.1 First-build feedback.**
+- [x] **2.1 First-build feedback.**
   Show "compiling wgpu, this can take a few minutes" with progress (crate count from
   cargo output) and an ETA once enough data exists. Keep the UI responsive.
+  *Verified 2026-12-13 on device:* elapsed-time status during builds, a **Preparing
+  graphics…** warm-up indicator, and `phase timing … (crates compiled=…, fresh=…)` in
+  the log. Crate-count progress (N/76) added in v0.2.2; a time ETA is still open.
 
 - [x] **2.2 Shared build cache.**
   Use a shared `CARGO_TARGET_DIR` (or equivalent cache) across projects so a new wgpu
