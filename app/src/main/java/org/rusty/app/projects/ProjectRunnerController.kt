@@ -14,8 +14,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.rusty.app.GraphicsActivity
-import org.rusty.app.compilation.BuildEnvironment
-import org.rusty.app.compilation.Builder
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
@@ -51,29 +49,6 @@ class ProjectRunnerController(private val context: Context) {
         return ToolchainManager(validationBase, abi).installedOrNull()
     }
 
-    /**
-     * One `CARGO_TARGET_DIR` shared by every project, so compiled dependencies (e.g.
-     * wgpu) are built once and reused across projects. Cargo locks it for the duration
-     * of a build, so concurrent builds serialize safely.
-     */
-    private fun sharedTargetDir(): File = File(context.filesDir, "rusty/target")
-
-    /**
-     * Stamp the shared cache with rustc version + template profile + cache format. On a
-     * mismatch (app update changed any of these) the cache is cleared so stale artifacts
-     * are never reused.
-     */
-    private fun ensureCacheKey(toolchain: ToolchainManager.Installed) {
-        val dir = sharedTargetDir()
-        val keyFile = File(dir, ".rusty-cache-key")
-        val key = "format=${ProjectManager.CACHE_FORMAT};rustc=${toolchain.rustVersion};" +
-            "profile=${ProjectManager.CACHE_PROFILE_KEY}"
-        if (keyFile.isFile && keyFile.readText().trim() == key) return
-        dir.deleteRecursively()
-        dir.mkdirs()
-        keyFile.writeText(key)
-    }
-
     fun save(project: ProjectManager.Project, source: String) {
         project.mainRs.parentFile?.mkdirs()
         project.mainRs.writeText(source)
@@ -91,17 +66,8 @@ class ProjectRunnerController(private val context: Context) {
             try {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
-                ensureCacheKey(toolchain)
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-                val env = BuildEnvironment(
-                    toolchain = toolchain,
-                    nativeLibDir = nativeDir,
-                    clangTarget = "${toolchain.triple}31",
-                    triple = toolchain.triple,
-                    targetDir = sharedTargetDir(),
-                    cargoHome = File(context.filesDir, "rusty/cargo"),
-                )
-                val result = Builder(env).compile(project.dir, project.name.replace('-', '_'))
+                val result = ProjectBuilder.build(context, toolchain, project)
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
@@ -187,18 +153,8 @@ class ProjectRunnerController(private val context: Context) {
                         delay(1_000)
                     }
                 }
-                ensureCacheKey(toolchain)
-                val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-                val env = BuildEnvironment(
-                    toolchain = toolchain,
-                    nativeLibDir = nativeDir,
-                    clangTarget = "${toolchain.triple}31",
-                    triple = toolchain.triple,
-                    targetDir = sharedTargetDir(),
-                    cargoHome = File(context.filesDir, "rusty/cargo"),
-                )
                 val result = try {
-                    Builder(env).compile(project.dir, project.name.replace('-', '_'))
+                    ProjectBuilder.build(context, toolchain, project)
                 } finally {
                     ticker.cancel()
                 }

@@ -94,8 +94,9 @@ Goal: builds feel predictable and errors are easy to act on.
   Use a shared `CARGO_TARGET_DIR` (or equivalent cache) across projects so a new wgpu
   project does not recompile wgpu from scratch. Verify cargo's locking behaves with
   concurrent builds and that clearing the cache is safe.
-  *Verified 2026-12-13 on device:* cold wgpu build ~100 s once; a second wgpu project
-  built in ~4.6 s from the shared cache.
+  *Verified 2026-12-13 on device:* cold wgpu build ~92.5 s (76 crates; fetch 2.9 s,
+  compile 89.1 s); a second wgpu project built in ~5.6 s (fresh=75, compiled=1) from the
+  shared cache. Vendoring skipped — fetch is ~3% of a cold build.
 
 - [ ] **2.3 Structured diagnostics.**
   Parse `cargo --message-format=json` into an error/warning list with file and line;
