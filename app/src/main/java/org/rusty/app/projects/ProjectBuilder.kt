@@ -45,7 +45,9 @@ object ProjectBuilder {
         onCacheCleared: (() -> Unit)? = null,
     ): BuildResult {
         val cache = ensureCacheKey(context, toolchain)
-        if (cache.cleared) onCacheCleared?.invoke()
+        // Re-warm only on a real invalidation (a prior key existed), not on a first-ever
+        // cache — onboarding / the first build populates that.
+        if (cache.cleared && cache.oldKey != null) onCacheCleared?.invoke()
         val env = BuildEnvironment(
             toolchain = toolchain,
             nativeLibDir = File(context.applicationInfo.nativeLibraryDir),

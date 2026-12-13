@@ -51,10 +51,10 @@ class MainActivity : ComponentActivity() {
                                 ?: ToolchainManager(File(applicationContext.filesDir, "validation"), it).installedOrNull()
                         }
                         if (installed != null) {
-                            val cleared = withContext(Dispatchers.IO) {
-                                ProjectBuilder.ensureCacheKey(applicationContext, installed).cleared
+                            val res = withContext(Dispatchers.IO) {
+                                ProjectBuilder.ensureCacheKey(applicationContext, installed)
                             }
-                            if (cleared) WarmUp.run(applicationContext, installed)
+                            if (res.cleared && res.oldKey != null) WarmUp.run(applicationContext, installed)
                         }
                     }
 
