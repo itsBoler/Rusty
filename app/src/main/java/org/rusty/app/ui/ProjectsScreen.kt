@@ -149,6 +149,19 @@ fun ProjectsScreen(
         if (showDeveloperTools) {
             val context = LocalContext.current
             var jobs by remember { mutableStateOf(BuildOptions.jobs) }
+            val warmLog by WarmUpState.log.collectAsState()
+            val warmFailed by WarmUpState.failed.collectAsState()
+
+            if (warmFailed) {
+                TextButton(onClick = { provisioner.warmUp() }) { Text("Developer: retry warm-up") }
+            }
+            if (warmLog.isNotBlank()) {
+                Text(
+                    "warm-up: " + warmLog.trim().lines().last(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             TextButton(onClick = {
                 BuildOptions.jobs = when (BuildOptions.jobs) {
                     0 -> 1; 1 -> 2; 2 -> 4; 4 -> 6; 6 -> 8; else -> 0
