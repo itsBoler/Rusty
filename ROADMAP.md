@@ -104,10 +104,12 @@ Goal: builds feel predictable and errors are easy to act on.
   compile 89.1 s); a second wgpu project built in ~5.6 s (fresh=75, compiled=1) from the
   shared cache. Vendoring skipped — fetch is ~3% of a cold build.
 
-- [ ] **2.3 Structured diagnostics.**
+- [x] **2.3 Structured diagnostics.**
   Parse `cargo --message-format=json` into an error/warning list with file and line;
   tapping an entry jumps to the source location. Keep the full raw log available behind
   a toggle (still selectable, copyable and shareable). Hide JSON noise by default.
+  *Verified 2026-12-13 on device:* the error list shows `src/main.rs:3:8` and tapping
+  jumps the cursor to Ln 3, Col 8; raw JSON is behind the Raw log toggle.
 
 - [ ] **2.4 Project files.**
   File explorer, multiple source files, and editing `Cargo.toml` (adding dependencies),

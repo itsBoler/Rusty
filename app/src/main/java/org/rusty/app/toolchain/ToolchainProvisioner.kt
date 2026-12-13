@@ -15,8 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.rusty.app.BuildConfig
-import org.rusty.app.projects.ProjectBuilder
-import org.rusty.app.projects.ProjectManager
 
 /**
  * First-run toolchain onboarding: downloads the bundle from the release URL embedded at
@@ -84,51 +82,13 @@ class ToolchainProvisioner(private val context: Context) {
     }
 
     /**
-     * Pre-build the wgpu dependency graph via the SAME build path as a normal project
-     * (so the shared cache key matches), from the real triangle template. Public so the
-     * UI can retry after a failed warm-up. Progress/result are published on [WarmUpState].
+     * Re-run the warm-up on demand (Developer tools retry). Delegates to the shared
+     * [WarmUp] so it uses the same build path/key as a normal project and after a
+     * toolchain install.
      */
     fun warmUp() {
         val installed = manager?.installedOrNull() ?: return
-        if (WarmUpState.running.value) return
-        if (!batteryOkToWarmUp()) {
-            WarmUpState.append("warm-up skipped (battery low, not charging)")
-            return
-        }
-        scope.launch {
-            WarmUpState.set(true)
-            WarmUpState.setFailed(false)
-            WarmUpState.setCompiled(0)
-            val startedAt = System.currentTimeMillis()
-            WarmUpState.append("warm-up start")
-            try {
-                val sdk = File(installed.prefix, "sdk")
-                val warmManager = ProjectManager(File(File(context.filesDir, "rusty/warmup"), "projects"))
-                val project = warmManager.list().firstOrNull()
-                    ?: warmManager.create("warmup", ProjectManager.Template.GraphicsTriangle, sdk)
-                val result = ProjectBuilder.build(context, installed, project) { n ->
-                    WarmUpState.setCompiled(n)
-                }
-                val ms = System.currentTimeMillis() - startedAt
-                val phase = result.output.lineSequence()
-                    .firstOrNull { it.startsWith("phase timing") } ?: "(no phase timing)"
-                WarmUpState.append("warm-up ${if (result.success) "ok" else "FAILED"} in ${ms}ms; $phase")
-                WarmUpState.setFailed(!result.success)
-            } catch (e: Exception) {
-                WarmUpState.append("warm-up error: ${e.message}")
-                WarmUpState.setFailed(true)
-            } finally {
-                WarmUpState.set(false)
-            }
-        }
-    }
-
-    /** Warm up only when the battery is not low (or the device is charging). */
-    private fun batteryOkToWarmUp(): Boolean {
-        val bm = context.getSystemService(android.os.BatteryManager::class.java) ?: return true
-        val capacity = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        if (capacity in 0..19) return bm.isCharging
-        return true
+        WarmUp.run(context, installed)
     }
 
     private fun download(url: String, dest: File) {

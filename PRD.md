@@ -538,7 +538,7 @@ The MVP focuses on two essential capabilities: standard Rust execution and Rust 
 - [x] Basic autocomplete.
 - [x] Project templates.
 - [x] Build-cache optimization.
-- [ ] Improved error presentation.
+- [x] Improved error presentation.
 - [ ] Stability testing.
 - [ ] Performance optimization.
 
@@ -547,9 +547,10 @@ On-device wgpu build: ~90 s cold (76 crates; fetch ~2.5–5 s, compile ~89 s), t
 for a subsequent project from the shared `CARGO_TARGET_DIR` (fresh=75). First-run
 onboarding downloads + SHA-256-verifies + installs the toolchain unattended, then a
 background warm-up primes the wgpu cache. Phase 5: the editor (highlighting, line-number
-gutter, auto-indent, autocomplete, Ln/Col, snippets), project templates and build-cache
-optimization (shared target dir, trimmed dependency debug info, warm-up) are in;
-structured diagnostics (2.3) and a formal stability/performance pass remain.
+gutter, auto-indent, Ln/Col, snippets), structured diagnostics (2.3), project templates
+and build-cache optimization (shared target dir, trimmed dependency debug info, warm-up)
+are in. **CI-verified, device pending:** stdin forwarding, compile/run duration,
+as-you-type autocomplete. A formal stability/performance pass remains.
 
 ---
 

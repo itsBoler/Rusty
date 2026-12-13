@@ -85,6 +85,24 @@ class BuilderTest {
     }
 
     @Test
+    fun offlineCompileErrorDoesNotFallBackOnline() {
+        val e = env()
+        File(tmp.root, "Cargo.lock").writeText("# lock\n")
+        var calls = 0
+        val json = """{"reason":"compiler-message","message":{"level":"error","message":"mismatched types","code":{"code":"E0308"},"spans":[{"file_name":"src/main.rs","line_start":2,"column_start":3,"is_primary":true}]}}"""
+        val runner = ProcessRunner { _, _, _ ->
+            calls++
+            ProcessResult(101, json, "error: could not compile")
+        }
+
+        val result = Builder(e, runner).compile(tmp.root)
+
+        assertFalse(result.success)
+        assertEquals(1, calls) // only the offline attempt; a compile error must not refetch
+        assertEquals("E0308", result.diagnostics[0].code)
+    }
+
+    @Test
     fun environmentUsesBundledCaForCargoHttps() {
         val e = env()
         val cert = File(e.toolchain.prefix, "etc/tls/cert.pem")

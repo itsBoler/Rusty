@@ -197,14 +197,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          KIND="release"
+          case "$TAG" in
+            *-rc*|*-beta*|*-alpha*) KIND="pre-release" ;;
+          esac
           FLAGS=""
           if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then FLAGS="--prerelease"; fi
-          if gh release view "${{ steps.meta.outputs.tag }}" >/dev/null 2>&1; then
-            gh release upload "${{ steps.meta.outputs.tag }}" release-assets/* --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
           else
-            gh release create "${{ steps.meta.outputs.tag }}" release-assets/* \
+            gh release create "$TAG" release-assets/* \
               --target main \
-              --title "Rusty ${{ steps.meta.outputs.tag }}" \
-              --notes "Rusty ${{ steps.meta.outputs.tag }} (pre-release). The aarch64 toolchain bundle SHA-256 is embedded in the app; assets are checksummed in SHA256SUMS." \
+              --title "Rusty $TAG" \
+              --notes "Rusty $TAG ($KIND). The aarch64 toolchain bundle SHA-256 is embedded in the app; assets are checksummed in SHA256SUMS." \
               $FLAGS
           fi
