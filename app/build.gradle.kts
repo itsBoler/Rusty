@@ -25,8 +25,8 @@ android {
         // that permits it (as Termux relies on). Trade-off: cannot ship on Play (needs 33+).
         minSdk = 28
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("VERSION_CODE").orElse("1").get().toInt()
+        versionName = providers.gradleProperty("VERSION_NAME").orElse("0.0.0-dev").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

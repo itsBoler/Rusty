@@ -50,6 +50,7 @@ fun ProjectsScreen(
     graphicsSdkDir: () -> File? = { null },
     showDeveloperTools: Boolean = false,
     onOpenValidation: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
 ) {
     var projects by remember { mutableStateOf(manager.list()) }
     var showNew by remember { mutableStateOf(false) }
@@ -61,8 +62,13 @@ fun ProjectsScreen(
     val warmCompiled by WarmUpState.compiled.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Rusty", style = MaterialTheme.typography.headlineMedium)
-        Text("Projects", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Rusty", style = MaterialTheme.typography.headlineMedium)
+                Text("Projects", style = MaterialTheme.typography.titleMedium)
+            }
+            TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
+        }
 
         ToolchainSection(toolchain, provisioner, showDeveloperTools, onOpenValidation)
 
