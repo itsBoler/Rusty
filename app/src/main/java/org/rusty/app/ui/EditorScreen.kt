@@ -323,11 +323,12 @@ fun EditorScreen(
                         )
                     }
                 }
-                // A failure with no parsed diagnostics (e.g. a build-script error) still needs
-                // its raw output; a clean build does not.
-                failed -> RawLog(output)
+                // A failure with no parsed diagnostics (e.g. a build-script error), or a
+                // terminal run (whose output is the program's stdout), still needs the raw
+                // output; a clean graphics build does not.
+                !isGraphics || failed -> RawLog(output)
                 else -> Text(
-                    "No diagnostics. Build output is available via Raw log.",
+                    "Build succeeded. Full output is available via Raw log.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(8.dp),
                 )
