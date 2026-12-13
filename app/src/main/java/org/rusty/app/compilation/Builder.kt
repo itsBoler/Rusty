@@ -116,6 +116,7 @@ class Builder(
                 crateDir,
             )
             val offlineMs = System.currentTimeMillis() - offlineStart
+            val offlineDiags = DiagnosticParser.parseAll(offline.stdout)
             val offlineSo = findProducedLibrary(crateName)
             val offlineFailed = offline.exitCode != 0 ||
                 offline.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
@@ -123,11 +124,24 @@ class Builder(
                 return BuildResult(
                     success = true,
                     sharedLibrary = offlineSo,
-                    diagnostics = DiagnosticParser.parseAll(offline.stdout),
+                    diagnostics = offlineDiags,
                     output = phaseLine("offline compile ${offlineMs} ms", offline.stdout),
                     exitCode = offline.exitCode,
                 )
             }
+            // A rustc compile error is real: report it and do NOT fall back to a network
+            // build (that would just rebuild the same error online).
+            if (offlineDiags.isNotEmpty()) {
+                return BuildResult(
+                    success = false,
+                    sharedLibrary = offlineSo,
+                    diagnostics = offlineDiags,
+                    output = phaseLine("offline compile ${offlineMs} ms (compile error)", offline.stdout),
+                    exitCode = offline.exitCode,
+                )
+            }
+            // Otherwise the offline attempt failed for a resolution/download reason (a crate
+            // is missing from the cache) — fall through to a network build.
         }
 
         // 2. Online build (needs the network).

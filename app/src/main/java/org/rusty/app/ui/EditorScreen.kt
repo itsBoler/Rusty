@@ -311,12 +311,21 @@ fun EditorScreen(
                                 .fillMaxWidth()
                                 .clickable(enabled = diag.line != null) {
                                     if (diag.line != null) {
-                                        val offset = EditorLogic.offsetOf(
+                                        val start = EditorLogic.offsetOf(
                                             editor.text,
                                             diag.line,
                                             diag.column ?: 1,
                                         )
-                                        editor = editor.copy(selection = TextRange(offset))
+                                        val end = if (diag.endLine != null) {
+                                            EditorLogic.offsetOf(
+                                                editor.text,
+                                                diag.endLine,
+                                                diag.endColumn ?: 1,
+                                            )
+                                        } else {
+                                            start
+                                        }
+                                        editor = editor.copy(selection = TextRange(start, maxOf(start, end)))
                                     }
                                 }
                                 .padding(8.dp),

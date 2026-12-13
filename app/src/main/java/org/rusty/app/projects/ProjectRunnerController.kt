@@ -18,6 +18,7 @@ import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
 import org.rusty.app.toolchain.ToolchainManager
+import org.rusty.app.toolchain.WarmUp
 import org.rusty.app.toolchain.WarmUpState
 
 /**
@@ -74,6 +75,9 @@ class ProjectRunnerController(private val context: Context) {
             try {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
+                if (ProjectBuilder.ensureCacheKey(context, toolchain)) {
+                    WarmUp.run(context, toolchain)
+                }
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val result = ProjectBuilder.build(context, toolchain, project)
                 record(result)
@@ -169,6 +173,9 @@ class ProjectRunnerController(private val context: Context) {
                         _status.value = "$lead ${s}s — the first wgpu build can take a few minutes"
                         delay(1_000)
                     }
+                }
+                if (ProjectBuilder.ensureCacheKey(context, toolchain)) {
+                    WarmUp.run(context, toolchain)
                 }
                 val result = try {
                     ProjectBuilder.build(context, toolchain, project)

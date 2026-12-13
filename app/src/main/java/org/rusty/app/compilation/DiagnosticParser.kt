@@ -10,6 +10,8 @@ data class Diagnostic(
     val file: String? = null,
     val line: Int? = null,
     val column: Int? = null,
+    val endLine: Int? = null,
+    val endColumn: Int? = null,
 ) {
     /** One-line rendering suitable for a diagnostics list. */
     fun render(): String {
@@ -48,6 +50,8 @@ object DiagnosticParser {
                 file = primary?.optString("file_name")?.takeIf { it.isNotEmpty() },
                 line = primary?.optInt("line_start")?.takeIf { it > 0 },
                 column = primary?.optInt("column_start")?.takeIf { it > 0 },
+                endLine = primary?.optInt("line_end")?.takeIf { it > 0 },
+                endColumn = primary?.optInt("column_end")?.takeIf { it > 0 },
             )
         } catch (_: Exception) {
             null
