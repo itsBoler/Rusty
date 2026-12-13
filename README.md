@@ -139,6 +139,16 @@ same release), and installs atomically. Debug builds don't embed the URL; use
 - **Cache versioning:** the shared cache is stamped with rustc version + template
   profile + cache format; on a mismatch (app update) it is cleared automatically, so
   stale artifacts are never reused.
+- **Offline builds:** once a project has a `Cargo.lock` and its crates are in the
+  registry cache, builds run with `--offline` (no network) and the log says so; if
+  something is missing the build falls back to a network build (with a note), and a
+  first build says it is downloading crates.
+- **Warm-up progress:** while the warm-up runs the home shows
+  **Preparing graphics… N/76** with a progress bar.
+- **Structured diagnostics:** compiler messages are parsed into an error/warning list
+  with `file:line:column`; tapping an entry jumps the editor to that spot. The raw
+  JSON log is hidden behind a **Raw log** toggle (still selectable/copyable/shareable),
+  and the `phase timing` line stays at the top of the log.
 - **Feedback:** while a graphics build runs, the status shows elapsed time ("the first
   wgpu build can take a few minutes") and stays responsive. The log starts with
   `phase timing: fetch X ms, compile Y ms (crates compiled=N, fresh=M)` so cache hits

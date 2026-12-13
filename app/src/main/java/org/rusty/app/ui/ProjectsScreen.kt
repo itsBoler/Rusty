@@ -58,6 +58,7 @@ fun ProjectsScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val toolchain by provisioner.state.collectAsState()
     val warming by WarmUpState.running.collectAsState()
+    val warmCompiled by WarmUpState.compiled.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Rusty", style = MaterialTheme.typography.headlineMedium)
@@ -68,9 +69,16 @@ fun ProjectsScreen(
         if (warming) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Preparing graphics… (compiling wgpu once; first run only)",
+                "Preparing graphics… (${warmCompiled}/${WarmUpState.EXPECTED_CRATES} crates; first run only)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = {
+                    (warmCompiled.toFloat() / WarmUpState.EXPECTED_CRATES).coerceIn(0f, 1f)
+                },
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 

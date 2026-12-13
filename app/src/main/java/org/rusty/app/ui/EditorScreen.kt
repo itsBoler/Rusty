@@ -2,6 +2,7 @@ package org.rusty.app.ui
 
 import android.content.Intent
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,8 @@ fun EditorScreen(
 ) {
     val status by runner.status.collectAsState()
     val output by runner.output.collectAsState()
+    val diagnostics by runner.diagnostics.collectAsState()
+    val phaseTiming by runner.phaseTiming.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val highlight = remember { RustSyntaxHighlight() }
@@ -70,6 +73,7 @@ fun EditorScreen(
     var viewportWidth by remember { mutableStateOf(0) }
     var viewportHeight by remember { mutableStateOf(0) }
     var input by remember { mutableStateOf("") }
+    var showRawLog by remember { mutableStateOf(false) }
     // The code field's inner padding; the cursor rect is in text-layout space, so it must
     // be added before comparing against the scroll-content coordinates.
     val padPx = with(LocalDensity.current) { 8.dp.roundToPx() }
@@ -258,8 +262,18 @@ fun EditorScreen(
         Spacer(Modifier.height(8.dp))
         Text("Status: $status", style = MaterialTheme.typography.bodyMedium)
 
+        phaseTiming?.let {
+            Spacer(Modifier.height(2.dp))
+            Text(it, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+        }
+
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (diagnostics.isNotEmpty()) {
+                OutlinedButton(onClick = { showRawLog = !showRawLog }) {
+                    Text(if (showRawLog) "Diagnostics" else "Raw log")
+                }
+            }
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(output)) }) {
                 Text("Copy log")
             }
@@ -278,13 +292,44 @@ fun EditorScreen(
             Modifier.fillMaxWidth().weight(0.8f),
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
-            SelectionContainer {
-                Text(
-                    output.ifEmpty { "Program / compiler output appears here." },
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
-                )
+            if (showRawLog || diagnostics.isEmpty()) {
+                SelectionContainer {
+                    Text(
+                        output.ifEmpty { "Program / compiler output appears here." },
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+                    )
+                }
+            } else {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    diagnostics.forEach { diag ->
+                        val isError = diag.level == "error" || diag.level == "failure"
+                        Text(
+                            text = diag.render(),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (isError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = diag.line != null) {
+                                    if (diag.line != null) {
+                                        val offset = EditorLogic.offsetOf(
+                                            editor.text,
+                                            diag.line,
+                                            diag.column ?: 1,
+                                        )
+                                        editor = editor.copy(selection = TextRange(offset))
+                                    }
+                                }
+                                .padding(8.dp),
+                        )
+                    }
+                }
             }
         }
     }

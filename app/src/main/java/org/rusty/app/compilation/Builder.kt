@@ -99,43 +99,90 @@ class Builder(
     private val env: BuildEnvironment,
     private val runner: ProcessRunner = SystemProcessRunner,
 ) {
-    fun compile(crateDir: File, crateName: String? = null): BuildResult {
-        // Fetch first so the log can report the fetch vs compile split (mobile data is slow).
+    fun compile(
+        crateDir: File,
+        crateName: String? = null,
+        onCompiling: ((Int) -> Unit)? = null,
+    ): BuildResult {
+        val hasLock = File(crateDir, "Cargo.lock").isFile
+
+        // 1. Prefer an offline build when a lockfile exists and the crates are already
+        //    in the registry cache. No network is touched.
+        if (hasLock) {
+            val offlineStart = System.currentTimeMillis()
+            val offline = runner.run(
+                CargoCommand.argv(env) + "--offline",
+                CargoCommand.environment(env),
+                crateDir,
+            )
+            val offlineMs = System.currentTimeMillis() - offlineStart
+            val offlineSo = findProducedLibrary(crateName)
+            val offlineFailed = offline.exitCode != 0 ||
+                offline.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
+            if (!offlineFailed && offlineSo != null) {
+                return BuildResult(
+                    success = true,
+                    sharedLibrary = offlineSo,
+                    diagnostics = DiagnosticParser.parseAll(offline.stdout),
+                    output = phaseLine("offline compile ${offlineMs} ms", offline.stdout),
+                    exitCode = offline.exitCode,
+                )
+            }
+        }
+
+        // 2. Online build (needs the network).
         val fetchStart = System.currentTimeMillis()
         runner.run(CargoCommand.fetchArgv(env), CargoCommand.environment(env), crateDir)
         val fetchMs = System.currentTimeMillis() - fetchStart
 
         val buildStart = System.currentTimeMillis()
-        val result = runner.run(CargoCommand.argv(env), CargoCommand.environment(env), crateDir)
+        val result = if (onCompiling != null) {
+            var count = 0
+            SystemProcessRunner.runStreaming(
+                CargoCommand.argv(env),
+                CargoCommand.environment(env),
+                crateDir,
+            ) { line ->
+                if (line.contains("Compiling ")) {
+                    count++
+                    onCompiling(count)
+                }
+            }
+        } else {
+            runner.run(CargoCommand.argv(env), CargoCommand.environment(env), crateDir)
+        }
         val buildMs = System.currentTimeMillis() - buildStart
 
         val diagnostics = DiagnosticParser.parseAll(result.stdout)
         val buildFailed = result.exitCode != 0 ||
             result.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
-        val compiled = result.stdout.lineSequence().count {
-            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":false")
-        }
-        val fresh = result.stdout.lineSequence().count {
-            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":true")
-        }
         val so = findProducedLibrary(crateName)
+        val note = if (hasLock) " (offline needs network)" else " (first build downloads crates)"
         return BuildResult(
             success = !buildFailed && so != null,
             sharedLibrary = so,
             diagnostics = diagnostics,
-            output = buildString {
-                append(
-                    "phase timing: fetch ${fetchMs} ms, compile ${buildMs} ms " +
-                        "(crates compiled=$compiled, fresh=$fresh)\n\n",
-                )
-                append(result.stdout)
-                if (result.stderr.isNotEmpty()) {
-                    if (isNotEmpty()) append('\n')
-                    append(result.stderr)
-                }
-            },
+            output = phaseLine("fetch ${fetchMs} ms, compile ${buildMs} ms$note", result.stdout, result.stderr),
             exitCode = result.exitCode,
         )
+    }
+
+    /** `phase timing: …` line (kept at the top of the log) followed by the raw output. */
+    private fun phaseLine(desc: String, stdout: String, stderr: String = ""): String {
+        val compiled = stdout.lineSequence().count {
+            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":false")
+        }
+        val fresh = stdout.lineSequence().count {
+            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":true")
+        }
+        return buildString {
+            append("phase timing: $desc (crates compiled=$compiled, fresh=$fresh)\n\n")
+            append(stdout)
+            if (stderr.isNotEmpty()) {
+                if (isNotEmpty()) append('\n')
+                append(stderr)
+            }
+        }
     }
 
     /**
@@ -169,5 +216,35 @@ object SystemProcessRunner : ProcessRunner {
         val stderr = stderrFuture.get(60, TimeUnit.SECONDS)
         pool.shutdown()
         return ProcessResult(exit, stdout, stderr)
+    }
+
+    /** Like [run], but streams each stderr line (cargo's "Compiling X" progress) to [onStderrLine]. */
+    fun runStreaming(
+        argv: List<String>,
+        env: Map<String, String>,
+        workingDir: File,
+        onStderrLine: (String) -> Unit,
+    ): ProcessResult {
+        val pb = ProcessBuilder(argv).directory(workingDir).redirectErrorStream(false)
+        pb.environment().putAll(env)
+        val process = pb.start()
+
+        val stdout = StringBuilder()
+        val stderr = StringBuilder()
+        val outThread = Thread {
+            process.inputStream.bufferedReader().forEachLine { stdout.append(it).append('\n') }
+        }
+        val errThread = Thread {
+            process.errorStream.bufferedReader().forEachLine {
+                stderr.append(it).append('\n')
+                onStderrLine(it)
+            }
+        }
+        outThread.start()
+        errThread.start()
+        val exit = process.waitFor()
+        outThread.join()
+        errThread.join()
+        return ProcessResult(exit, stdout.toString(), stderr.toString())
     }
 }
