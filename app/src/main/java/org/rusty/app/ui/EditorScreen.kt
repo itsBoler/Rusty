@@ -269,10 +269,8 @@ fun EditorScreen(
 
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (diagnostics.isNotEmpty()) {
-                OutlinedButton(onClick = { showRawLog = !showRawLog }) {
-                    Text(if (showRawLog) "Diagnostics" else "Raw log")
-                }
+            OutlinedButton(onClick = { showRawLog = !showRawLog }) {
+                Text(if (showRawLog) "Diagnostics" else "Raw log")
             }
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(output)) }) {
                 Text("Copy log")
@@ -292,17 +290,12 @@ fun EditorScreen(
             Modifier.fillMaxWidth().weight(0.8f),
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
-            if (showRawLog || diagnostics.isEmpty()) {
-                SelectionContainer {
-                    Text(
-                        output.ifEmpty { "Program / compiler output appears here." },
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
-                    )
-                }
-            } else {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            val failed = status.contains("fail", ignoreCase = true)
+            when {
+                showRawLog -> RawLog(output)
+                diagnostics.isNotEmpty() -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                ) {
                     diagnostics.forEach { diag ->
                         val isError = diag.level == "error" || diag.level == "failure"
                         Text(
@@ -330,7 +323,28 @@ fun EditorScreen(
                         )
                     }
                 }
+                // A failure with no parsed diagnostics (e.g. a build-script error) still needs
+                // its raw output; a clean build does not.
+                failed -> RawLog(output)
+                else -> Text(
+                    "No diagnostics. Build output is available via Raw log.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(8.dp),
+                )
             }
         }
+    }
+}
+
+/** The full, selectable raw build log (JSON and all). */
+@Composable
+private fun RawLog(output: String) {
+    SelectionContainer {
+        Text(
+            output.ifEmpty { "Program / compiler output appears here." },
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+        )
     }
 }
