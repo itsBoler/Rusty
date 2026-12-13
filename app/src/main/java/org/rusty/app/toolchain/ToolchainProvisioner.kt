@@ -98,6 +98,7 @@ class ToolchainProvisioner(private val context: Context) {
         scope.launch {
             WarmUpState.set(true)
             WarmUpState.setFailed(false)
+            WarmUpState.setCompiled(0)
             val startedAt = System.currentTimeMillis()
             WarmUpState.append("warm-up start")
             try {
@@ -105,7 +106,9 @@ class ToolchainProvisioner(private val context: Context) {
                 val warmManager = ProjectManager(File(File(context.filesDir, "rusty/warmup"), "projects"))
                 val project = warmManager.list().firstOrNull()
                     ?: warmManager.create("warmup", ProjectManager.Template.GraphicsTriangle, sdk)
-                val result = ProjectBuilder.build(context, installed, project)
+                val result = ProjectBuilder.build(context, installed, project) { n ->
+                    WarmUpState.setCompiled(n)
+                }
                 val ms = System.currentTimeMillis() - startedAt
                 val phase = result.output.lineSequence()
                     .firstOrNull { it.startsWith("phase timing") } ?: "(no phase timing)"

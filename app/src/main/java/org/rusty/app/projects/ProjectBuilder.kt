@@ -20,6 +20,7 @@ object ProjectBuilder {
         context: Context,
         toolchain: ToolchainManager.Installed,
         project: ProjectManager.Project,
+        onCompiling: ((Int) -> Unit)? = null,
     ): BuildResult {
         ensureCacheKey(context, toolchain)
         val env = BuildEnvironment(
@@ -30,7 +31,7 @@ object ProjectBuilder {
             targetDir = targetDir(context),
             cargoHome = File(context.filesDir, "rusty/cargo"),
         )
-        return Builder(env).compile(project.dir, project.name.replace('-', '_'))
+        return Builder(env).compile(project.dir, project.name.replace('-', '_'), onCompiling)
     }
 
     /**

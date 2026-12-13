@@ -35,6 +35,12 @@ class ProjectRunnerController(private val context: Context) {
     private val _output = MutableStateFlow("")
     val output: StateFlow<String> = _output.asStateFlow()
 
+    private val _diagnostics = MutableStateFlow<List<Diagnostic>>(emptyList())
+    val diagnostics: StateFlow<List<Diagnostic>> = _diagnostics.asStateFlow()
+
+    private val _phaseTiming = MutableStateFlow<String?>(null)
+    val phaseTiming: StateFlow<String?> = _phaseTiming.asStateFlow()
+
     @Volatile
     private var run: ExecutionController? = null
 
@@ -62,12 +68,15 @@ class ProjectRunnerController(private val context: Context) {
         }
         save(project, source)
         _output.value = ""
+        _diagnostics.value = emptyList()
+        _phaseTiming.value = null
         scope.launch {
             try {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 val result = ProjectBuilder.build(context, toolchain, project)
+                record(result)
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
@@ -120,6 +129,12 @@ class ProjectRunnerController(private val context: Context) {
         return if (diags.isEmpty()) rawOutput else diags + "\n\n" + rawOutput
     }
 
+    /** Publish structured diagnostics and the phase-timing line for the UI. */
+    private fun record(result: org.rusty.app.compilation.BuildResult) {
+        _diagnostics.value = result.diagnostics
+        _phaseTiming.value = result.output.lineSequence().firstOrNull { it.startsWith("phase timing") }
+    }
+
     /** Forward a line of user input to the running program's stdin. */
     fun sendInput(line: String) {
         run?.sendInput(line)
@@ -140,6 +155,8 @@ class ProjectRunnerController(private val context: Context) {
         }
         save(project, source)
         _output.value = ""
+        _diagnostics.value = emptyList()
+        _phaseTiming.value = null
         scope.launch {
             try {
                 _status.value = "Compiling…"
@@ -158,6 +175,7 @@ class ProjectRunnerController(private val context: Context) {
                 } finally {
                     ticker.cancel()
                 }
+                record(result)
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"

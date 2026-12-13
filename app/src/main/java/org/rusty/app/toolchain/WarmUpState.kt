@@ -18,12 +18,22 @@ object WarmUpState {
     private val _log = MutableStateFlow("")
     val log: StateFlow<String> = _log
 
+    private val _compiled = MutableStateFlow(0)
+    val compiled: StateFlow<Int> = _compiled
+
+    /** Approximate number of crates in the wgpu graphics template, for progress display. */
+    const val EXPECTED_CRATES = 76
+
     fun set(value: Boolean) {
         _running.value = value
     }
 
     fun setFailed(value: Boolean) {
         _failed.value = value
+    }
+
+    fun setCompiled(value: Int) {
+        _compiled.value = value
     }
 
     fun append(line: String) {

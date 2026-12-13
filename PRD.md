@@ -492,55 +492,64 @@ The MVP focuses on two essential capabilities: standard Rust execution and Rust 
 
 ### Phase 1 — Foundation
 
-- [ ] Native Android application.
-- [ ] Project manager.
-- [ ] Basic Rust editor.
-- [ ] File read and write.
-- [ ] Toolchain management.
-- [ ] Cargo integration.
+- [x] Native Android application.
+- [x] Project manager.
+- [x] Basic Rust editor.
+- [x] File read and write.
+- [x] Toolchain management.
+- [x] Cargo integration.
 
 ### Phase 2 — Rust Runner
 
-- [ ] Compile Rust source code.
-- [ ] Run compiled programs.
-- [ ] Display terminal output.
-- [ ] Display compiler diagnostics.
-- [ ] Stop running processes.
-- [ ] Basic Cargo project support.
+- [x] Compile Rust source code.
+- [x] Run compiled programs.
+- [x] Display terminal output.
+- [x] Display compiler diagnostics.
+- [x] Stop running processes.
+- [x] Basic Cargo project support.
 
 **Milestone:** A user can write and run a standard Rust program locally on Android.
 
 ### Phase 3 — Graphics Foundation
 
-- [ ] Integrate wgpu.
-- [ ] Integrate an Android native window.
-- [ ] Initialize a graphics surface.
-- [ ] Select a GPU adapter.
-- [ ] Initialize a device and queue.
-- [ ] Create a basic render pipeline.
+- [x] Integrate wgpu.
+- [x] Integrate an Android native window.
+- [x] Initialize a graphics surface.
+- [x] Select a GPU adapter.
+- [x] Initialize a device and queue.
+- [x] Create a basic render pipeline.
 
 **Milestone:** A minimal wgpu program successfully renders an image on an Android device.
 
 ### Phase 4 — Graphics Runner
 
-- [ ] Graphics viewport.
-- [ ] Run and Stop controls.
-- [ ] Restart support.
-- [ ] Surface resize handling.
-- [ ] Android lifecycle handling.
-- [ ] Rendering error handling.
+- [x] Graphics viewport.
+- [x] Run and Stop controls.
+- [x] Restart support.
+- [x] Surface resize handling.
+- [x] Android lifecycle handling.
+- [x] Rendering error handling.
 
 **Milestone:** Users can run Rust + wgpu projects through Rusty.
 
 ### Phase 5 — Polish
 
-- [ ] Improved editor.
-- [ ] Basic autocomplete.
-- [ ] Project templates.
-- [ ] Build-cache optimization.
+- [x] Improved editor.
+- [x] Basic autocomplete.
+- [x] Project templates.
+- [x] Build-cache optimization.
 - [ ] Improved error presentation.
 - [ ] Stability testing.
 - [ ] Performance optimization.
+
+**Status (2026-12-13, verified on a physical ARM64 device):** Phases 1–4 are complete.
+On-device wgpu build: ~90 s cold (76 crates; fetch ~2.5–5 s, compile ~89 s), then ~5–7 s
+for a subsequent project from the shared `CARGO_TARGET_DIR` (fresh=75). First-run
+onboarding downloads + SHA-256-verifies + installs the toolchain unattended, then a
+background warm-up primes the wgpu cache. Phase 5: the editor (highlighting, line-number
+gutter, auto-indent, autocomplete, Ln/Col, snippets), project templates and build-cache
+optimization (shared target dir, trimmed dependency debug info, warm-up) are in;
+structured diagnostics (2.3) and a formal stability/performance pass remain.
 
 ---
 

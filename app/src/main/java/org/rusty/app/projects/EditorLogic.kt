@@ -51,6 +51,18 @@ object EditorLogic {
     /** 1-based number of lines in [source]; a trailing newline opens a final blank line. */
     fun lineCount(source: String): Int = source.count { it == '\n' } + 1
 
+    /** Cursor offset for a 1-based ([line], [column]) in [source], clamped to its length. */
+    fun offsetOf(source: String, line: Int, column: Int): Int {
+        val target = line.coerceAtLeast(1)
+        var i = 0
+        var currentLine = 1
+        while (i < source.length && currentLine < target) {
+            if (source[i] == '\n') currentLine++
+            i++
+        }
+        return (i + (column.coerceAtLeast(1) - 1)).coerceIn(0, source.length)
+    }
+
     /**
      * Scroll offset that brings the content span `[start, end)` into a viewport of
      * [viewport] px currently scrolled to [scroll], or `null` if it already fits.

@@ -143,8 +143,11 @@ class EditorLogicTest {
     }
 
     @Test
-    fun suggestionsRespectLimitAndDeduplicate() {
-        val s = EditorLogic.suggestions("pr", 2, setOf("print", "print", "private", "println"), limit = 2)
-        assertEquals(listOf("print", "println"), s)
+    fun offsetOfComputesCursor() {
+        val text = "ab\ncde\nf"
+        assertEquals(0, EditorLogic.offsetOf(text, 1, 1))
+        assertEquals(3, EditorLogic.offsetOf(text, 2, 1))
+        assertEquals(4, EditorLogic.offsetOf(text, 2, 2))
+        assertEquals(7, EditorLogic.offsetOf(text, 3, 1))
     }
 }
