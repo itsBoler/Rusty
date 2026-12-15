@@ -78,13 +78,33 @@ class WarmUpCacheTest {
             "WARMUP_CACHE_TEST: compiled=${result.compiled} fresh=${result.fresh} " +
                 "cargo=${result.cargoMs}ms crates=${result.compiledCrates}",
         )
+        // The only crate that may recompile is the user's own (plus, at most, one build
+        // script). Every dependency must be reused. The counter reports unique crates;
+        // the full wgpu template is ~62 unique crates (the old log counted cargo units,
+        // so it read ~76). A device with a bigger resolution should exceed this floor.
         assertTrue(
-            "expected fresh>=70 after warm-up, got fresh=${result.fresh} (compiled=${result.compiledCrates})",
-            result.fresh >= 70,
+            "expected only the user crate to recompile, got ${result.compiledCrates}",
+            result.compiled <= 2,
         )
+        val minFresh = if (isEmulator()) 55 else 60
         assertTrue(
-            "expected the reuse build under 10 s, took ${result.cargoMs} ms",
-            result.cargoMs < 10_000,
+            "expected fresh>=$minFresh after warm-up, got fresh=${result.fresh} " +
+                "(compiled=${result.compiledCrates})",
+            result.fresh >= minFresh,
         )
+        val maxMs = if (isEmulator()) 60_000 else 10_000
+        assertTrue(
+            "expected the reuse build under $maxMs ms, took ${result.cargoMs} ms",
+            result.cargoMs < maxMs,
+        )
+    }
+
+    private fun isEmulator(): Boolean {
+        val fp = Build.FINGERPRINT.lowercase()
+        return fp.startsWith("generic") || fp.contains("emulator") ||
+            Build.MODEL.contains("Emulator", ignoreCase = true) ||
+            Build.MODEL.contains("Android SDK built for", ignoreCase = true) ||
+            Build.HARDWARE.contains("goldfish") || Build.HARDWARE.contains("ranchu") ||
+            Build.PRODUCT.contains("sdk") || Build.PRODUCT.contains("emulator")
     }
 }

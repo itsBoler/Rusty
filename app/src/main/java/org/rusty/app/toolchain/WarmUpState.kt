@@ -26,8 +26,8 @@ object WarmUpState {
     private val _compiled = MutableStateFlow(0)
     val compiled: StateFlow<Int> = _compiled
 
-    /** Approximate number of crates in the wgpu graphics template, for progress display. */
-    const val EXPECTED_CRATES = 76
+    /** Approximate number of unique crates in the wgpu graphics template, for progress. */
+    const val EXPECTED_CRATES = 62
 
     fun begin() {
         _running.value = active.incrementAndGet() > 0

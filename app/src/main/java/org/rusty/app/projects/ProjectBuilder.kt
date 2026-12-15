@@ -60,12 +60,38 @@ object ProjectBuilder {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** SHA-256 of the canonical graphics lock, or null if it does not exist yet. */
+    /**
+     * SHA-256 of the canonical graphics lock's **resolved dependency set** (registry/git
+     * packages only), or null if the lock does not exist yet.
+     *
+     * The root package and path dependencies are deliberately excluded: `Cargo.lock`
+     * contains the project's own name, so hashing the whole file would change the key for
+     * every project and oscillate. Path-dependency content is covered by [sdkFingerprint].
+     */
     fun lockFingerprint(context: Context): String? {
         val lock = graphicsLock(context)
         if (!lock.isFile) return null
+        return lockFingerprintOf(lock.readText())
+    }
+
+    /** Pure normalization of a `Cargo.lock` body (testable without a Context). */
+    fun lockFingerprintOf(lockText: String): String {
+        val blocks = lockText.split(Regex("(?m)^\\[\\[package\\]\\][ \\t]*$"))
+        val deps = blocks.drop(1).mapNotNull { block ->
+            val name = Regex("(?m)^name = \"([^\"]+)\"").find(block)?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val version = Regex("(?m)^version = \"([^\"]+)\"").find(block)?.groupValues?.get(1) ?: ""
+            // No `source` means a path/root package; skip it.
+            val source = Regex("(?m)^source = \"([^\"]+)\"").find(block)?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val checksum = Regex("(?m)^checksum = \"([^\"]+)\"").find(block)?.groupValues?.get(1) ?: ""
+            "$name\t$version\t$source\t$checksum"
+        }.sorted()
         val digest = MessageDigest.getInstance("SHA-256")
-        digest.update(lock.readBytes())
+        deps.forEach {
+            digest.update(it.toByteArray())
+            digest.update(0.toByte())
+        }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 

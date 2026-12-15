@@ -151,7 +151,7 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   something is missing the build falls back to a network build (with a note), and a
   first build says it is downloading crates.
 - **Warm-up progress:** while the warm-up runs the home shows
-  **Preparing graphics… N/76** with a progress bar; a graphics build started meanwhile
+  **Preparing graphics… N/62** with a progress bar; a graphics build started meanwhile
   shows **Waiting for warm-up…** and waits rather than paying the cold build.
 - **Diagnostics (release builds):** a **Diagnostics** screen (home → Diagnostics) shows
   the app version, rustc version, template profile, the derived and stored cache keys,

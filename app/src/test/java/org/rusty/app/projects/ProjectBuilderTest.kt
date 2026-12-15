@@ -48,4 +48,40 @@ class ProjectBuilderTest {
         File(toolchain.prefix, "sdk/rusty/Cargo.toml").appendText("\n[features]\nwgpu = []\n")
         assertNotEquals(before, ProjectBuilder.sdkFingerprint(toolchain))
     }
+
+    private fun lock(rootName: String, wgpuVersion: String): String = """
+        version = 4
+
+        [[package]]
+        name = "$rootName"
+        version = "0.1.0"
+        dependencies = ["rusty", "wgpu"]
+
+        [[package]]
+        name = "rusty"
+        version = "0.1.0"
+
+        [[package]]
+        name = "wgpu"
+        version = "$wgpuVersion"
+        source = "registry+https://github.com/rust-lang/crates.io-index"
+        checksum = "deadbeef"
+    """.trimIndent()
+
+    @Test
+    fun lockFingerprintIgnoresRootPackageName() {
+        // A project's own name is in Cargo.lock; it must not change the dependency-set key.
+        assertEquals(
+            ProjectBuilder.lockFingerprintOf(lock("warmup", "0.20.1")),
+            ProjectBuilder.lockFingerprintOf(lock("throwaway", "0.20.1")),
+        )
+    }
+
+    @Test
+    fun lockFingerprintChangesWithDependencyVersions() {
+        assertNotEquals(
+            ProjectBuilder.lockFingerprintOf(lock("a", "0.20.1")),
+            ProjectBuilder.lockFingerprintOf(lock("a", "0.20.2")),
+        )
+    }
 }
