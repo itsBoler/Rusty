@@ -270,6 +270,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "crash_abort"
+version = "0.1.0"
+dependencies = [
+ "rusty-wrapper",
+]
+
+[[package]]
+name = "crash_loop"
+version = "0.1.0"
+dependencies = [
+ "rusty-wrapper",
+]
+
+[[package]]
+name = "crash_panic"
+version = "0.1.0"
+dependencies = [
+ "rusty-wrapper",
+]
+
+[[package]]
+name = "crash_stack"
+version = "0.1.0"
+dependencies = [
+ "rusty-wrapper",
+]
+
+[[package]]
 name = "d3d12"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -877,6 +905,7 @@ name = "rusty-graphics"
 version = "0.1.0"
 dependencies = [
  "jni",
+ "libc",
  "ndk-sys 0.6.0+11769913",
  "rusty-abi",
  "rusty-graphics-host",

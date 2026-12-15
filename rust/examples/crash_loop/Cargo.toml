@@ -1,0 +1,12 @@
+[package]
+name = "crash_loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Test program: hangs forever (graphics Stop/kill resilience)."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-wrapper.workspace = true

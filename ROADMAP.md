@@ -30,9 +30,10 @@ stdin forwarding, compile/run duration, as-you-type word autocomplete.
 
 **Known gaps:**
 
-- Graphics programs run inside the app process; a crash takes the whole app down.
+- Graphics programs run in a separate `:gfx` process (crash-isolated, not a sandbox);
+  on-device confirmation is pending.
 - Only `src/main.rs` is editable; no file explorer, no `Cargo.toml` editing.
-- Build log shows raw `cargo --message-format=json` output.
+- The normal build log hides cargo's JSON (available behind the Raw toggle).
 - The first wgpu build compiles wgpu from source (~125 s) with limited progress feedback.
 
 ## Working rules
@@ -120,11 +121,18 @@ Goal: builds feel predictable and errors are easy to act on.
 Goal: a broken user program can never take Rusty down, and long sessions stay healthy.
 
 - [ ] **3.1 Graphics process isolation.**
-  Run graphics programs in a separate Android process (`android:process`) and pass the
-  `Surface` over Binder. A crash or hang in a wgpu program must not crash the UI process
-  (PRD acceptance criterion AC-10). Keep Stop / Restart / resize / lifecycle behavior intact.
-  Describe isolation accurately in the docs: separate process is crash isolation,
-  not a security sandbox.
+  Graphics programs run in a separate Android process (`GraphicsActivity` is declared
+  `android:process=":gfx"`, so the whole viewport — `SurfaceView`, surface and user loop —
+  lives there; no cross-process `Surface` handoff is needed). A panic, abort, segfault or
+  hang in a wgpu program can only kill `:gfx`, never the editor (PRD AC-10). Stop signals
+  the loop, then kills `:gfx` if it does not exit; a heartbeat watchdog reports
+  "program not responding". The outcome (finished / `program panicked: … at file:line:col` /
+  `program crashed (signal N)` / stopped) is returned to the editor, which stays open.
+  Terminal Stop also handles `loop {}` and caps/throttles flooding output.
+  *CI-verified, device pending:* instrumented tests cover panic, `loop {}`,
+  `std::process::abort()` and stack overflow.
+  Isolation is **crash isolation, not a security sandbox**: `:gfx` shares Rusty's UID and
+  SELinux domain, so it is not a security boundary.
 
 - [ ] **3.2 Device verification matrix.**
   Confirm the pending items on device (stdin, duration, autocomplete) and test rotation,

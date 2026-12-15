@@ -31,6 +31,7 @@ object GraphicsHost {
     private external fun nativeStart(path: String, surface: Surface, width: Int, height: Int, resultPath: String): Boolean
     private external fun nativeEvent(kind: Int, width: Int, height: Int)
     private external fun nativeStop()
+    private external fun nativeExited(): Boolean
 
     fun start(path: String, surface: Surface, width: Int, height: Int, resultPath: String = ""): Boolean {
         stopped = false
@@ -49,6 +50,9 @@ object GraphicsHost {
             stopped = true
         }
     }
+
+    /** Whether the program's loop thread has finished (clean exit, panic, or stop). */
+    fun exited(): Boolean = nativeExited()
 
     /** Absolute path to a bundled graphics program in `nativeLibraryDir`. */
     fun bundledProgram(context: Context, name: String): String =

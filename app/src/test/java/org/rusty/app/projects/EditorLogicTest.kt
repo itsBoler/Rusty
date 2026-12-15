@@ -150,4 +150,27 @@ class EditorLogicTest {
         assertEquals(4, EditorLogic.offsetOf(text, 2, 2))
         assertEquals(7, EditorLogic.offsetOf(text, 3, 1))
     }
+
+    @Test
+    fun normalLogDropsCargoJsonButKeepsHumanLines() {
+        val output = """
+            {"reason":"compiler-artifact","package_id":"x"}
+            cache: kept (format=v1;rustc=1.100.1)
+            phase timing compile=1200ms compiled=1 fresh=75
+            {"reason":"build-finished","success":true}
+            Hello from Rusty!
+        """.trimIndent()
+        val normal = EditorLogic.normalLog(output)
+        assertTrue(normal.startsWith("cache: kept"))
+        assertTrue(normal.contains("phase timing compile=1200ms"))
+        assertTrue(normal.contains("Hello from Rusty!"))
+        assertTrue(!normal.contains("{"))
+    }
+
+    @Test
+    fun normalLogKeepsProgramOutputWithBracesNotAtStart() {
+        // Program output that merely contains braces must survive (only leading `{` is JSON).
+        val output = "result: {1, 2}\n{\"reason\":\"x\"}\n"
+        assertEquals("result: {1, 2}", EditorLogic.normalLog(output))
+    }
 }

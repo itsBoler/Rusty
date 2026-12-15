@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
+import org.rusty.app.toolchain.SdkAssets
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUp
@@ -52,6 +53,9 @@ class MainActivity : ComponentActivity() {
                         }
                         if (installed != null) {
                             val res = withContext(Dispatchers.IO) {
+                                // Bring the installed toolchain's vendored SDK up to date
+                                // before any build or warm-up touches it.
+                                SdkAssets.sync(applicationContext, installed)
                                 ProjectBuilder.ensureCacheKey(applicationContext, installed)
                             }
                             if (res.cleared && res.oldKey != null) WarmUp.run(applicationContext, installed)

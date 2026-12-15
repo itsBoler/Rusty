@@ -112,4 +112,31 @@ class ProjectManagerTest {
             // ok
         }
     }
+
+    @Test
+    fun terminalWrapperCatchesPanics() {
+        assertTrue(ProjectManager.WRAPPER.contains("catch_unwind"))
+        val project = manager().create("Panicky")
+        assertTrue(project.libRs.readText().contains("catch_unwind"))
+    }
+
+    @Test
+    fun ensureWrapperMigratesOldGeneratedWrapper() {
+        val project = manager().create("Legacy")
+        // Simulate a project created by an older app (no panic catching).
+        project.libRs.writeText(
+            "mod user {\n    include!(\"main.rs\");\n\n" +
+                "    #[no_mangle]\n    pub extern \"C\" fn rusty_entry() -> i32 { main(); 0 }\n}\n",
+        )
+        ProjectManager.ensureWrapper(project)
+        assertTrue(project.libRs.readText().contains("catch_unwind"))
+    }
+
+    @Test
+    fun ensureWrapperLeavesHandWrittenLibAlone() {
+        val project = manager().create("Custom")
+        project.libRs.writeText("// my own custom wrapper\n")
+        ProjectManager.ensureWrapper(project)
+        assertEquals("// my own custom wrapper\n", project.libRs.readText())
+    }
 }

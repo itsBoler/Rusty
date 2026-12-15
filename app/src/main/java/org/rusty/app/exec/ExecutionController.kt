@@ -38,6 +38,11 @@ class ExecutionController(
     val output: StateFlow<String> = _output.asStateFlow()
 
     private val outputMutex = Mutex()
+    // Accumulated output is capped (a flooding program must not exhaust memory) and
+    // published at most every PUBLISH_INTERVAL_MS (a per-chunk StateFlow update would
+    // recompose the UI thousands of times a second).
+    private val buffer = StringBuilder()
+    private var lastPublishMs = 0L
 
     @Volatile
     private var process: LaunchedProcess? = null
@@ -58,6 +63,8 @@ class ExecutionController(
         }
 
         _output.value = ""
+        buffer.setLength(0)
+        lastPublishMs = 0L
         val launched = launcher.launch(
             listOf(runtimeLib.absolutePath, "run", "--lib", lib.absolutePath),
         )
@@ -70,6 +77,7 @@ class ExecutionController(
             val exitCode = runCatching { launched.waitFor() }.getOrNull()
             drainStdout.join()
             drainStderr.join()
+            publish(force = true)
             process = null
             _state.value = ExecutionState.Finished(exitCode)
         }
@@ -100,14 +108,19 @@ class ExecutionController(
     }
 
     private suspend fun append(stream: InputStream) {
-        val buffer = ByteArray(BUFFER_SIZE)
+        val chunk = ByteArray(BUFFER_SIZE)
         try {
             while (true) {
-                val read = stream.read(buffer)
+                val read = stream.read(chunk)
                 if (read < 0) break
                 if (read == 0) continue
-                val chunk = String(buffer, 0, read, Charsets.UTF_8)
-                outputMutex.withLock { _output.value += chunk }
+                outputMutex.withLock {
+                    buffer.append(String(chunk, 0, read, Charsets.UTF_8))
+                    if (buffer.length > MAX_OUTPUT_CHARS) {
+                        buffer.delete(0, buffer.length - MAX_OUTPUT_CHARS)
+                    }
+                }
+                publish(force = false)
             }
         } catch (error: Exception) {
             // The pipe closes when the process ends (for example on Stop). That is
@@ -115,9 +128,23 @@ class ExecutionController(
         }
     }
 
+    /** Publish the capped buffer to [output], throttled unless [force]d. */
+    private suspend fun publish(force: Boolean) {
+        outputMutex.withLock {
+            val now = System.nanoTime() / 1_000_000
+            if (force || now - lastPublishMs >= PUBLISH_INTERVAL_MS) {
+                _output.value = buffer.toString()
+                lastPublishMs = now
+            }
+        }
+    }
+
     companion object {
         const val FORCE_KILL_MILLIS = 2_000L
         private const val BUFFER_SIZE = 4096
+        /** Upper bound on retained output; older text is dropped first. */
+        const val MAX_OUTPUT_CHARS = 256_000
+        private const val PUBLISH_INTERVAL_MS = 100L
 
         /** Build a controller using the app's extracted native libraries. */
         fun forContext(context: Context): ExecutionController {
