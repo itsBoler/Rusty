@@ -1,6 +1,8 @@
 package org.rusty.app.ui
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -46,9 +48,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import java.io.File
+import org.rusty.app.GraphicsActivity
 import org.rusty.app.projects.EditorLogic
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
+
+/** Result file the `:gfx` process writes its outcome to, next to the project. */
+private const val RESULT_FILE = ".rusty-graphics-result"
 
 @Composable
 fun EditorScreen(
@@ -60,9 +67,28 @@ fun EditorScreen(
     val status by runner.status.collectAsState()
     val output by runner.output.collectAsState()
     val diagnostics by runner.diagnostics.collectAsState()
-    val phaseTiming by runner.phaseTiming.collectAsState()
+    val graphicsLaunch by runner.graphicsLaunch.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+
+    val graphicsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val outcome = result.data?.getStringExtra(GraphicsActivity.EXTRA_OUTCOME)
+            ?: runCatching {
+                File(project.dir, RESULT_FILE).readText().trim().lines().lastOrNull()
+            }.getOrNull()
+            ?: "graphics program crashed (no result)"
+        runner.reportGraphicsOutcome(outcome)
+    }
+    LaunchedEffect(graphicsLaunch) {
+        val so = graphicsLaunch ?: return@LaunchedEffect
+        val intent = Intent(context, GraphicsActivity::class.java)
+            .putExtra(GraphicsActivity.EXTRA_PROGRAM, so.absolutePath)
+            .putExtra(GraphicsActivity.EXTRA_RESULT_PATH, File(project.dir, RESULT_FILE).absolutePath)
+        graphicsLauncher.launch(intent)
+        runner.consumeGraphicsLaunch()
+    }
     val highlight = remember { RustSyntaxHighlight() }
     var editor by remember(project) {
         mutableStateOf(TextFieldValue(manager.readMain(project)))
@@ -262,11 +288,6 @@ fun EditorScreen(
         Spacer(Modifier.height(8.dp))
         Text("Status: $status", style = MaterialTheme.typography.bodyMedium)
 
-        phaseTiming?.let {
-            Spacer(Modifier.height(2.dp))
-            Text(it, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-        }
-
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showRawLog = !showRawLog }) {
@@ -290,12 +311,14 @@ fun EditorScreen(
             Modifier.fillMaxWidth().weight(0.8f),
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
-            val failed = status.contains("fail", ignoreCase = true)
-            when {
-                showRawLog -> RawLog(output)
-                diagnostics.isNotEmpty() -> Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                ) {
+            if (showRawLog) {
+                // Full log: every line, cargo JSON included.
+                RawLog(output)
+            } else {
+                // Normal view: parsed diagnostics (tappable) plus the human-readable
+                // output — the `cache:` line, `phase timing`, compiler messages and the
+                // program's own stdout. Machine-readable JSON is hidden here.
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     diagnostics.forEach { diag ->
                         val isError = diag.level == "error" || diag.level == "failure"
                         Text(
@@ -328,19 +351,27 @@ fun EditorScreen(
                                         editor = editor.copy(selection = TextRange(start, maxOf(start, end)))
                                     }
                                 }
-                                .padding(8.dp),
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    val human = EditorLogic.normalLog(output)
+                    if (human.isNotEmpty()) {
+                        SelectionContainer {
+                            Text(
+                                human,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                            )
+                        }
+                    } else if (diagnostics.isEmpty()) {
+                        Text(
+                            "Program / compiler output appears here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(8.dp),
                         )
                     }
                 }
-                // A failure with no parsed diagnostics (e.g. a build-script error), or a
-                // terminal run (whose output is the program's stdout), still needs the raw
-                // output; a clean graphics build does not.
-                !isGraphics || failed -> RawLog(output)
-                else -> Text(
-                    "Build succeeded. Full output is available via Raw log.",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(8.dp),
-                )
             }
         }
     }

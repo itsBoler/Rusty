@@ -1,7 +1,11 @@
 package org.rusty.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -9,12 +13,17 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import java.io.File
 import org.rusty.app.graphics.GraphicsHost
 
 /**
- * Graphics viewport: owns a [SurfaceView], runs a compiled Rusty graphics program
- * against it, and provides Run / Stop / Restart controls and a status line. Handles
- * surface create/resize/destroy and activity pause/resume.
+ * Graphics viewport. Runs in a **separate process** (`android:process=":gfx"`) so a
+ * panic, abort, segfault or hang in user graphics code can only kill `:gfx`, never the
+ * editor. The user code runs on a host worker thread; Stop signals it, then (if it does
+ * not exit) kills the `:gfx` process. The outcome is returned to the editor so it is
+ * never silent.
+ *
+ * This is crash isolation, **not** a security sandbox.
  */
 class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
@@ -24,12 +33,31 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var resultPath: String = ""
     private var lastWidth = 0
     private var lastHeight = 0
+    private var stopping = false
+    private var paused = false
+    private var autoStopMs = 0L
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val poll = object : Runnable {
+        override fun run() {
+            if (GraphicsHost.started && GraphicsHost.exited()) {
+                val outcome = readOutcome() ?: "program finished"
+                setStatus(outcome)
+                setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, outcome))
+                finish()
+                return
+            }
+            if (!stopping) watchdog()
+            handler.postDelayed(this, 500)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         programPath = intent.getStringExtra(EXTRA_PROGRAM)
             ?: GraphicsHost.bundledProgram(this, "libgfx_triangle.so")
         resultPath = intent.getStringExtra(EXTRA_RESULT_PATH) ?: ""
+        autoStopMs = intent.getLongExtra(EXTRA_AUTO_STOP_MS, 0L)
 
         surfaceView = SurfaceView(this)
         surfaceView.holder.addCallback(this)
@@ -39,56 +67,91 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
             setPadding(24, 24, 24, 24)
             text = "Idle"
         }
-
+        val stop = Button(this).apply { text = "Stop"; setOnClickListener { stopProgram() } }
+        val restart = Button(this).apply { text = "Restart"; setOnClickListener { restart() } }
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(button("Stop") { stopProgram() })
-            addView(button("Restart") { restart() })
+            addView(stop)
+            addView(restart)
         }
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
             addView(
                 surfaceView,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f,
-                ),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
             )
             addView(status)
             addView(controls)
         }
         setContentView(root)
+        handler.post(poll)
     }
 
-    private fun button(label: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            setOnClickListener { onClick() }
+    private fun readOutcome(): String? {
+        if (resultPath.isEmpty()) return null
+        val file = File(resultPath)
+        if (!file.isFile) return null
+        return file.readText().trim().lines().lastOrNull()?.ifBlank { null }
+    }
+
+    private fun watchdog() {
+        if (paused || resultPath.isEmpty() || !GraphicsHost.started) return
+        val hb = File("$resultPath.hb")
+        if (hb.isFile && System.currentTimeMillis() - hb.lastModified() > 10_000) {
+            setStatus("program not responding — tap Stop")
         }
+    }
 
     private fun setStatus(text: String) {
         runOnUiThread { status.text = text }
     }
 
     private fun startProgram(width: Int, height: Int) {
+        stopping = false
+        // Clear any outcome from a previous run so a crash that never writes one cannot
+        // surface a stale message.
+        if (resultPath.isNotEmpty()) {
+            File(resultPath).delete()
+            File("$resultPath.hb").delete()
+        }
         val ok = GraphicsHost.start(programPath, surfaceView.holder.surface, width, height, resultPath)
         setStatus(if (ok) "Running" else "Failed to load program")
+        // Test hook: stop ourselves after a delay so the hang/kill path is exercisable
+        // without driving the UI (the instrumentation test process is separate from :gfx).
+        if (ok && autoStopMs > 0) {
+            handler.postDelayed({ stopProgram() }, autoStopMs)
+        }
     }
 
     private fun stopProgram() {
+        if (stopping) return
+        stopping = true
+        // Record a user stop so the editor can distinguish it from a crash.
+        if (resultPath.isNotEmpty() && !GraphicsHost.exited()) {
+            runCatching { File(resultPath).writeText("stopped by user\n") }
+        }
         GraphicsHost.stop()
-        setStatus("Stopped")
+        setStatus("Stopping…")
+        handler.postDelayed({
+            if (!GraphicsHost.exited()) {
+                // User code is hung; kill the whole :gfx process. The editor survives.
+                Process.killProcess(Process.myPid())
+            }
+        }, 2_000)
     }
 
     private fun restart() {
         GraphicsHost.stop()
-        val w = if (lastWidth > 0) lastWidth else surfaceView.width
-        val h = if (lastHeight > 0) lastHeight else surfaceView.height
-        if (w > 0 && h > 0) startProgram(w, h)
+        handler.postDelayed({
+            val w = if (lastWidth > 0) lastWidth else surfaceView.width
+            val h = if (lastHeight > 0) lastHeight else surfaceView.height
+            when {
+                GraphicsHost.exited() && w > 0 && h > 0 -> startProgram(w, h)
+                !GraphicsHost.exited() -> Process.killProcess(Process.myPid())
+            }
+        }, 800)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
@@ -109,15 +172,18 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onPause() {
         super.onPause()
+        paused = true
         GraphicsHost.event(GraphicsHost.EVENT_PAUSE)
     }
 
     override fun onResume() {
         super.onResume()
+        paused = false
         GraphicsHost.event(GraphicsHost.EVENT_RESUME)
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         GraphicsHost.stop()
         super.onDestroy()
     }
@@ -125,5 +191,8 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     companion object {
         const val EXTRA_PROGRAM = "program"
         const val EXTRA_RESULT_PATH = "resultPath"
+        const val EXTRA_OUTCOME = "outcome"
+        /** Test-only: stop the program automatically after this many milliseconds. */
+        const val EXTRA_AUTO_STOP_MS = "autoStopMs"
     }
 }

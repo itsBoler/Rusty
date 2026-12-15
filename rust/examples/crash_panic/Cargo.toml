@@ -1,0 +1,12 @@
+[package]
+name = "crash_panic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Test program: panics immediately (graphics crash-resilience)."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-wrapper.workspace = true

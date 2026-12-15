@@ -44,10 +44,13 @@ app storage.
   native host, `librusty_runtime.so` (packaged in `jniLibs/`, executed from
   `nativeLibraryDir`), which forwards the program's `stdout`/`stderr` over pipes to
   the terminal UI. Programs run in a **separate process** (crash-isolated, stoppable).
-- **Graphics programs** are compiled on-device to a `cdylib` and loaded **into the
-  app's own process** by `GraphicsActivity`, which owns the `ANativeWindow` (a
-  `SurfaceView`) and passes it to the program; wgpu builds its surface from that
-  window. Surface create/resize/destroy and activity pause/resume are forwarded.
+- **Graphics programs** are compiled on-device to a `cdylib` and shown in a separate
+  Android process: `GraphicsActivity` is declared `android:process=":gfx"`, so the whole
+  viewport (`SurfaceView`, its `ANativeWindow`, and the user loop) lives in `:gfx`. User
+  code runs on a host worker thread, never the UI thread. Stop signals the loop, then
+  kills `:gfx` if it does not exit; a heartbeat watchdog reports "program not responding";
+  panics are caught and shown as `program panicked: <msg> at <file>:<line>:<col>`; fatal
+  signals appear as `program crashed (signal N)`. The editor stays open with the outcome.
 
 The toolchain itself (cargo/rustc/linker, and crate build scripts) runs from app
 storage, which is why `targetSdk 28` is required.
@@ -59,9 +62,10 @@ compiling code at runtime, which is the core of the product.
 
 ### Security
 
-Native code loaded into Rusty's process is **not sandboxed**. Terminal programs run in
-a separate process but share Rusty's UID and SELinux domain; graphics programs run
-inside Rusty's own process. The MVP is for code the user trusts.
+Native code loaded into Rusty is **not sandboxed**. Terminal programs and graphics
+programs (`:gfx`) each run in a separate process, but both share Rusty's UID and SELinux
+domain. Process separation is **crash isolation, not a security boundary**. The MVP is for
+code the user trusts.
 
 ## Repository layout
 

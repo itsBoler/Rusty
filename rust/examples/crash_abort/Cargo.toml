@@ -1,0 +1,12 @@
+[package]
+name = "crash_abort"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Test program: aborts with SIGABRT (graphics crash-resilience)."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-wrapper.workspace = true

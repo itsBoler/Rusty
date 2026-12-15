@@ -1,7 +1,6 @@
 package org.rusty.app.projects
 
 import android.content.Context
-import android.content.Intent
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,8 +11,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
-import org.rusty.app.GraphicsActivity
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
@@ -42,6 +39,9 @@ class ProjectRunnerController(private val context: Context) {
     private val _phaseTiming = MutableStateFlow<String?>(null)
     val phaseTiming: StateFlow<String?> = _phaseTiming.asStateFlow()
 
+    private val _graphicsLaunch = MutableStateFlow<File?>(null)
+    val graphicsLaunch: StateFlow<File?> = _graphicsLaunch.asStateFlow()
+
     @Volatile
     private var run: ExecutionController? = null
 
@@ -59,6 +59,8 @@ class ProjectRunnerController(private val context: Context) {
     fun save(project: ProjectManager.Project, source: String) {
         project.mainRs.parentFile?.mkdirs()
         project.mainRs.writeText(source)
+        // Keep the generated wrapper current (adds panic catching to older projects).
+        ProjectManager.ensureWrapper(project)
     }
 
     fun run(project: ProjectManager.Project, source: String) {
@@ -100,8 +102,10 @@ class ProjectRunnerController(private val context: Context) {
                 val controller = ExecutionController(File(nativeDir, "librusty_runtime.so"), so)
                 run = controller
                 controller.runSample()
-                val state = withTimeout(120_000) {
-                    controller.state.first { it is ExecutionState.Finished || it is ExecutionState.Failed }
+                // Wait until the program exits or Stop signals it. No fixed timeout: a
+                // program may legitimately run for a long time, and Stop is always available.
+                val state = controller.state.first {
+                    it is ExecutionState.Finished || it is ExecutionState.Failed
                 }
                 _output.value = buildString {
                     append(result.output)
@@ -144,6 +148,23 @@ class ProjectRunnerController(private val context: Context) {
     /** Forward a line of user input to the running program's stdin. */
     fun sendInput(line: String) {
         run?.sendInput(line)
+    }
+
+    /** The editor launches the graphics viewport when this is non-null, then consumes it. */
+    fun consumeGraphicsLaunch() {
+        _graphicsLaunch.value = null
+    }
+
+    /** Record the graphics program's outcome (finished / panicked / crashed / stopped). */
+    fun reportGraphicsOutcome(outcome: String) {
+        _output.value = buildString {
+            if (_output.value.isNotEmpty()) {
+                append(_output.value)
+                append('\n')
+            }
+            append(outcome)
+        }
+        _status.value = outcome.lineSequence().firstOrNull() ?: "Finished"
     }
 
     /** The vendored SDK dir for the installed toolchain, or null if it isn't installed. */
@@ -200,10 +221,7 @@ class ProjectRunnerController(private val context: Context) {
                 }
                 _status.value = "Launching (compile ${compileMs}ms)"
                 _output.value = result.output
-                val intent = Intent(context, GraphicsActivity::class.java)
-                    .putExtra(GraphicsActivity.EXTRA_PROGRAM, so.absolutePath)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
+                _graphicsLaunch.value = so
             } catch (t: Throwable) {
                 _status.value = "Error: ${t.message}"
             }

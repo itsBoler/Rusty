@@ -94,7 +94,12 @@ class ProjectManager(private val baseDir: File) {
             "    #[no_mangle]\n" +
             "    pub extern \"C\" fn rusty_abi_version() -> u32 { 1 }\n\n" +
             "    #[no_mangle]\n" +
-            "    pub extern \"C\" fn rusty_entry() -> i32 { main(); 0 }\n" +
+            "    pub extern \"C\" fn rusty_entry() -> i32 {\n" +
+            "        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| main())) {\n" +
+            "            Ok(()) => 0,\n" +
+            "            Err(_) => 2,\n" +
+            "        }\n" +
+            "    }\n" +
             "}\n"
 
         const val GRAPHICS_WRAPPER = "rusty_wrapper::rusty_graphics_program!(\"main.rs\");\n"
@@ -139,6 +144,22 @@ class ProjectManager(private val baseDir: File) {
                 "rusty-wrapper = { path = \"$sdk/rusty-wrapper\" }\n" +
                 "rusty = { path = \"$sdk/rusty\", features = [\"wgpu\"] }\n" +
                 PROFILE_BLOCK
+        }
+
+        /**
+         * Refresh the generated `src/lib.rs` wrapper when a project still carries an older
+         * generated wrapper, so fixes (e.g. panic catching) reach existing projects without
+         * recreating them. Hand-edited wrappers are left untouched.
+         */
+        fun ensureWrapper(project: Project) {
+            val libRs = project.libRs
+            if (!libRs.isFile) return
+            val expected = if (project.kind == Kind.Graphics) GRAPHICS_WRAPPER else WRAPPER
+            val current = libRs.readText()
+            if (current == expected) return
+            val generated = current.contains("include!(\"main.rs\")") &&
+                current.contains("rusty_entry")
+            if (generated) libRs.writeText(expected)
         }
 
         /** Turn a display name into a valid crate/package name. */

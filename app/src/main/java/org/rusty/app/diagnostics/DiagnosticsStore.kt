@@ -59,10 +59,11 @@ object DiagnosticsStore {
         val existing = if (file.isFile) file.readLines() else emptyList()
         if (!cleared) {
             // Don't flood history with repeated "kept" for the same key/version; a clear
-            // event and the first check per version are the interesting ones.
+            // event, a rebuild, and the first check per version are the interesting ones.
             val last = existing.lastOrNull()?.let { parseCacheLine(it) }
             if (last != null && !last.cleared && last.newKey == newKey &&
-                last.appVersion == BuildConfig.VERSION_NAME
+                last.appVersion == BuildConfig.VERSION_NAME &&
+                (last.reason == reason || reason == "key unchanged")
             ) {
                 return
             }

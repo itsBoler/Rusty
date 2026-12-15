@@ -6,6 +6,7 @@ import org.rusty.app.compilation.BuildEnvironment
 import org.rusty.app.compilation.BuildResult
 import org.rusty.app.compilation.Builder
 import org.rusty.app.diagnostics.DiagnosticsStore
+import org.rusty.app.toolchain.SdkAssets
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.WarmUpState
 
@@ -48,6 +49,9 @@ object ProjectBuilder {
         // Re-warm only on a real invalidation (a prior key existed), not on a first-ever
         // cache — onboarding / the first build populates that.
         if (cache.cleared && cache.oldKey != null) onCacheCleared?.invoke()
+        // Graphics projects compile against the installed toolchain's vendored SDK; keep it
+        // current with the app (panic catching, heartbeat) without re-downloading the toolchain.
+        if (project.kind == ProjectManager.Kind.Graphics) SdkAssets.sync(context, toolchain)
         val env = BuildEnvironment(
             toolchain = toolchain,
             nativeLibDir = File(context.applicationInfo.nativeLibraryDir),
@@ -57,6 +61,22 @@ object ProjectBuilder {
             cargoHome = File(context.filesDir, "rusty/cargo"),
         )
         val result = Builder(env).compile(project.dir, project.name.replace('-', '_'), onCompiling)
+        // A kept key with a from-scratch rebuild means the artifacts were gone (not a key
+        // change) — record it so the Diagnostics history explains a slow warm-up.
+        if (!cache.cleared) {
+            val timing = result.output.lineSequence().firstOrNull { it.startsWith("phase timing") }
+            val compiled = Regex("compiled=(\\d+)").find(timing ?: "")?.groupValues?.get(1)?.toInt() ?: 0
+            val fresh = Regex("fresh=(\\d+)").find(timing ?: "")?.groupValues?.get(1)?.toInt() ?: 0
+            if (compiled > 0 && fresh == 0) {
+                DiagnosticsStore.appendCacheDecision(
+                    context,
+                    cleared = false,
+                    oldKey = cache.key,
+                    newKey = cache.key,
+                    reason = "kept but rebuilt from scratch (no reusable artifacts)",
+                )
+            }
+        }
         val cacheLine = if (cache.cleared) {
             "cache: cleared (old=${cache.oldKey ?: "none"} -> new=${cache.key})\n"
         } else {

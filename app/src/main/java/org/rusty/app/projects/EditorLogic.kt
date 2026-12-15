@@ -102,6 +102,32 @@ object EditorLogic {
             .toList()
     }
 
+    /**
+     * The build/run output as shown in the normal (non-raw) log: cargo's machine-readable
+     * JSON lines are dropped, everything else is kept — the `cache:` and `phase timing`
+     * lines, human compiler messages, and the program's own stdout/stderr. The full log
+     * (JSON included) stays available behind the Raw toggle.
+     */
+    fun normalLog(output: String): String {
+        val kept = output.lineSequence()
+            .filterNot { it.trimStart().startsWith("{") }
+            .toList()
+        // Collapse blank runs left behind by removed JSON lines, and trim the ends.
+        val out = StringBuilder()
+        var blank = false
+        for (line in kept) {
+            if (line.isBlank()) {
+                if (!blank && out.isNotEmpty()) out.append('\n')
+                blank = true
+            } else {
+                if (out.isNotEmpty() && !out.endsWith("\n")) out.append('\n')
+                out.append(line).append('\n')
+                blank = false
+            }
+        }
+        return out.toString().trimEnd()
+    }
+
     private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_'
 
     private val IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_]*")

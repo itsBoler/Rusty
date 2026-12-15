@@ -3,14 +3,20 @@
 //! Loaded by the app via `System.loadLibrary("rusty_graphics")`. It converts the
 //! `SurfaceView`'s `Surface` into an `ANativeWindow`, `dlopen`s the user graphics
 //! program, hands it the window, runs its loop on a worker thread, and forwards
-//! lifecycle events (resize/pause/resume/destroy). On non-Android targets this crate
-//! is empty so the workspace still builds.
+//! lifecycle events (resize/pause/resume/destroy).
+//!
+//! Stop only *signals* the program; it never joins on the caller (UI) thread. A
+//! supervisor thread joins the loop, releases the window and sets the `exited` flag.
+//! If the user program hangs, the app kills the whole graphics process (see
+//! `GraphicsActivity`), which is why the host runs in a separate `:gfx` process.
 
 #[cfg(target_os = "android")]
 mod android {
+    use std::ffi::CString;
+    use std::os::raw::c_int;
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::thread::JoinHandle;
 
     use jni::objects::{JClass, JObject, JString};
     use jni::sys::{jboolean, jint, JNI_FALSE, JNI_TRUE};
@@ -20,15 +26,66 @@ mod android {
 
     struct State {
         program: Arc<GraphicsProgram>,
-        thread: JoinHandle<i32>,
-        window: *mut ndk_sys::ANativeWindow,
     }
-    // The ANativeWindow pointer and thread handle are only used under the mutex.
-    unsafe impl Send for State {}
 
     static STATE: Mutex<Option<State>> = Mutex::new(None);
+    static EXITED: AtomicBool = AtomicBool::new(true);
+    /// Result-file path (leaked `CString`) for the async-signal-safe crash handler.
+    static RESULT_PATH: AtomicPtr<libc::c_char> = AtomicPtr::new(std::ptr::null_mut());
 
-    /// `GraphicsHost.nativeStart(path, surface, width, height) -> Boolean`
+    /// Record `program crashed (signal N)` before the crashing signal terminates us.
+    ///
+    /// Only the terminating signals whose default action is a clean process death are
+    /// hooked (abort / illegal-instruction / arithmetic). SIGSEGV is deliberately left to
+    /// Rust's own stack-overflow handler, which prints a message and then raises SIGABRT —
+    /// which this handler records. Writes use only async-signal-safe `open`/`write`/`close`.
+    extern "C" fn on_fatal_signal(sig: c_int) {
+        let path = RESULT_PATH.load(Ordering::SeqCst) as *const libc::c_char;
+        if !path.is_null() {
+            let mut buf = [0u8; 48];
+            let mut n = 0;
+            for &b in b"program crashed (signal " {
+                buf[n] = b;
+                n += 1;
+            }
+            if sig >= 10 {
+                buf[n] = b'0' + ((sig / 10) % 10) as u8;
+                n += 1;
+            }
+            buf[n] = b'0' + (sig % 10) as u8;
+            n += 1;
+            buf[n] = b')';
+            n += 1;
+            buf[n] = b'\n';
+            n += 1;
+            unsafe {
+                let fd = libc::open(path, libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);
+                if fd >= 0 {
+                    libc::write(fd, buf.as_ptr() as *const libc::c_void, n);
+                    libc::close(fd);
+                }
+                libc::signal(sig, libc::SIG_DFL);
+                libc::raise(sig);
+            }
+        }
+    }
+
+    fn install_signal_handlers(result: &str) {
+        if result.is_empty() {
+            return;
+        }
+        let Ok(c_path) = CString::new(result) else {
+            return;
+        };
+        RESULT_PATH.store(c_path.into_raw(), Ordering::SeqCst);
+        unsafe {
+            for &sig in &[libc::SIGABRT, libc::SIGILL, libc::SIGFPE] {
+                libc::signal(sig, on_fatal_signal as *const () as libc::sighandler_t);
+            }
+        }
+    }
+
+    /// `GraphicsHost.nativeStart(path, surface, width, height, resultPath) -> Boolean`
     #[no_mangle]
     pub extern "system" fn Java_org_rusty_app_graphics_GraphicsHost_nativeStart(
         mut env: JNIEnv,
@@ -48,9 +105,9 @@ mod android {
             .map(|value| value.into())
             .unwrap_or_default();
         if !result.is_empty() {
-            std::env::set_var("RUSTY_RESULT_PATH", result);
+            std::env::set_var("RUSTY_RESULT_PATH", &result);
+            install_signal_handlers(&result);
         }
-        // SAFETY: the JNI interface and surface object are valid for this call.
         let window = unsafe {
             ndk_sys::ANativeWindow_fromSurface(env.get_native_interface(), surface.as_raw())
         };
@@ -58,28 +115,40 @@ mod android {
             eprintln!("rusty-graphics: ANativeWindow_fromSurface returned null");
             return JNI_FALSE;
         }
-
-        let program = match GraphicsProgram::load(Path::new(&path)) {
-            Ok(program) => program,
+        match start(window, &path, width as u32, height as u32) {
+            Ok(()) => JNI_TRUE,
             Err(error) => {
                 eprintln!("rusty-graphics: {error}");
                 unsafe { ndk_sys::ANativeWindow_release(window) };
-                return JNI_FALSE;
+                JNI_FALSE
             }
-        };
+        }
+    }
 
-        let (w, h) = (width as u32, height as u32);
-        program.set_host_window(window as usize, w, h);
+    fn start(
+        window: *mut ndk_sys::ANativeWindow,
+        path: &str,
+        width: u32,
+        height: u32,
+    ) -> Result<(), String> {
+        let program = GraphicsProgram::load(Path::new(path)).map_err(|e| e.to_string())?;
+        program.set_host_window(window as usize, width, height);
         let program = Arc::new(program);
-        let for_thread = Arc::clone(&program);
-        let thread = std::thread::spawn(move || for_thread.main(w, h));
-
+        EXITED.store(false, Ordering::SeqCst);
         *STATE.lock().expect("state lock") = Some(State {
-            program,
-            thread,
-            window,
+            program: Arc::clone(&program),
         });
-        JNI_TRUE
+
+        let handle = std::thread::spawn(move || program.main(width, height));
+        // Supervisor: join the loop off the caller thread, release the window, mark exited.
+        // The raw pointer is carried as a usize because `*mut ANativeWindow` is not `Send`.
+        let window_addr = window as usize;
+        std::thread::spawn(move || {
+            let _ = handle.join();
+            unsafe { ndk_sys::ANativeWindow_release(window_addr as *mut ndk_sys::ANativeWindow) };
+            EXITED.store(true, Ordering::SeqCst);
+        });
+        Ok(())
     }
 
     /// `GraphicsHost.nativeEvent(kind, width, height)`
@@ -100,21 +169,27 @@ mod android {
         }
     }
 
-    /// `GraphicsHost.nativeStop()` — signals the program to stop and joins its thread.
+    /// `GraphicsHost.nativeStop()` — signal the program to stop; never joins here.
     #[no_mangle]
     pub extern "system" fn Java_org_rusty_app_graphics_GraphicsHost_nativeStop(
         _env: JNIEnv,
         _class: JClass,
     ) {
-        let state = STATE.lock().expect("state lock").take();
-        if let Some(state) = state {
+        if let Some(state) = STATE.lock().expect("state lock").as_ref() {
             let _ = state.program.event(RustyGraphicsEvent {
                 kind: RUSTY_EVENT_DESTROYED,
                 width: 0,
                 height: 0,
             });
-            let _ = state.thread.join();
-            unsafe { ndk_sys::ANativeWindow_release(state.window) };
         }
+    }
+
+    /// `GraphicsHost.nativeExited()` — whether the loop thread has finished.
+    #[no_mangle]
+    pub extern "system" fn Java_org_rusty_app_graphics_GraphicsHost_nativeExited(
+        _env: JNIEnv,
+        _class: JClass,
+    ) -> jboolean {
+        if EXITED.load(Ordering::SeqCst) { JNI_TRUE } else { JNI_FALSE }
     }
 }
