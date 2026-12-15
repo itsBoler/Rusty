@@ -23,11 +23,27 @@ data class WarmUpRecord(
     val compiled: Int,
     val fresh: Int,
     val detail: String,
+    /** Time actually spent inside cargo (excludes waiting on another build's lock). */
+    val cargoMs: Long = 0,
+)
+
+/** A build slow enough to explain (`compiled > 5`), with the crates that were rebuilt. */
+data class SlowBuild(
+    val timestampMs: Long,
+    val appVersion: String,
+    val project: String,
+    val compiled: Int,
+    val fresh: Int,
+    val durationMs: Long,
+    val cargoMs: Long,
+    val reason: String,
+    val crates: List<String>,
+    val dirty: List<String> = emptyList(),
 )
 
 /**
- * Tiny persistent log of cache decisions and the last warm-up, so a user on a release
- * build can see what happened across restarts and updates. Plain TSV files under
+ * Tiny persistent log of cache decisions, the last warm-up and slow builds, so a user on
+ * a release build can see what happened across restarts and updates. Plain TSV files under
  * `filesDir/rusty/diagnostics/` (no schema churn, easy to copy/share).
  */
 object DiagnosticsStore {
@@ -35,8 +51,10 @@ object DiagnosticsStore {
     private fun dir(context: Context) = File(context.filesDir, "rusty/diagnostics")
     private fun cacheFile(context: Context) = File(dir(context), "cache-history.tsv")
     private fun warmUpFile(context: Context) = File(dir(context), "last-warmup.tsv")
+    private fun slowFile(context: Context) = File(dir(context), "slow-builds.tsv")
 
     private const val MAX_CACHE_ENTRIES = 20
+    private const val MAX_SLOW_ENTRIES = 30
 
     fun appendCacheDecision(
         context: Context,
@@ -59,7 +77,7 @@ object DiagnosticsStore {
         val existing = if (file.isFile) file.readLines() else emptyList()
         if (!cleared) {
             // Don't flood history with repeated "kept" for the same key/version; a clear
-            // event, a rebuild, and the first check per version are the interesting ones.
+            // event, a retry, and the first check per version are the interesting ones.
             val last = existing.lastOrNull()?.let { parseCacheLine(it) }
             if (last != null && !last.cleared && last.newKey == newKey &&
                 last.appVersion == BuildConfig.VERSION_NAME &&
@@ -100,7 +118,8 @@ object DiagnosticsStore {
             record.durationMs.toString(),
             record.compiled.toString(),
             record.fresh.toString(),
-            record.detail,
+            sanitize(record.detail),
+            record.cargoMs.toString(),
         ).joinToString("\t")
         val file = warmUpFile(context)
         file.parentFile?.mkdirs()
@@ -120,8 +139,56 @@ object DiagnosticsStore {
             compiled = p[5].toIntOrNull() ?: 0,
             fresh = p[6].toIntOrNull() ?: 0,
             detail = p[7],
+            cargoMs = p.getOrNull(8)?.toLongOrNull() ?: 0L,
         )
     }
+
+    fun appendSlowBuild(context: Context, record: SlowBuild) {
+        val line = listOf(
+            "S",
+            record.timestampMs.toString(),
+            record.appVersion,
+            sanitize(record.project),
+            record.compiled.toString(),
+            record.fresh.toString(),
+            record.durationMs.toString(),
+            record.cargoMs.toString(),
+            sanitize(record.reason),
+            record.crates.joinToString(",") { sanitize(it) },
+            record.dirty.joinToString(" || ") { sanitize(it) },
+        ).joinToString("\t")
+        val file = slowFile(context)
+        file.parentFile?.mkdirs()
+        val existing = if (file.isFile) file.readLines() else emptyList()
+        val kept = (existing + line).takeLast(MAX_SLOW_ENTRIES)
+        file.writeText(kept.joinToString("\n") + "\n")
+    }
+
+    fun readSlowBuilds(context: Context): List<SlowBuild> {
+        val file = slowFile(context)
+        if (!file.isFile) return emptyList()
+        return file.readLines().mapNotNull { parseSlowLine(it) }
+    }
+
+    private fun parseSlowLine(line: String): SlowBuild? {
+        val p = line.split("\t")
+        if (p.size < 10 || p[0] != "S") return null
+        return SlowBuild(
+            timestampMs = p[1].toLongOrNull() ?: 0L,
+            appVersion = p[2],
+            project = p[3],
+            compiled = p[4].toIntOrNull() ?: 0,
+            fresh = p[5].toIntOrNull() ?: 0,
+            durationMs = p[6].toLongOrNull() ?: 0L,
+            cargoMs = p[7].toLongOrNull() ?: 0L,
+            reason = p[8],
+            crates = p[9].split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            dirty = p.getOrNull(10)?.split(" || ")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+        )
+    }
+
+    private fun sanitize(text: String): String =
+        text.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
 
     /** Full human-readable diagnostics text (for Copy/Share). */
     fun summaryText(context: Context): String = buildString {
@@ -149,11 +216,27 @@ object DiagnosticsStore {
             appendLine(
                 "  ${formatTime(w.timestampMs)} [app ${w.appVersion}] " +
                     if (w.ok) {
-                        "ok in ${w.durationMs} ms (compiled=${w.compiled}, fresh=${w.fresh})"
+                        "ok: wall ${w.durationMs} ms, cargo ${w.cargoMs} ms " +
+                            "(compiled=${w.compiled}, fresh=${w.fresh})"
                     } else {
-                        "FAILED in ${w.durationMs} ms — ${w.detail}"
+                        "FAILED: wall ${w.durationMs} ms, cargo ${w.cargoMs} ms — ${w.detail}"
                     },
             )
+        }
+        appendLine("slow builds (compiled > 5, most recent last):")
+        val slow = readSlowBuilds(context)
+        if (slow.isEmpty()) {
+            appendLine("  (none)")
+        } else {
+            slow.forEach { s ->
+                appendLine(
+                    "  ${formatTime(s.timestampMs)} [app ${s.appVersion}] ${s.project}: " +
+                        "compiled=${s.compiled} fresh=${s.fresh} " +
+                        "wall=${s.durationMs}ms cargo=${s.cargoMs}ms (${s.reason})",
+                )
+                if (s.crates.isNotEmpty()) appendLine("    crates: ${s.crates.joinToString(", ")}")
+                s.dirty.take(8).forEach { appendLine("    dirty: $it") }
+            }
         }
     }
 

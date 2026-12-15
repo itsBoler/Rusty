@@ -103,16 +103,36 @@ object EditorLogic {
     }
 
     /**
-     * The build/run output as shown in the normal (non-raw) log: cargo's machine-readable
-     * JSON lines are dropped, everything else is kept — the `cache:` and `phase timing`
-     * lines, human compiler messages, and the program's own stdout/stderr. The full log
-     * (JSON included) stays available behind the Raw toggle.
+     * Split build/run output into the fixed header (`cache:` and `phase timing` lines) and
+     * the human-readable body. The header is shown above diagnostics so the cache line is
+     * always the very first thing, even on a failed build.
      */
-    fun normalLog(output: String): String {
-        val kept = output.lineSequence()
-            .filterNot { it.trimStart().startsWith("{") }
-            .toList()
-        // Collapse blank runs left behind by removed JSON lines, and trim the ends.
+    data class LogParts(val header: List<String>, val body: String)
+
+    fun logParts(output: String): LogParts {
+        val lines = output.lines()
+        val header = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            if (line.startsWith("cache:") || line.startsWith("phase timing")) {
+                header.add(line)
+                i++
+            } else {
+                break
+            }
+        }
+        return LogParts(header, normalBody(lines.drop(i)))
+    }
+
+    /**
+     * The human-readable log body: cargo's machine-readable JSON lines are dropped, blank
+     * runs collapsed. The full log (JSON included) stays available behind the Raw toggle.
+     */
+    fun normalLog(output: String): String = logParts(output).body
+
+    private fun normalBody(lines: List<String>): String {
+        val kept = lines.filterNot { it.trimStart().startsWith("{") }
         val out = StringBuilder()
         var blank = false
         for (line in kept) {

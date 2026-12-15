@@ -11,7 +11,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.rusty.app.BuildConfig
+import org.rusty.app.compilation.BuildResult
 import org.rusty.app.compilation.Diagnostic
+import org.rusty.app.diagnostics.DiagnosticsStore
+import org.rusty.app.diagnostics.SlowBuild
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
 import org.rusty.app.toolchain.ToolchainManager
@@ -45,6 +49,10 @@ class ProjectRunnerController(private val context: Context) {
     @Volatile
     private var run: ExecutionController? = null
 
+    /** True when the user stopped the running terminal program (for the status line). */
+    @Volatile
+    private var stopRequested = false
+
     private fun abi(): String? =
         ToolchainManager.abiFor(android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "")
 
@@ -73,22 +81,20 @@ class ProjectRunnerController(private val context: Context) {
         _output.value = ""
         _diagnostics.value = emptyList()
         _phaseTiming.value = null
+        stopRequested = false
         scope.launch {
             try {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-                val result = ProjectBuilder.build(
-                    context,
-                    toolchain,
-                    project,
-                    onCacheCleared = { WarmUp.run(context, toolchain) },
-                )
+                val result = ProjectBuilder.build(context, toolchain, project, manageCache = false)
                 record(result)
+                recordSlowBuild(project, result, startedAt, "terminal build")
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
-                    _output.value = buildFailureLog(result.diagnostics, result.output)
+                    // Keep the cache/phase header at the top; diagnostics render separately.
+                    _output.value = result.output
                     return@launch
                 }
                 val so = result.sharedLibrary
@@ -116,6 +122,11 @@ class ProjectRunnerController(private val context: Context) {
                     }
                 }
                 val runMs = System.currentTimeMillis() - startedAt - compileMs
+                run = null
+                if (stopRequested) {
+                    _status.value = "stopped by user (compile ${compileMs}ms)"
+                    return@launch
+                }
                 val outcome = when {
                     state is ExecutionState.Finished && state.isSuccess -> "Finished"
                     state is ExecutionState.Finished -> "Exited with code ${state.exitCode}"
@@ -130,19 +141,40 @@ class ProjectRunnerController(private val context: Context) {
 
     /** Terminate the running program. */
     fun stop() {
-        run?.stop()
-    }
-
-    /** Full compile log: rendered diagnostics (if any) followed by the untruncated raw output. */
-    private fun buildFailureLog(diagnostics: List<Diagnostic>, rawOutput: String): String {
-        val diags = diagnostics.joinToString("\n") { it.render() }
-        return if (diags.isEmpty()) rawOutput else diags + "\n\n" + rawOutput
+        val controller = run ?: return
+        stopRequested = true
+        controller.stop()
     }
 
     /** Publish structured diagnostics and the phase-timing line for the UI. */
-    private fun record(result: org.rusty.app.compilation.BuildResult) {
+    private fun record(result: BuildResult) {
         _diagnostics.value = result.diagnostics
         _phaseTiming.value = result.output.lineSequence().firstOrNull { it.startsWith("phase timing") }
+    }
+
+    /** Persist a slow build (>5 crates recompiled) with what was rebuilt and why. */
+    private fun recordSlowBuild(
+        project: ProjectManager.Project,
+        result: BuildResult,
+        startedAt: Long,
+        reason: String,
+    ) {
+        if (result.compiled <= WarmUp.SLOW_BUILD_CRATES) return
+        DiagnosticsStore.appendSlowBuild(
+            context,
+            SlowBuild(
+                timestampMs = System.currentTimeMillis(),
+                appVersion = BuildConfig.VERSION_NAME,
+                project = project.name,
+                compiled = result.compiled,
+                fresh = result.fresh,
+                durationMs = System.currentTimeMillis() - startedAt,
+                cargoMs = result.cargoMs,
+                reason = reason,
+                crates = result.compiledCrates,
+                dirty = result.fingerprintDirty,
+            ),
+        )
     }
 
     /** Forward a line of user input to the running program's stdin. */
@@ -173,6 +205,11 @@ class ProjectRunnerController(private val context: Context) {
     /**
      * Compile a graphics project on-device (cargo, since targetSdk 28 permits running crate
      * build scripts) and open the produced `cdylib` in the graphics viewport.
+     *
+     * Before compiling, the SDK is synced, the canonical dependency lock is seeded, and —
+     * if the cache key changed (e.g. this app update changed the SDK) or the warm-up is
+     * otherwise stale — the warm-up is run **inline** so the user's first build is not the
+     * one that compiles wgpu from scratch. A build started while a warm-up runs waits for it.
      */
     fun runGraphics(project: ProjectManager.Project, source: String) {
         val toolchain = toolchain()
@@ -186,32 +223,50 @@ class ProjectRunnerController(private val context: Context) {
         _phaseTiming.value = null
         scope.launch {
             try {
-                _status.value = "Compiling…"
+                _status.value = "Preparing graphics…"
                 val startedAt = System.currentTimeMillis()
-                // Live elapsed feedback: the first wgpu build compiles the dependency tree.
+                // Live feedback: warm-up progress, or elapsed compile time.
                 val ticker = launch {
                     while (true) {
                         val s = (System.currentTimeMillis() - startedAt) / 1000
-                        val lead = if (WarmUpState.running.value) "Waiting for warm-up…" else "Compiling…"
-                        _status.value = "$lead ${s}s — the first wgpu build can take a few minutes"
-                        delay(1_000)
+                        val warm = WarmUpState.running.value
+                        val n = WarmUpState.compiled.value
+                        _status.value = when {
+                            warm && n in 1..WarmUpState.EXPECTED_CRATES ->
+                                "Preparing graphics… $n/${WarmUpState.EXPECTED_CRATES}"
+                            warm -> "Preparing graphics…"
+                            else -> "Compiling… ${s}s — the first wgpu build can take a few minutes"
+                        }
+                        delay(700)
                     }
                 }
+                var reason = "graphics build"
                 val result = try {
-                    ProjectBuilder.build(
-                        context,
-                        toolchain,
-                        project,
-                        onCacheCleared = { WarmUp.run(context, toolchain) },
-                    )
+                    ProjectBuilder.prepareGraphics(context, toolchain, project)
+                    val needed = ProjectBuilder.needsWarmUp(context, toolchain)
+                    when {
+                        needed -> {
+                            reason = "graphics build after cache invalidation"
+                            _status.value = "Preparing graphics…"
+                            WarmUp.runNow(context, toolchain, ignoreBattery = true)
+                        }
+                        WarmUpState.running.value -> {
+                            reason = "graphics build after waiting for warm-up"
+                            _status.value = "Waiting for warm-up…"
+                            WarmUp.awaitIdle()
+                        }
+                    }
+                    ProjectBuilder.build(context, toolchain, project)
                 } finally {
                     ticker.cancel()
                 }
                 record(result)
+                recordSlowBuild(project, result, startedAt, reason)
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
                     _status.value = "Compile failed (${compileMs}ms)"
-                    _output.value = buildFailureLog(result.diagnostics, result.output)
+                    // Keep the cache/phase header at the top; diagnostics render separately.
+                    _output.value = result.output
                     return@launch
                 }
                 val so = result.sharedLibrary

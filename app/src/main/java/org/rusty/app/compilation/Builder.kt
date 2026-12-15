@@ -3,6 +3,7 @@ package org.rusty.app.compilation
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 import org.rusty.app.toolchain.ToolchainManager
 
 /** Everything needed to invoke cargo for one target ABI. */
@@ -15,6 +16,8 @@ data class BuildEnvironment(
     val triple: String,
     val targetDir: File,
     val cargoHome: File,
+    /** Capture cargo's fingerprint decisions (warm-up builds) for slow-build diagnostics. */
+    val captureFingerprint: Boolean = false,
 )
 
 /** Result of a compile attempt. */
@@ -24,6 +27,16 @@ data class BuildResult(
     val diagnostics: List<Diagnostic>,
     val output: String,
     val exitCode: Int?,
+    /** Crates actually recompiled across every cargo invocation in this build. */
+    val compiled: Int = 0,
+    /** Crates reported fresh (not recompiled) across every invocation. */
+    val fresh: Int = 0,
+    /** Names of the crates that were recompiled (for diagnostics). */
+    val compiledCrates: List<String> = emptyList(),
+    /** Time spent inside cargo (excluding the separate fetch phase). */
+    val cargoMs: Long = 0,
+    /** Filtered cargo fingerprint "dirty" reasons (only when captureFingerprint is set). */
+    val fingerprintDirty: List<String> = emptyList(),
 )
 
 /** Result of running an external process. */
@@ -85,6 +98,10 @@ object CargoCommand {
                     "CARGO_TARGET_DIR" to env.targetDir.absolutePath,
                 ),
             )
+            if (env.captureFingerprint) {
+                // Why did cargo consider a unit dirty (mtimes, features, rustc, profile)?
+                put("CARGO_LOG", "cargo::core::compiler::fingerprint=trace")
+            }
             if (caBundle.isFile) {
                 put("SSL_CERT_FILE", caBundle.absolutePath)
                 put("CARGO_HTTP_CAINFO", caBundle.absolutePath)
@@ -92,6 +109,46 @@ object CargoCommand {
             }
         }
     }
+}
+
+/** Accumulates compiled/fresh crate names across every cargo invocation. */
+internal class ArtifactCounter {
+    private val compiled = LinkedHashSet<String>()
+    private val fresh = LinkedHashSet<String>()
+    private val dirty = LinkedHashSet<String>()
+
+    /** Parse `compiler-artifact` JSON lines (cargo's stdout). */
+    fun addStdout(stdout: String) {
+        for (line in stdout.lineSequence()) {
+            if (!line.contains("\"reason\":\"compiler-artifact\"")) continue
+            val name = runCatching {
+                JSONObject(line).optJSONObject("target")?.optString("name")
+            }.getOrNull().orEmpty()
+            if (name.isEmpty()) continue
+            if (line.contains("\"fresh\":true")) fresh.add(name) else compiled.add(name)
+        }
+    }
+
+    /** Parse a human cargo line (stderr): `Compiling <name> v…`, plus fingerprint reasons. */
+    fun addStderrLine(line: String) {
+        val marker = "Compiling "
+        val idx = line.indexOf(marker)
+        if (idx >= 0) {
+            compiled.add(line.substring(idx + marker.length).substringBefore(' ').trim())
+        }
+        if (dirty.size < 80 && line.contains("dirty", ignoreCase = true)) {
+            dirty.add(line.trim().take(400))
+        }
+    }
+
+    fun addStderr(stderr: String) {
+        stderr.lineSequence().forEach(::addStderrLine)
+    }
+
+    fun compiledCrates(): List<String> = compiled.toList()
+    fun compiledCount(): Int = compiled.size
+    fun freshCount(): Int = fresh.count { it !in compiled }
+    fun dirtyReasons(): List<String> = dirty.toList()
 }
 
 /** Compiles a Cargo project on-device and returns diagnostics and the produced `.so`. */
@@ -105,39 +162,46 @@ class Builder(
         onCompiling: ((Int) -> Unit)? = null,
     ): BuildResult {
         val hasLock = File(crateDir, "Cargo.lock").isFile
+        val counter = ArtifactCounter()
+        var cargoMs = 0L
 
         // 1. Prefer an offline build when a lockfile exists and the crates are already
         //    in the registry cache. No network is touched.
         if (hasLock) {
             val offlineStart = System.currentTimeMillis()
-            val offline = runner.run(
-                CargoCommand.argv(env) + "--offline",
-                CargoCommand.environment(env),
-                crateDir,
-            )
+            val offline = runCargo(crateDir, offline = true, counter, onCompiling)
             val offlineMs = System.currentTimeMillis() - offlineStart
+            cargoMs += offlineMs
             val offlineDiags = DiagnosticParser.parseAll(offline.stdout)
             val offlineSo = findProducedLibrary(crateName)
             val offlineFailed = offline.exitCode != 0 ||
                 offline.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
             if (!offlineFailed && offlineSo != null) {
-                return BuildResult(
+                return result(
                     success = true,
-                    sharedLibrary = offlineSo,
+                    so = offlineSo,
                     diagnostics = offlineDiags,
-                    output = phaseLine("offline compile ${offlineMs} ms", offline.stdout),
+                    desc = "offline compile ${offlineMs} ms",
+                    stdout = offline.stdout,
+                    stderr = offline.stderr,
                     exitCode = offline.exitCode,
+                    counter = counter,
+                    cargoMs = cargoMs,
                 )
             }
             // A rustc compile error is real: report it and do NOT fall back to a network
             // build (that would just rebuild the same error online).
             if (offlineDiags.isNotEmpty()) {
-                return BuildResult(
+                return result(
                     success = false,
-                    sharedLibrary = offlineSo,
+                    so = offlineSo,
                     diagnostics = offlineDiags,
-                    output = phaseLine("offline compile ${offlineMs} ms (compile error)", offline.stdout),
+                    desc = "offline compile ${offlineMs} ms (compile error)",
+                    stdout = offline.stdout,
+                    stderr = offline.stderr,
                     exitCode = offline.exitCode,
+                    counter = counter,
+                    cargoMs = cargoMs,
                 )
             }
             // Otherwise the offline attempt failed for a resolution/download reason (a crate
@@ -150,47 +214,87 @@ class Builder(
         val fetchMs = System.currentTimeMillis() - fetchStart
 
         val buildStart = System.currentTimeMillis()
-        val result = if (onCompiling != null) {
-            var count = 0
-            SystemProcessRunner.runStreaming(
-                CargoCommand.argv(env),
-                CargoCommand.environment(env),
-                crateDir,
-            ) { line ->
-                if (line.contains("Compiling ")) {
-                    count++
-                    onCompiling(count)
-                }
-            }
-        } else {
-            runner.run(CargoCommand.argv(env), CargoCommand.environment(env), crateDir)
-        }
+        val built = runCargo(crateDir, offline = false, counter, onCompiling)
         val buildMs = System.currentTimeMillis() - buildStart
+        cargoMs += buildMs
 
-        val diagnostics = DiagnosticParser.parseAll(result.stdout)
-        val buildFailed = result.exitCode != 0 ||
-            result.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
+        val diagnostics = DiagnosticParser.parseAll(built.stdout)
+        val buildFailed = built.exitCode != 0 ||
+            built.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
         val so = findProducedLibrary(crateName)
         val note = if (hasLock) " (offline needs network)" else " (first build downloads crates)"
-        return BuildResult(
+        return result(
             success = !buildFailed && so != null,
-            sharedLibrary = so,
+            so = so,
             diagnostics = diagnostics,
-            output = phaseLine("fetch ${fetchMs} ms, compile ${buildMs} ms$note", result.stdout, result.stderr),
-            exitCode = result.exitCode,
+            desc = "fetch ${fetchMs} ms, compile ${buildMs} ms$note",
+            stdout = built.stdout,
+            stderr = built.stderr,
+            exitCode = built.exitCode,
+            counter = counter,
+            cargoMs = cargoMs,
         )
     }
 
+    private fun runCargo(
+        crateDir: File,
+        offline: Boolean,
+        counter: ArtifactCounter,
+        onCompiling: ((Int) -> Unit)?,
+    ): ProcessResult {
+        val argv = CargoCommand.argv(env) + if (offline) listOf("--offline") else emptyList()
+        val process = if (onCompiling != null) {
+            // Stream stderr so progress (and the fingerprint reasons) are visible live.
+            SystemProcessRunner.runStreaming(
+                argv,
+                CargoCommand.environment(env),
+                crateDir,
+            ) { line ->
+                counter.addStderrLine(line)
+                onCompiling(counter.compiledCount())
+            }
+        } else {
+            runner.run(argv, CargoCommand.environment(env), crateDir).also { counter.addStderr(it.stderr) }
+        }
+        counter.addStdout(process.stdout)
+        return process
+    }
+
+    private fun result(
+        success: Boolean,
+        so: File?,
+        diagnostics: List<Diagnostic>,
+        desc: String,
+        stdout: String,
+        stderr: String,
+        exitCode: Int?,
+        counter: ArtifactCounter,
+        cargoMs: Long,
+    ): BuildResult = BuildResult(
+        success = success,
+        sharedLibrary = so,
+        diagnostics = diagnostics,
+        output = phaseLine(desc, counter, stdout, stderr),
+        exitCode = exitCode,
+        compiled = counter.compiledCount(),
+        fresh = counter.freshCount(),
+        compiledCrates = counter.compiledCrates(),
+        cargoMs = cargoMs,
+        fingerprintDirty = counter.dirtyReasons(),
+    )
+
     /** `phase timing: …` line (kept at the top of the log) followed by the raw output. */
-    private fun phaseLine(desc: String, stdout: String, stderr: String = ""): String {
-        val compiled = stdout.lineSequence().count {
-            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":false")
-        }
-        val fresh = stdout.lineSequence().count {
-            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":true")
-        }
+    private fun phaseLine(
+        desc: String,
+        counter: ArtifactCounter,
+        stdout: String,
+        stderr: String = "",
+    ): String {
         return buildString {
-            append("phase timing: $desc (crates compiled=$compiled, fresh=$fresh)\n\n")
+            append(
+                "phase timing: $desc (crates compiled=${counter.compiledCount()}, " +
+                    "fresh=${counter.freshCount()})\n\n",
+            )
             append(stdout)
             if (stderr.isNotEmpty()) {
                 if (isNotEmpty()) append('\n')

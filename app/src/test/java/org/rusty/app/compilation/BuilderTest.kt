@@ -120,4 +120,31 @@ class BuilderTest {
         val vars = CargoCommand.environment(env())
         assertFalse(vars.containsKey("SSL_CERT_FILE"))
     }
+
+    @Test
+    fun countsCompiledAndFreshArtifactsAcrossInvocations() {
+        val e = env()
+        val libDir = File(e.targetDir, "x86_64-linux-android/debug").apply { mkdirs() }
+        File(libDir, "libhello.so").writeText("ELF")
+        val stdout = listOf(
+            """{"reason":"compiler-artifact","target":{"name":"wgpu"},"fresh":false}""",
+            """{"reason":"compiler-artifact","target":{"name":"pollster"},"fresh":true}""",
+            """{"reason":"compiler-artifact","target":{"name":"hello"},"fresh":false}""",
+            """{"reason":"build-finished","success":true}""",
+        ).joinToString("\n")
+        val runner = ProcessRunner { _, _, _ -> ProcessResult(0, stdout, "") }
+
+        val result = Builder(e, runner).compile(tmp.root)
+
+        assertTrue(result.success)
+        assertEquals(2, result.compiled)
+        assertEquals(1, result.fresh)
+        assertEquals(listOf("wgpu", "hello"), result.compiledCrates)
+    }
+
+    @Test
+    fun captureFingerprintEnablesCargoLog() {
+        val e = env().copy(captureFingerprint = true)
+        assertTrue(CargoCommand.environment(e)["CARGO_LOG"]!!.contains("fingerprint"))
+    }
 }

@@ -470,6 +470,15 @@ share Rusty's UID and SELinux domain, so this is **crash isolation, not a securi
 boundary**. Rusty must describe its isolation accurately and must not label either mode
 a sandbox.
 
+**Verified on device (2026-12-15):** panic, infinite loop, `abort()`, terminal `loop {}`
+and output flooding all leave the editor alive and show an outcome; stack overflow keeps
+the editor open (reported via `ApplicationExitInfo` where available).
+
+**Build-cache inputs (v0.2.6):** the graphics cache key is derived from real inputs
+(rustc version, template profile and a SHA-256 of the vendored SDK crates), and a canonical
+dependency lock pins the resolved crate versions across projects. A key change clears the
+cache and runs the warm-up automatically before the first user build.
+
 ---
 
 ## 8. Performance Requirements

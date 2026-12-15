@@ -140,25 +140,32 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   dependency graph into the shared cache so the first graphics build is fast. It is
   skipped on low battery; while it runs the home shows **Preparing graphics…**, and a
   build started meanwhile reports **waiting for warm-up**.
-- **Cache versioning:** the shared cache is stamped with rustc version + template
-  profile + cache format; on a mismatch (app update) it is cleared automatically, so
-  stale artifacts are never reused.
+- **Cache key from real inputs:** the shared cache is keyed by rustc version, template
+  profile, cache format and a **SHA-256 of the vendored SDK crates** (manifests + sources).
+  On a mismatch the cache is cleared and the warm-up runs automatically. A **canonical
+  dependency lock** (`graphics.lock`) is seeded into every graphics project so new
+  projects resolve the same crate versions as the warm-up, instead of drifting to a
+  different `wgpu` patch set and recompiling everything.
 - **Offline builds:** once a project has a `Cargo.lock` and its crates are in the
   registry cache, builds run with `--offline` (no network) and the log says so; if
   something is missing the build falls back to a network build (with a note), and a
   first build says it is downloading crates.
 - **Warm-up progress:** while the warm-up runs the home shows
-  **Preparing graphics… N/76** with a progress bar.
+  **Preparing graphics… N/62** with a progress bar; a graphics build started meanwhile
+  shows **Waiting for warm-up…** and waits rather than paying the cold build.
 - **Diagnostics (release builds):** a **Diagnostics** screen (home → Diagnostics) shows
-  the app version, rustc version, template profile, cache key and cache size; the
-  persisted **cache-decision history** (kept/cleared with old→new key, timestamp and app
-  version, last ~20); the last warm-up result; and **Clear build cache / Retry warm-up /
-  Copy / Share diagnostics** actions. Each build log also starts with a `cache: kept|cleared`
-  line above the `phase timing` line.
+  the app version, rustc version, template profile, the derived and stored cache keys,
+  cache size; the persisted **cache-decision history** (kept/cleared/retry with old→new
+  key, timestamp and app version, last ~20); the last warm-up (wall + cargo time,
+  compiled/fresh); **slow builds** (>5 crates) with the recompiled crate names and reason;
+  and **Clear build cache / Retry warm-up / Copy / Share diagnostics** actions. Each build
+  log starts with a `cache: kept|cleared` line above the `phase timing` line and the
+  compiler output.
 - **Structured diagnostics:** compiler messages are parsed into an error/warning list
   with `file:line:column`; tapping an entry jumps the editor to that spot (the whole
   error span is selected). The raw JSON log is hidden behind a **Raw log** toggle
-  (still selectable/copyable/shareable), and the `phase timing` line stays at the top.
+  (still selectable/copyable/shareable), and the `cache:`/`phase timing` header stays at
+  the top of the normal view.
 - **Feedback:** while a graphics build runs, the status shows elapsed time ("the first
   wgpu build can take a few minutes") and stays responsive. The log starts with
   `phase timing: fetch X ms, compile Y ms (crates compiled=N, fresh=M)` so cache hits
