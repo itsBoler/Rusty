@@ -47,9 +47,12 @@ hence "96 s, compiled=1".
   `filesDir/rusty/graphics.lock`. Before a graphics build it is seeded into the project;
   after a successful build the project's lock is promoted back. Every graphics project
   (new or old) therefore resolves the same versions as the warm-up, eliminating drift.
-- **Key change ⇒ automatic warm-up, and wait.** On a key change the target is cleared and
-  a warm-up runs with the `Preparing graphics… N/76` progress; a graphics build started
-  meanwhile shows **Waiting for warm-up…** and waits instead of paying the cold build.
+- **Key change ⇒ automatic warm-up, and wait.** On a key change the warm-up runs with the
+  `Preparing graphics… N/62` progress; a graphics build started meanwhile shows
+  **Waiting for warm-up…** and waits instead of paying the cold build. The target is only
+  wiped when the cache **format/invocation** changes; for SDK/lock/toolchain changes cargo
+  rebuilds just the dirty units, so an update that does not change the dependency set is
+  fast.
 - **Honest counters.** `Builder` accumulates compiled/fresh counts and recompiled crate
   names across every cargo invocation and returns them in `BuildResult`; the warm-up
   records those totals. Wall-clock and cargo time are recorded separately.

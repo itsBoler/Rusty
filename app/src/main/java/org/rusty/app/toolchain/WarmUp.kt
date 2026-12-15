@@ -83,7 +83,7 @@ object WarmUp {
         val needed = force || ProjectBuilder.needsWarmUp(context, toolchain)
         // Record the kept/cleared decision even when nothing needs building.
         val cache = ProjectBuilder.ensureCacheKey(context, toolchain)
-        if (!needed && !cache.cleared) {
+        if (!needed && !cache.changed) {
             WarmUpState.append("warm-up not needed (cache ready)")
             return true
         }
@@ -138,7 +138,7 @@ object WarmUp {
                         fresh = result.fresh,
                         durationMs = wall,
                         cargoMs = result.cargoMs,
-                        reason = if (cache.cleared) "warm-up after cache clear" else "warm-up rebuild",
+                        reason = if (cache.changed) "warm-up after cache change" else "warm-up rebuild",
                         crates = result.compiledCrates,
                         dirty = result.fingerprintDirty,
                     ),

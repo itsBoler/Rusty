@@ -141,11 +141,12 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   skipped on low battery; while it runs the home shows **Preparing graphics…**, and a
   build started meanwhile reports **waiting for warm-up**.
 - **Cache key from real inputs:** the shared cache is keyed by rustc version, template
-  profile, cache format and a **SHA-256 of the vendored SDK crates** (manifests + sources).
-  On a mismatch the cache is cleared and the warm-up runs automatically. A **canonical
-  dependency lock** (`graphics.lock`) is seeded into every graphics project so new
-  projects resolve the same crate versions as the warm-up, instead of drifting to a
-  different `wgpu` patch set and recompiling everything.
+  profile, cache format and a **SHA-256 of the vendored SDK crates** (manifests + sources),
+  plus the resolved registry dependency set from the canonical lock. On a key change the
+  warm-up runs automatically (the target is kept unless the cache format changed, so only
+  dirty units recompile). A **canonical dependency lock** (`graphics.lock`) is seeded into
+  every graphics project so new projects resolve the same crate versions as the warm-up,
+  instead of drifting to a different `wgpu` patch set and recompiling everything.
 - **Offline builds:** once a project has a `Cargo.lock` and its crates are in the
   registry cache, builds run with `--offline` (no network) and the log says so; if
   something is missing the build falls back to a network build (with a note), and a

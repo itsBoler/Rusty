@@ -25,7 +25,10 @@ import org.rusty.app.toolchain.WarmUpState
 object ProjectBuilder {
 
     data class CacheKeyResult(
+        /** The target directory was wiped (format/invocation changed). */
         val cleared: Boolean,
+        /** The derived key changed, so a warm-up is needed to rebuild dirty units. */
+        val changed: Boolean,
         val key: String,
         val oldKey: String?,
         val summary: String,
@@ -185,6 +188,7 @@ object ProjectBuilder {
             val stored = storedKey(context)
             CacheKeyResult(
                 cleared = false,
+                changed = false,
                 key = stored ?: cacheKey(context, toolchain),
                 oldKey = stored,
                 summary = "kept",
@@ -206,10 +210,13 @@ object ProjectBuilder {
             promoteGraphicsLock(context, project)
             stampKey(context, toolchain)
         }
-        val cacheLine = if (cache.cleared) {
-            "cache: cleared (old=${cache.oldKey ?: "none"} -> new=${cache.key})\n"
-        } else {
-            "cache: kept (${cache.key})\n"
+        val cacheLine = when {
+            !cache.changed -> "cache: kept (${cache.key})\n"
+            cache.cleared ->
+                "cache: cleared (old=${cache.oldKey ?: "none"} -> new=${cache.key})\n"
+            else ->
+                "cache: changed (old=${cache.oldKey ?: "none"} -> new=${cache.key}; " +
+                    "reusing artifacts, rebuilding dirty units)\n"
         }
         return result.copy(output = cacheLine + result.output)
     }
@@ -236,15 +243,45 @@ object ProjectBuilder {
                 newKey = key,
                 reason = "key unchanged",
             )
-            return CacheKeyResult(cleared = false, key = key, oldKey = old, summary = "kept")
+            return CacheKeyResult(
+                cleared = false,
+                changed = false,
+                key = key,
+                oldKey = old,
+                summary = "kept",
+            )
         }
-        val reason = if (old == null) "no prior cache key" else "inputs changed (SDK/profile/format)"
-        dir.deleteRecursively()
+        // Only wipe on an incompatible cache format/invocation. For SDK/lock/toolchain
+        // changes, cargo's own fingerprints rebuild the dirty units; wiping would throw
+        // away valid artifacts (and make every update pay a full rebuild).
+        val oldFormat = old?.let {
+            it.substringAfter("format=", "").substringBefore(";").ifEmpty { null }
+        }
+        val formatChanged = old != null && oldFormat != ProjectManager.CACHE_FORMAT
+        val reason = when {
+            old == null -> "new cache"
+            formatChanged -> "cache format changed"
+            else -> "inputs changed (SDK/lock/profile/toolchain); artifacts kept"
+        }
+        if (formatChanged) dir.deleteRecursively()
         dir.mkdirs()
         keyFile.writeText(key)
-        WarmUpState.append("cache cleared (old=${old ?: "none"} -> new=$key; $reason)")
-        DiagnosticsStore.appendCacheDecision(context, cleared = true, oldKey = old, newKey = key, reason = reason)
-        return CacheKeyResult(cleared = true, key = key, oldKey = old, summary = "cleared")
+        WarmUpState.append("cache ${if (formatChanged) "cleared" else "changed"} " +
+            "(old=${old ?: "none"} -> new=$key; $reason)")
+        DiagnosticsStore.appendCacheDecision(
+            context,
+            cleared = formatChanged,
+            oldKey = old,
+            newKey = key,
+            reason = reason,
+        )
+        return CacheKeyResult(
+            cleared = formatChanged,
+            changed = true,
+            key = key,
+            oldKey = old,
+            summary = if (formatChanged) "cleared" else "changed",
+        )
     }
 
     /** Write the current key without clearing (used after a build settled the lock). */
