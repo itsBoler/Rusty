@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -176,11 +178,11 @@ val syncSdkAssets = tasks.register("syncSdkAssets") {
         val root = sdkAssetsDir.get().asFile
         root.deleteRecursively()
         for (name in sdkCrates) {
-            val src = java.io.File(repoCrates.asFile, "$name/src")
+            val src = File(repoCrates.asFile, "$name/src")
             require(src.isDirectory) { "SDK crate sources not found: $src" }
-            val dst = java.io.File(root, "sdk/$name")
-            src.copyRecursively(java.io.File(dst, "src"), overwrite = true)
-            java.io.File(dst, "Cargo.toml").writeText(sdkManifests.getValue(name))
+            val dst = File(root, "sdk/$name")
+            src.copyRecursively(File(dst, "src"), overwrite = true)
+            File(dst, "Cargo.toml").writeText(sdkManifests.getValue(name))
         }
     }
 }
