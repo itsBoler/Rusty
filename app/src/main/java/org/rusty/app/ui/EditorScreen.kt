@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.io.File
 import org.rusty.app.GraphicsActivity
+import org.rusty.app.GraphicsExit
 import org.rusty.app.projects.EditorLogic
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
@@ -70,14 +71,18 @@ fun EditorScreen(
     val graphicsLaunch by runner.graphicsLaunch.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    var graphicsStartedAt by remember { mutableStateOf(0L) }
 
     val graphicsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-        val outcome = result.data?.getStringExtra(GraphicsActivity.EXTRA_OUTCOME)
-            ?: runCatching {
-                File(project.dir, RESULT_FILE).readText().trim().lines().lastOrNull()
-            }.getOrNull()
+        val fromActivity = result.data?.getStringExtra(GraphicsActivity.EXTRA_OUTCOME)
+        val fromFile = runCatching {
+            File(project.dir, RESULT_FILE).readText().trim().lines().lastOrNull()
+        }.getOrNull()
+        val outcome = fromActivity
+            ?: fromFile
+            ?: GraphicsExit.describe(context, graphicsStartedAt)
             ?: "graphics program crashed (no result)"
         runner.reportGraphicsOutcome(outcome)
     }
@@ -86,6 +91,7 @@ fun EditorScreen(
         val intent = Intent(context, GraphicsActivity::class.java)
             .putExtra(GraphicsActivity.EXTRA_PROGRAM, so.absolutePath)
             .putExtra(GraphicsActivity.EXTRA_RESULT_PATH, File(project.dir, RESULT_FILE).absolutePath)
+        graphicsStartedAt = System.currentTimeMillis()
         graphicsLauncher.launch(intent)
         runner.consumeGraphicsLaunch()
     }
@@ -315,10 +321,20 @@ fun EditorScreen(
                 // Full log: every line, cargo JSON included.
                 RawLog(output)
             } else {
-                // Normal view: parsed diagnostics (tappable) plus the human-readable
-                // output — the `cache:` line, `phase timing`, compiler messages and the
-                // program's own stdout. Machine-readable JSON is hidden here.
+                // Normal view: the cache/phase header first (above compiler output), then parsed
+                // diagnostics (tappable), then the human-readable output. Machine-readable
+                // JSON is hidden here.
+                val parts = remember(output) { EditorLogic.logParts(output) }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    parts.header.forEach { line ->
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                     diagnostics.forEach { diag ->
                         val isError = diag.level == "error" || diag.level == "failure"
                         Text(
@@ -354,7 +370,7 @@ fun EditorScreen(
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
-                    val human = EditorLogic.normalLog(output)
+                    val human = parts.body
                     if (human.isNotEmpty()) {
                         SelectionContainer {
                             Text(
@@ -364,7 +380,7 @@ fun EditorScreen(
                                 modifier = Modifier.fillMaxWidth().padding(8.dp),
                             )
                         }
-                    } else if (diagnostics.isEmpty()) {
+                    } else if (diagnostics.isEmpty() && parts.header.isEmpty()) {
                         Text(
                             "Program / compiler output appears here.",
                             style = MaterialTheme.typography.bodySmall,

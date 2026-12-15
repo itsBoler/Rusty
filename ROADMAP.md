@@ -28,13 +28,18 @@ the product and the MVP acceptance criteria.
 **Implemented and CI-green, on-device confirmation still pending:**
 stdin forwarding, compile/run duration, as-you-type word autocomplete.
 
+**v0.2.6 cache correctness:** the graphics cache key is now derived from real inputs
+(SHA-256 of the vendored SDK crates + rustc/profile/format) and a canonical dependency
+lock pins the resolved versions across projects. A key change clears the cache and runs
+the warm-up automatically (with progress, and a build waits for it) instead of letting
+the first user build pay. Slow builds (>5 crates) are recorded with crates and reasons;
+warm-up counts include the whole build.
+
 **Known gaps:**
 
-- Graphics programs run in a separate `:gfx` process (crash-isolated, not a sandbox);
-  on-device confirmation is pending.
 - Only `src/main.rs` is editable; no file explorer, no `Cargo.toml` editing.
 - The normal build log hides cargo's JSON (available behind the Raw toggle).
-- The first wgpu build compiles wgpu from source (~125 s) with limited progress feedback.
+- The first wgpu build compiles wgpu from source (~125 s); later builds reuse the cache.
 
 ## Working rules
 
@@ -120,7 +125,7 @@ Goal: builds feel predictable and errors are easy to act on.
 
 Goal: a broken user program can never take Rusty down, and long sessions stay healthy.
 
-- [ ] **3.1 Graphics process isolation.**
+- [x] **3.1 Graphics process isolation.** *(device-verified 2026-12-15, v0.2.5)*
   Graphics programs run in a separate Android process (`GraphicsActivity` is declared
   `android:process=":gfx"`, so the whole viewport — `SurfaceView`, surface and user loop —
   lives there; no cross-process `Surface` handoff is needed). A panic, abort, segfault or
@@ -129,10 +134,10 @@ Goal: a broken user program can never take Rusty down, and long sessions stay he
   "program not responding". The outcome (finished / `program panicked: … at file:line:col` /
   `program crashed (signal N)` / stopped) is returned to the editor, which stays open.
   Terminal Stop also handles `loop {}` and caps/throttles flooding output.
-  *CI-verified, device pending:* instrumented tests cover panic, `loop {}`,
-  `std::process::abort()` and stack overflow.
-  Isolation is **crash isolation, not a security sandbox**: `:gfx` shares Rusty's UID and
-  SELinux domain, so it is not a security boundary.
+  *Device results:* panic, `loop {}`, `abort()`, terminal `loop {}` and output flooding
+  all PASS; a stack overflow keeps the editor open (now reported via `ApplicationExitInfo`
+  where available). Isolation is **crash isolation, not a security sandbox**: `:gfx` shares
+  Rusty's UID and SELinux domain, so it is not a security boundary.
 
 - [ ] **3.2 Device verification matrix.**
   Confirm the pending items on device (stdin, duration, autocomplete) and test rotation,

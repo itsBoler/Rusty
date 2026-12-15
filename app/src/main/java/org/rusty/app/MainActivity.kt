@@ -12,12 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
-import org.rusty.app.toolchain.SdkAssets
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUp
@@ -43,23 +39,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface {
-                    // On startup, record (and act on) the cache-key decision so an app
-                    // update's kept/cleared is visible in Diagnostics without needing a build.
+                    // On startup, sync the SDK and record (and act on) the cache-key decision. If this
+                    // app update changed the SDK or the cache is otherwise stale, a warm-up
+                    // runs in the background with "Preparing graphics…" progress.
                     LaunchedEffect(Unit) {
                         val abi = ToolchainManager.abiFor(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
                         val installed = abi?.let {
                             ToolchainManager(applicationContext.filesDir, it).installedOrNull()
                                 ?: ToolchainManager(File(applicationContext.filesDir, "validation"), it).installedOrNull()
                         }
-                        if (installed != null) {
-                            val res = withContext(Dispatchers.IO) {
-                                // Bring the installed toolchain's vendored SDK up to date
-                                // before any build or warm-up touches it.
-                                SdkAssets.sync(applicationContext, installed)
-                                ProjectBuilder.ensureCacheKey(applicationContext, installed)
-                            }
-                            if (res.cleared && res.oldKey != null) WarmUp.run(applicationContext, installed)
-                        }
+                        if (installed != null) WarmUp.run(applicationContext, installed)
                     }
 
                     var screen by remember { mutableStateOf("projects") }
