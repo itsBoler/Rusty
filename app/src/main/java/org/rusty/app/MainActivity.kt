@@ -31,6 +31,10 @@ import org.rusty.app.validation.ValidationController
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Persist uncaught exceptions and the previous exit reasons (main + :gfx) so a
+        // phone-only user can inspect crashes via Diagnostics without adb.
+        org.rusty.app.diagnostics.CrashStore.installUncaughtHandler(applicationContext)
+        org.rusty.app.diagnostics.CrashStore.capturePreviousExits(applicationContext)
         val validation = ValidationController(applicationContext)
         val projectManager = ProjectManager(File(applicationContext.filesDir, "projects"))
         val runner = ProjectRunnerController(applicationContext)

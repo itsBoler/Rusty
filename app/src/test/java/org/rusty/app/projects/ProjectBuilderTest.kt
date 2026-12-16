@@ -2,7 +2,9 @@ package org.rusty.app.projects
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -83,5 +85,30 @@ class ProjectBuilderTest {
             ProjectBuilder.lockFingerprintOf(lock("a", "0.20.1")),
             ProjectBuilder.lockFingerprintOf(lock("a", "0.20.2")),
         )
+    }
+
+    @Test
+    fun warmUpMarkerGatesNeedsWarmUpIndependentlyOfTheCacheKey() {
+        val filesDir = tmp.newFolder("files")
+        val triple = "x86_64-linux-android"
+        val key = "format=v1;rustc=1.100.1;sdk=abc;lock=def"
+
+        // No marker yet -> pending.
+        assertTrue(ProjectBuilder.needsWarmUp(filesDir, triple, key))
+
+        // Stamping the display key must NOT mark the warm-up complete.
+        ProjectBuilder.targetDir(filesDir).mkdirs()
+        File(ProjectBuilder.targetDir(filesDir), ".rusty-cache-key").writeText(key)
+        assertTrue(ProjectBuilder.needsWarmUp(filesDir, triple, key))
+
+        // Marker for this key + the warm-up artifact -> complete.
+        ProjectBuilder.markWarmUpComplete(filesDir, key)
+        assertTrue("artifact missing, still pending", ProjectBuilder.needsWarmUp(filesDir, triple, key))
+        val libDir = File(ProjectBuilder.targetDir(filesDir), "$triple/debug").apply { mkdirs() }
+        File(libDir, "libwarmup.so").writeText("ELF")
+        assertFalse(ProjectBuilder.needsWarmUp(filesDir, triple, key))
+
+        // A changed key is pending again.
+        assertTrue(ProjectBuilder.needsWarmUp(filesDir, triple, "$key;extra"))
     }
 }

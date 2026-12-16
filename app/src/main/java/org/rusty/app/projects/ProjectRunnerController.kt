@@ -152,14 +152,19 @@ class ProjectRunnerController(private val context: Context) {
         _phaseTiming.value = result.output.lineSequence().firstOrNull { it.startsWith("phase timing") }
     }
 
-    /** Persist a slow build (>5 crates recompiled) with what was rebuilt and why. */
+    /** Persist a slow build (>5 crates, or any SDK crate) with what was rebuilt and why. */
     private fun recordSlowBuild(
         project: ProjectManager.Project,
         result: BuildResult,
         startedAt: Long,
         reason: String,
     ) {
-        if (result.compiled <= WarmUp.SLOW_BUILD_CRATES) return
+        val sdkCrates = WarmUp.sdkCrates()
+        val sdkTimes = sdkCrates
+            .mapNotNull { name -> result.crateMillis[name]?.let { "$name=${it}ms" } }
+            .joinToString(",")
+        val sdkRebuilt = result.compiledCrates.any { it in sdkCrates }
+        if (result.compiled <= WarmUp.SLOW_BUILD_CRATES && !sdkRebuilt) return
         DiagnosticsStore.appendSlowBuild(
             context,
             SlowBuild(
@@ -173,6 +178,7 @@ class ProjectRunnerController(private val context: Context) {
                 reason = reason,
                 crates = result.compiledCrates,
                 dirty = result.fingerprintDirty,
+                sdkTimes = sdkTimes,
             ),
         )
     }

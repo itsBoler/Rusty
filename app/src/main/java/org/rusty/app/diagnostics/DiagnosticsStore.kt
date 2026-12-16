@@ -39,6 +39,8 @@ data class SlowBuild(
     val reason: String,
     val crates: List<String>,
     val dirty: List<String> = emptyList(),
+    /** Approximate per-crate compile times for the SDK crates (e.g. "rusty=810ms"). */
+    val sdkTimes: String = "",
 )
 
 /**
@@ -75,16 +77,13 @@ object DiagnosticsStore {
         val file = cacheFile(context)
         file.parentFile?.mkdirs()
         val existing = if (file.isFile) file.readLines() else emptyList()
-        if (!cleared) {
-            // Don't flood history with repeated "kept" for the same key/version; a clear
-            // event, a retry, and the first check per version are the interesting ones.
-            val last = existing.lastOrNull()?.let { parseCacheLine(it) }
-            if (last != null && !last.cleared && last.newKey == newKey &&
-                last.appVersion == BuildConfig.VERSION_NAME &&
-                (last.reason == reason || reason == "key unchanged")
-            ) {
-                return
-            }
+        // Dedupe identical decisions (same key + reason + app version) so repeated startup
+        // checks and a still-pending change do not spam the history.
+        val last = existing.lastOrNull()?.let { parseCacheLine(it) }
+        if (last != null && last.newKey == newKey && last.reason == reason &&
+            last.appVersion == BuildConfig.VERSION_NAME && last.cleared == cleared
+        ) {
+            return
         }
         val kept = (existing + line).takeLast(MAX_CACHE_ENTRIES)
         file.writeText(kept.joinToString("\n") + "\n")
@@ -156,6 +155,7 @@ object DiagnosticsStore {
             sanitize(record.reason),
             record.crates.joinToString(",") { sanitize(it) },
             record.dirty.joinToString(" || ") { sanitize(it) },
+            sanitize(record.sdkTimes),
         ).joinToString("\t")
         val file = slowFile(context)
         file.parentFile?.mkdirs()
@@ -184,6 +184,7 @@ object DiagnosticsStore {
             reason = p[8],
             crates = p[9].split(",").map { it.trim() }.filter { it.isNotEmpty() },
             dirty = p.getOrNull(10)?.split(" || ")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+            sdkTimes = p.getOrNull(11).orEmpty(),
         )
     }
 
@@ -200,7 +201,7 @@ object DiagnosticsStore {
             appendLine("  (none)")
         } else {
             decisions.forEach { d ->
-                val verdict = if (d.cleared) "CLEARED" else "kept"
+                val verdict = cacheVerdict(d)
                 val old = d.oldKey ?: "none"
                 appendLine(
                     "  ${formatTime(d.timestampMs)} [app ${d.appVersion}] $verdict " +
@@ -235,9 +236,17 @@ object DiagnosticsStore {
                         "wall=${s.durationMs}ms cargo=${s.cargoMs}ms (${s.reason})",
                 )
                 if (s.crates.isNotEmpty()) appendLine("    crates: ${s.crates.joinToString(", ")}")
+                if (s.sdkTimes.isNotEmpty()) appendLine("    sdk times: ${s.sdkTimes}")
                 s.dirty.take(8).forEach { appendLine("    dirty: $it") }
             }
         }
+    }
+
+    /** Human label for a cache decision (kept / changed / CLEARED). */
+    fun cacheVerdict(d: CacheDecision): String = when {
+        d.cleared -> "CLEARED"
+        d.reason == "key unchanged" -> "kept"
+        else -> "changed"
     }
 
     fun formatTime(ms: Long): String {

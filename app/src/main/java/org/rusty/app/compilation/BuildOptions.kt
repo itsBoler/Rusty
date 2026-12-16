@@ -5,4 +5,12 @@ object BuildOptions {
     /** Parallel jobs passed to cargo as `-j N`; `0` means cargo's default (one per CPU). */
     @Volatile
     var jobs: Int = 0
+
+    /**
+     * Capture cargo's fingerprint trace (`CARGO_LOG=…fingerprint=trace`). Off by default:
+     * the trace is enormous and is only useful for diagnosing cache misses. Even when on,
+     * trace lines are filtered out of the log and only capped "dirty" reasons are kept.
+     */
+    @Volatile
+    var fingerprintTrace: Boolean = false
 }
