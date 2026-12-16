@@ -227,6 +227,12 @@ class Builder(
             stderr.append(line)
         }
 
+        /** Log-only variants for the `cargo fetch` phase (not parsed as build diagnostics). */
+        fun logStdout(line: String) = stdout.append(line)
+        fun logStderr(line: String) {
+            if (!isFingerprintTrace(line)) stderr.append(line)
+        }
+
         fun diagnostics(): List<Diagnostic> = diagnostics.toList()
         fun crateMillis(): Map<String, Long> = LinkedHashMap(crateMillis)
         fun stdoutText(): String = stdout.toString()
@@ -282,7 +288,11 @@ class Builder(
 
         // 2. Online build (needs the network).
         val fetchStart = System.currentTimeMillis()
-        runner.run(CargoCommand.fetchArgv(env), CargoCommand.environment(env), crateDir, outputSink)
+        val fetchSink = object : OutputSink {
+            override fun stdout(line: String) = sink.logStdout(line)
+            override fun stderr(line: String) = sink.logStderr(line)
+        }
+        runner.run(CargoCommand.fetchArgv(env), CargoCommand.environment(env), crateDir, fetchSink)
         val fetchMs = System.currentTimeMillis() - fetchStart
 
         val buildStart = System.currentTimeMillis()
