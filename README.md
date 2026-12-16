@@ -142,11 +142,13 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   build started meanwhile reports **waiting for warm-up**.
 - **Cache key from real inputs:** the shared cache is keyed by rustc version, template
   profile, cache format and a **SHA-256 of the vendored SDK crates** (manifests + sources),
-  plus the resolved registry dependency set from the canonical lock. On a key change the
-  warm-up runs automatically (the target is kept unless the cache format changed, so only
-  dirty units recompile). A **canonical dependency lock** (`graphics.lock`) is seeded into
-  every graphics project so new projects resolve the same crate versions as the warm-up,
-  instead of drifting to a different `wgpu` patch set and recompiling everything.
+  plus the resolved registry dependency set from the canonical lock. **Warm-up completion
+  is tracked separately** (a marker written only after a successful warm-up or graphics
+  build for that key), so a low-battery or interrupted warm-up stays pending and the next
+  graphics build waits for it instead of silently paying the cold build. A **canonical
+  dependency lock** (`graphics.lock`) is seeded into every graphics project so new projects
+  resolve the same crate versions as the warm-up, instead of drifting to a different `wgpu`
+  patch set and recompiling everything.
 - **Offline builds:** once a project has a `Cargo.lock` and its crates are in the
   registry cache, builds run with `--offline` (no network) and the log says so; if
   something is missing the build falls back to a network build (with a note), and a
@@ -154,14 +156,20 @@ same release), and installs atomically. Debug builds don't embed the URL; use
 - **Warm-up progress:** while the warm-up runs the home shows
   **Preparing graphics… N/62** with a progress bar; a graphics build started meanwhile
   shows **Waiting for warm-up…** and waits rather than paying the cold build.
+- **Bounded build output:** the runner streams cargo line-by-line and retains only bounded
+  tails (1 MB per stream); diagnostics/counters are parsed incrementally. Cargo's
+  fingerprint trace is **off by default** (debug-only) and, when on, is filtered so it
+  never reaches the log — a trace-heavy warm-up can no longer OOM the app.
 - **Diagnostics (release builds):** a **Diagnostics** screen (home → Diagnostics) shows
   the app version, rustc version, template profile, the derived and stored cache keys,
-  cache size; the persisted **cache-decision history** (kept/cleared/retry with old→new
-  key, timestamp and app version, last ~20); the last warm-up (wall + cargo time,
-  compiled/fresh); **slow builds** (>5 crates) with the recompiled crate names and reason;
-  and **Clear build cache / Retry warm-up / Copy / Share diagnostics** actions. Each build
-  log starts with a `cache: kept|cleared` line above the `phase timing` line and the
-  compiler output.
+  whether a warm-up is pending, cache size; the persisted **cache-decision history**
+  (kept/changed/cleared/retry with old→new key, timestamp and app version, last ~20); the
+  last warm-up (wall + cargo time, compiled/fresh); **slow builds** (>5 crates or any SDK
+  crate) with the recompiled crate names, reason and approximate SDK crate times;
+  **last exits / crashes** (ApplicationExitInfo + uncaught stack traces); and **Clear build
+  cache / Retry warm-up / Copy / Share diagnostics** actions (all off the UI thread, with a
+  visible failure state). Each build log starts with a `cache: …` line above the `phase
+  timing` line and the compiler output.
 - **Structured diagnostics:** compiler messages are parsed into an error/warning list
   with `file:line:column`; tapping an entry jumps the editor to that spot (the whole
   error span is selected). The raw JSON log is hidden behind a **Raw log** toggle

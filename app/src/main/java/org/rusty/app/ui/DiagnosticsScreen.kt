@@ -33,8 +33,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.rusty.app.BuildConfig
+import org.rusty.app.diagnostics.CrashStore
 import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.projects.ProjectManager
@@ -58,6 +61,8 @@ fun DiagnosticsScreen(
     var confirmClear by remember { mutableStateOf(false) }
     val warming by WarmUpState.running.collectAsState()
     val compiledSoFar by WarmUpState.compiled.collectAsState()
+    val warmFailed by WarmUpState.failed.collectAsState()
+    val warmLog by WarmUpState.log.collectAsState()
 
     val abi = ToolchainManager.abiFor(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
     val installed = abi?.let {
@@ -70,11 +75,18 @@ fun DiagnosticsScreen(
         installed?.let { ProjectBuilder.cacheKey(context, it) } ?: "n/a"
     }
     val storedKey = remember(refresh) { ProjectBuilder.storedKey(context) ?: "(none)" }
+    val warmPending = remember(refresh, installed) {
+        installed?.let { ProjectBuilder.needsWarmUp(context, it) } ?: false
+    }
     val cacheSize = remember(refresh) { humanBytes(ProjectBuilder.cacheSizeBytes(context)) }
     val decisions = remember(refresh) { DiagnosticsStore.readCacheDecisions(context) }
     val lastWarmUp = remember(refresh) { DiagnosticsStore.readWarmUp(context) }
     val slowBuilds = remember(refresh) { DiagnosticsStore.readSlowBuilds(context) }
-    val fullText = remember(refresh) { DiagnosticsStore.summaryText(context) }
+    val exits = remember(refresh) { CrashStore.readExits(context) }
+    val crashes = remember(refresh) { CrashStore.readCrashes(context) }
+    val fullText = remember(refresh) {
+        DiagnosticsStore.summaryText(context) + "\n" + CrashStore.summaryText(context)
+    }
 
     fun rerunWarmUp(force: Boolean) {
         val tc = installed ?: return
@@ -98,15 +110,23 @@ fun DiagnosticsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
-                    ProjectBuilder.targetDir(context).deleteRecursively()
-                    DiagnosticsStore.appendCacheDecision(
-                        context,
-                        cleared = true,
-                        oldKey = storedKey,
-                        newKey = cacheKey,
-                        reason = "cleared by user (diagnostics)",
-                    )
-                    rerunWarmUp(force = true)
+                    scope.launch {
+                        // Deleting a large cache and warming must never run on the UI thread.
+                        withContext(Dispatchers.IO) {
+                            ProjectBuilder.targetDir(context).deleteRecursively()
+                            DiagnosticsStore.appendCacheDecision(
+                                context,
+                                cleared = true,
+                                oldKey = storedKey,
+                                newKey = cacheKey,
+                                reason = "cleared by user (diagnostics)",
+                            )
+                        }
+                        installed?.let {
+                            WarmUp.runNow(context, it, force = true, ignoreBattery = true)
+                        }
+                        refresh++
+                    }
                 }) { Text("Clear") }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
@@ -119,13 +139,20 @@ fun DiagnosticsScreen(
             Text("Diagnostics", style = MaterialTheme.typography.titleLarge)
         }
         Text(
-            if (warming) {
-                "Status: preparing graphics… $compiledSoFar/${WarmUpState.EXPECTED_CRATES}"
-            } else {
-                "Status: idle"
+            when {
+                warming -> "Status: preparing graphics… $compiledSoFar/${WarmUpState.EXPECTED_CRATES}"
+                warmFailed -> "Status: warm-up FAILED — see the log below"
+                else -> "Status: idle"
             },
             style = MaterialTheme.typography.labelSmall,
+            color = if (warmFailed && !warming) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val warmLogTail = remember(warmLog, warming) { warmLog.trim().lines().takeLast(3) }
+        if (warmLogTail.isNotEmpty()) {
+            warmLogTail.forEach {
+                Text(it, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+            }
+        }
 
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
@@ -135,6 +162,7 @@ fun DiagnosticsScreen(
             Info("Template profile", profile)
             Info("Cache key (derived)", cacheKey)
             Info("Cache key (stored)", storedKey)
+            Info("Warm-up pending", if (warmPending) "yes (will run before the first graphics build)" else "no")
             Info("Cache size", cacheSize)
             Info("Cache dir", ProjectBuilder.targetDir(context).absolutePath)
             Info("Dependency lock", ProjectBuilder.graphicsLock(context).absolutePath)
@@ -146,7 +174,7 @@ fun DiagnosticsScreen(
                 Text("(none yet)", style = MaterialTheme.typography.bodySmall)
             } else {
                 decisions.forEach { d ->
-                    val verdict = if (d.cleared) "CLEARED" else "kept"
+                    val verdict = DiagnosticsStore.cacheVerdict(d)
                     Text(
                         "${DiagnosticsStore.formatTime(d.timestampMs)} [${d.appVersion}] $verdict " +
                             "old=${d.oldKey ?: "none"} -> ${d.newKey} (${d.reason})",
@@ -197,6 +225,13 @@ fun DiagnosticsScreen(
                             fontFamily = FontFamily.Monospace,
                         )
                     }
+                    if (s.sdkTimes.isNotEmpty()) {
+                        Text(
+                            "  sdk times: ${s.sdkTimes}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
                     s.dirty.take(6).forEach { line ->
                         Text(
                             "  dirty: $line",
@@ -206,12 +241,46 @@ fun DiagnosticsScreen(
                     }
                 }
             }
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Text("Last exits / crashes (most recent last)", style = MaterialTheme.typography.titleSmall)
+            if (exits.isEmpty()) {
+                Text("(no exits recorded)", style = MaterialTheme.typography.bodySmall)
+            } else {
+                exits.takeLast(6).forEach { e ->
+                    Text(
+                        "${DiagnosticsStore.formatTime(e.timestampMs)} ${e.processName} " +
+                            "reason=${e.reason} status=${e.status} importance=${e.importance}" +
+                            if (e.description.isNotEmpty()) " — ${e.description}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (e.reason.contains("crash") || e.reason == "anr") {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+            if (crashes.isNotBlank()) {
+                Text(
+                    crashes.trim().lines().takeLast(12).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
 
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { confirmClear = true }) { Text("Clear build cache") }
-            OutlinedButton(onClick = { rerunWarmUp(force = true) }) { Text("Retry warm-up") }
+            OutlinedButton(onClick = { confirmClear = true }, enabled = !warming) {
+                Text("Clear build cache")
+            }
+            OutlinedButton(onClick = { rerunWarmUp(force = true) }, enabled = !warming) {
+                Text("Retry warm-up")
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

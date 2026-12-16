@@ -30,10 +30,15 @@ stdin forwarding, compile/run duration, as-you-type word autocomplete.
 
 **v0.2.6 cache correctness:** the graphics cache key is now derived from real inputs
 (SHA-256 of the vendored SDK crates + rustc/profile/format) and a canonical dependency
-lock pins the resolved versions across projects. A key change clears the cache and runs
-the warm-up automatically (with progress, and a build waits for it) instead of letting
-the first user build pay. Slow builds (>5 crates) are recorded with crates and reasons;
-warm-up counts include the whole build.
+lock pins the resolved versions across projects. Slow builds (>5 crates) are recorded with
+crates and reasons; warm-up counts include the whole build.
+
+**v0.2.7 warm-up/crash hardening (CI-verified, device pending):** warm-up completion is a
+per-key marker written only after a successful build, so a skipped/interrupted warm-up
+stays pending and the next graphics build waits for it; build output is bounded and cargo's
+fingerprint trace is debug-only (no more OOM); Diagnostics records slow builds with SDK
+crate times plus the last process exits/uncaught exceptions; Retry/Clear run off the UI
+thread with a visible failure state.
 
 **Known gaps:**
 

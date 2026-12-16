@@ -14,13 +14,13 @@ import org.rusty.app.toolchain.WarmUpState
 /**
  * The single build path used by both normal project builds and the warm-up, so the
  * shared cache is written and keyed identically. Also records cache decisions (for the
- * Diagnostics screen) and prepends a `cache: kept/cleared` line to the build log.
+ * Diagnostics screen) and prepends a `cache: kept|changed|cleared` line to the build log.
  *
- * The cache key is derived from the **real inputs**: rustc version, template profile,
- * and a SHA-256 of the vendored SDK crates (`Cargo.toml` + `src/`). That is what makes
- * an app update that changes the SDK invalidate the cache instead of silently reusing
- * stale artifacts. Dependency versions are pinned separately by the canonical
- * [graphicsLock] so every graphics project resolves the same set as the warm-up.
+ * The key is derived from the **real inputs**: rustc version, template profile, a SHA-256
+ * of the vendored SDK crates, and the canonical lock's resolved registry dependency set.
+ * Warm-up completion is tracked separately by [WARM_MARKER] (written only after a
+ * successful warm-up or graphics build), so stamping the key can never make a pending
+ * warm-up look satisfied.
  */
 object ProjectBuilder {
 
@@ -35,11 +35,15 @@ object ProjectBuilder {
     )
 
     private val SDK_CRATES = listOf("rusty-abi", "rusty-wrapper", "rusty")
+    private const val KEY_FILE = ".rusty-cache-key"
+    private const val WARM_MARKER = ".rusty-warm-key"
 
-    fun targetDir(context: Context): File = File(context.filesDir, "rusty/target")
+    fun targetDir(context: Context): File = targetDir(context.filesDir)
+    fun targetDir(filesDir: File): File = File(filesDir, "rusty/target")
 
     /** Canonical dependency set shared by every graphics project (seeded/promoted). */
-    fun graphicsLock(context: Context): File = File(context.filesDir, "rusty/graphics.lock")
+    fun graphicsLock(context: Context): File = graphicsLock(context.filesDir)
+    fun graphicsLock(filesDir: File): File = File(filesDir, "rusty/graphics.lock")
 
     /** SHA-256 of the SDK crates' manifests and sources (changes whenever the SDK changes). */
     fun sdkFingerprint(toolchain: ToolchainManager.Installed): String {
@@ -63,21 +67,14 @@ object ProjectBuilder {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /**
-     * SHA-256 of the canonical graphics lock's **resolved dependency set** (registry/git
-     * packages only), or null if the lock does not exist yet.
-     *
-     * The root package and path dependencies are deliberately excluded: `Cargo.lock`
-     * contains the project's own name, so hashing the whole file would change the key for
-     * every project and oscillate. Path-dependency content is covered by [sdkFingerprint].
-     */
+    /** SHA-256 of the canonical lock's resolved dependency set, or null if absent. */
     fun lockFingerprint(context: Context): String? {
         val lock = graphicsLock(context)
         if (!lock.isFile) return null
         return lockFingerprintOf(lock.readText())
     }
 
-    /** Pure normalization of a `Cargo.lock` body (testable without a Context). */
+    /** Pure normalization of a `Cargo.lock` body (registry/git packages only). */
     fun lockFingerprintOf(lockText: String): String {
         val blocks = lockText.split(Regex("(?m)^\\[\\[package\\]\\][ \\t]*$"))
         val deps = blocks.drop(1).mapNotNull { block ->
@@ -98,7 +95,7 @@ object ProjectBuilder {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** The cache key: real build inputs only (no hand-maintained profile constants beyond format). */
+    /** The cache key: real build inputs only. */
     fun cacheKey(context: Context, toolchain: ToolchainManager.Installed): String {
         val sdk = sdkFingerprint(toolchain).take(16)
         val lock = lockFingerprint(context)?.take(16) ?: "none"
@@ -106,15 +103,39 @@ object ProjectBuilder {
             "profile=${ProjectManager.CACHE_PROFILE_KEY};sdk=$sdk;lock=$lock"
     }
 
-    fun storedKey(context: Context): String? {
-        val keyFile = File(targetDir(context), ".rusty-cache-key")
+    fun storedKey(context: Context): String? = storedKey(context.filesDir)
+    fun storedKey(filesDir: File): String? {
+        val keyFile = File(targetDir(filesDir), KEY_FILE)
         return if (keyFile.isFile) keyFile.readText().trim() else null
     }
 
-    /**
-     * Bring the installed SDK current and seed the canonical dependency lock, before any
-     * key calculation or build. Safe to call repeatedly.
-     */
+    /** Record that the warm-up completed for [key] (written only after a successful build). */
+    fun markWarmUpComplete(filesDir: File, key: String) {
+        val dir = targetDir(filesDir)
+        dir.mkdirs()
+        File(dir, WARM_MARKER).writeText(key)
+    }
+
+    fun warmUpComplete(filesDir: File, key: String): Boolean {
+        val marker = File(targetDir(filesDir), WARM_MARKER)
+        return marker.isFile && marker.readText().trim() == key
+    }
+
+    /** True until a successful warm-up/graphics build has completed for the current key. */
+    fun needsWarmUp(
+        filesDir: File,
+        triple: String,
+        key: String,
+        warmUpLibName: String = "libwarmup.so",
+    ): Boolean {
+        if (!warmUpComplete(filesDir, key)) return true
+        return !File(targetDir(filesDir), "$triple/debug/$warmUpLibName").isFile
+    }
+
+    fun needsWarmUp(context: Context, toolchain: ToolchainManager.Installed): Boolean =
+        needsWarmUp(context.filesDir, toolchain.triple, cacheKey(context, toolchain))
+
+    /** Bring the installed SDK current and seed the canonical dependency lock. */
     fun prepareGraphics(
         context: Context,
         toolchain: ToolchainManager.Installed,
@@ -124,11 +145,7 @@ object ProjectBuilder {
         ensureGraphicsLock(context, project)
     }
 
-    /**
-     * Make [project] use the canonical dependency set. If no canonical lock exists yet,
-     * promote the project's existing lock; otherwise overwrite the project lock so a new
-     * (or previously resolved) project cannot drift to a different wgpu patch set.
-     */
+    /** Seed [project] with the canonical lock (or promote the project's lock canonically). */
     fun ensureGraphicsLock(context: Context, project: ProjectManager.Project) {
         val canonical = graphicsLock(context)
         val projectLock = File(project.dir, "Cargo.lock")
@@ -155,19 +172,10 @@ object ProjectBuilder {
         }
     }
 
-    /** True when a warm-up build is needed (key changed or its artifacts are gone). */
-    fun needsWarmUp(context: Context, toolchain: ToolchainManager.Installed): Boolean {
-        if (storedKey(context) != cacheKey(context, toolchain)) return true
-        val warmupLib = File(targetDir(context), "${toolchain.triple}/debug/libwarmup.so")
-        return !warmupLib.isFile
+    fun cacheSizeBytes(context: Context): Long {
+        val dir = targetDir(context)
+        return if (!dir.exists()) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
-
-    fun cacheSizeBytes(context: Context): Long =
-        if (!targetDir(context).exists()) {
-            0L
-        } else {
-            targetDir(context).walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        }
 
     fun build(
         context: Context,
@@ -205,10 +213,11 @@ object ProjectBuilder {
         )
         val result = Builder(env).compile(project.dir, project.name.replace('-', '_'), onCompiling)
         if (project.kind == ProjectManager.Kind.Graphics) {
-            // Lock the dependency set and re-stamp the key: the build may have created the
-            // lock (first run) or updated it, and the target now matches it.
+            // Lock the dependency set, re-stamp the key, and — only on success — record that
+            // the warm-up is complete for this key.
             promoteGraphicsLock(context, project)
             stampKey(context, toolchain)
+            if (result.success) markWarmUpComplete(context.filesDir, cacheKey(context, toolchain))
         }
         val cacheLine = when {
             !cache.changed -> "cache: kept (${cache.key})\n"
@@ -222,38 +231,22 @@ object ProjectBuilder {
     }
 
     /**
-     * Stamp the shared cache with the derived key. On a mismatch (SDK changed, profile or
-     * format changed) the cache is cleared so stale artifacts are never reused. The
-     * decision is logged and persisted for the Diagnostics screen.
+     * Stamp the display key. A non-format change does **not** wipe the target (cargo
+     * rebuilds dirty units); only an incompatible format does. This never affects
+     * [needsWarmUp], which is driven by the warm-up marker.
      */
-    fun ensureCacheKey(
-        context: Context,
-        toolchain: ToolchainManager.Installed,
-    ): CacheKeyResult {
+    fun ensureCacheKey(context: Context, toolchain: ToolchainManager.Installed): CacheKeyResult {
         val dir = targetDir(context)
-        val keyFile = File(dir, ".rusty-cache-key")
+        val keyFile = File(dir, KEY_FILE)
         val key = cacheKey(context, toolchain)
         val old = if (keyFile.isFile) keyFile.readText().trim() else null
         if (old == key) {
             WarmUpState.append("cache kept (key=$key)")
             DiagnosticsStore.appendCacheDecision(
-                context,
-                cleared = false,
-                oldKey = old,
-                newKey = key,
-                reason = "key unchanged",
+                context, cleared = false, oldKey = old, newKey = key, reason = "key unchanged",
             )
-            return CacheKeyResult(
-                cleared = false,
-                changed = false,
-                key = key,
-                oldKey = old,
-                summary = "kept",
-            )
+            return CacheKeyResult(false, false, key, old, "kept")
         }
-        // Only wipe on an incompatible cache format/invocation. For SDK/lock/toolchain
-        // changes, cargo's own fingerprints rebuild the dirty units; wiping would throw
-        // away valid artifacts (and make every update pay a full rebuild).
         val oldFormat = old?.let {
             it.substringAfter("format=", "").substringBefore(";").ifEmpty { null }
         }
@@ -266,28 +259,20 @@ object ProjectBuilder {
         if (formatChanged) dir.deleteRecursively()
         dir.mkdirs()
         keyFile.writeText(key)
-        WarmUpState.append("cache ${if (formatChanged) "cleared" else "changed"} " +
-            "(old=${old ?: "none"} -> new=$key; $reason)")
+        WarmUpState.append(
+            "cache ${if (formatChanged) "cleared" else "changed"} " +
+                "(old=${old ?: "none"} -> new=$key; $reason)",
+        )
         DiagnosticsStore.appendCacheDecision(
-            context,
-            cleared = formatChanged,
-            oldKey = old,
-            newKey = key,
-            reason = reason,
+            context, cleared = formatChanged, oldKey = old, newKey = key, reason = reason,
         )
-        return CacheKeyResult(
-            cleared = formatChanged,
-            changed = true,
-            key = key,
-            oldKey = old,
-            summary = if (formatChanged) "cleared" else "changed",
-        )
+        return CacheKeyResult(formatChanged, true, key, old, if (formatChanged) "cleared" else "changed")
     }
 
-    /** Write the current key without clearing (used after a build settled the lock). */
+    /** Write the current key without wiping (used after a build settled the lock). */
     fun stampKey(context: Context, toolchain: ToolchainManager.Installed) {
         val dir = targetDir(context)
         dir.mkdirs()
-        File(dir, ".rusty-cache-key").writeText(cacheKey(context, toolchain))
+        File(dir, KEY_FILE).writeText(cacheKey(context, toolchain))
     }
 }
