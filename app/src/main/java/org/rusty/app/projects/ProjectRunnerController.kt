@@ -64,20 +64,22 @@ class ProjectRunnerController(private val context: Context) {
         return ToolchainManager(validationBase, abi).installedOrNull()
     }
 
-    fun save(project: ProjectManager.Project, source: String) {
-        project.mainRs.parentFile?.mkdirs()
-        project.mainRs.writeText(source)
+    /**
+     * Save helpers for the editor: the current file is written by [ProjectManager]; the
+     * runner only refreshes the generated wrapper before a build.
+     */
+    fun prepare(project: ProjectManager.Project) {
         // Keep the generated wrapper current (adds panic catching to older projects).
         ProjectManager.ensureWrapper(project)
     }
 
-    fun run(project: ProjectManager.Project, source: String) {
+    fun run(project: ProjectManager.Project) {
         val toolchain = toolchain()
         if (toolchain == null) {
             _status.value = "Toolchain not installed (open Developer: Phase 2.5 validation to install it)"
             return
         }
-        save(project, source)
+        prepare(project)
         _output.value = ""
         _diagnostics.value = emptyList()
         _phaseTiming.value = null
@@ -217,13 +219,13 @@ class ProjectRunnerController(private val context: Context) {
      * otherwise stale — the warm-up is run **inline** so the user's first build is not the
      * one that compiles wgpu from scratch. A build started while a warm-up runs waits for it.
      */
-    fun runGraphics(project: ProjectManager.Project, source: String) {
+    fun runGraphics(project: ProjectManager.Project) {
         val toolchain = toolchain()
         if (toolchain == null) {
             _status.value = "Toolchain not installed (open Developer: Phase 2.5 validation to install it)"
             return
         }
-        save(project, source)
+        prepare(project)
         _output.value = ""
         _diagnostics.value = emptyList()
         _phaseTiming.value = null

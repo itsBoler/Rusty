@@ -20,6 +20,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -96,9 +99,67 @@ fun EditorScreen(
         runner.consumeGraphicsLaunch()
     }
     val highlight = remember { RustSyntaxHighlight() }
+    val isGraphics = project.kind == ProjectManager.Kind.Graphics
+    var files by remember(project) { mutableStateOf(manager.listFiles(project)) }
+    var currentPath by remember(project) { mutableStateOf("src/main.rs") }
     var editor by remember(project) {
-        mutableStateOf(TextFieldValue(manager.readMain(project)))
+        mutableStateOf(TextFieldValue(manager.readFile(project, currentPath)))
     }
+    var notice by remember(project) { mutableStateOf("") }
+    var fileMenu by remember { mutableStateOf(false) }
+    var showNewFile by remember { mutableStateOf(false) }
+    var newFileName by remember { mutableStateOf("") }
+    var showRename by remember { mutableStateOf(false) }
+    var renameName by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    fun refreshFiles() {
+        files = manager.listFiles(project)
+    }
+
+    /** Write the current buffer; returns false (and shows a notice) if it can't. */
+    fun saveCurrent(): Boolean = runCatching {
+        manager.writeFile(project, currentPath, editor.text)
+        notice = "saved $currentPath"
+        true
+    }.getOrElse {
+        notice = "save failed: ${it.message}"
+        false
+    }
+
+    /** Auto-save the current buffer, then load [path] (optionally selecting [selection]). */
+    fun loadFile(path: String, selection: TextRange? = null) {
+        if (path != currentPath) saveCurrent()
+        currentPath = path
+        val text = runCatching { manager.readFile(project, path) }.getOrElse { "" }
+        editor = TextFieldValue(text, selection = selection ?: TextRange(0))
+    }
+
+    /** Open the file a diagnostic refers to and select its span. */
+    fun openDiagnostic(diag: org.rusty.app.compilation.Diagnostic) {
+        val path = manager.diagnosticPath(project, diag.file) ?: return
+        if (path != currentPath) saveCurrent()
+        currentPath = path
+        val text = runCatching { manager.readFile(project, path) }.getOrElse { editor.text }
+        val start = EditorLogic.offsetOf(text, diag.line ?: 1, diag.column ?: 1)
+        val end = if (diag.endLine != null) {
+            EditorLogic.offsetOf(text, diag.endLine, diag.endColumn ?: 1)
+        } else {
+            start
+        }
+        editor = TextFieldValue(text, selection = TextRange(start, maxOf(start, end)))
+    }
+
+    fun saveAndRun() {
+        if (!saveCurrent()) return
+        if (isGraphics) runner.runGraphics(project) else runner.run(project)
+    }
+
+    fun asRsPath(name: String): String {
+        val trimmed = name.trim()
+        return "src/" + if (trimmed.endsWith(".rs")) trimmed else "$trimmed.rs"
+    }
+
     val vScroll = rememberScrollState()
     val hScroll = rememberScrollState()
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -114,6 +175,145 @@ fun EditorScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Back") }
             Text(project.name, style = MaterialTheme.typography.titleLarge)
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box {
+                OutlinedButton(onClick = { fileMenu = true }) {
+                    Text(currentPath, fontFamily = FontFamily.Monospace)
+                }
+                DropdownMenu(expanded = fileMenu, onDismissRequest = { fileMenu = false }) {
+                    files.forEach { path ->
+                        DropdownMenuItem(
+                            text = { Text(path, fontFamily = FontFamily.Monospace) },
+                            onClick = {
+                                fileMenu = false
+                                loadFile(path)
+                            },
+                        )
+                    }
+                }
+            }
+            TextButton(onClick = {
+                newFileName = ""
+                showNewFile = true
+            }) { Text("New") }
+            TextButton(
+                onClick = {
+                    renameName = currentPath.substringAfterLast('/')
+                    showRename = true
+                },
+                enabled = !manager.isProtected(currentPath),
+            ) { Text("Rename") }
+            TextButton(
+                onClick = { confirmDelete = true },
+                enabled = !manager.isProtected(currentPath),
+            ) { Text("Delete") }
+            TextButton(onClick = { saveCurrent() }) { Text("Save") }
+        }
+        if (currentPath == "Cargo.toml") {
+            Text(
+                "Editing Cargo.toml — a bad manifest fails the build. Adding a dependency " +
+                    "needs network on the next build.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (notice.isNotEmpty()) {
+            Text(notice, style = MaterialTheme.typography.labelSmall)
+        }
+
+        if (showNewFile) {
+            AlertDialog(
+                onDismissRequest = { showNewFile = false },
+                title = { Text("New source file") },
+                text = {
+                    OutlinedTextField(
+                        value = newFileName,
+                        onValueChange = { newFileName = it },
+                        label = { Text("name  →  src/<name>.rs") },
+                        singleLine = true,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (newFileName.isBlank()) {
+                            notice = "enter a file name"
+                            return@TextButton
+                        }
+                        val rel = asRsPath(newFileName)
+                        runCatching { manager.createFile(project, rel) }
+                            .onSuccess {
+                                showNewFile = false
+                                notice = "created $rel"
+                                refreshFiles()
+                                loadFile(rel)
+                            }
+                            .onFailure { notice = "create failed: ${it.message}" }
+                    }) { Text("Create") }
+                },
+                dismissButton = { TextButton(onClick = { showNewFile = false }) { Text("Cancel") } },
+            )
+        }
+        if (showRename) {
+            AlertDialog(
+                onDismissRequest = { showRename = false },
+                title = { Text("Rename $currentPath") },
+                text = {
+                    OutlinedTextField(
+                        value = renameName,
+                        onValueChange = { renameName = it },
+                        label = { Text("new name  →  src/<name>.rs") },
+                        singleLine = true,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (renameName.isBlank()) {
+                            notice = "enter a file name"
+                            return@TextButton
+                        }
+                        val rel = asRsPath(renameName)
+                        runCatching { manager.renameFile(project, currentPath, rel) }
+                            .onSuccess { newPath ->
+                                showRename = false
+                                notice = "renamed to $newPath"
+                                // Do not auto-save the old path here (it no longer exists).
+                                currentPath = newPath
+                                editor = TextFieldValue(manager.readFile(project, newPath))
+                                refreshFiles()
+                            }
+                            .onFailure { notice = "rename failed: ${it.message}" }
+                    }) { Text("Rename") }
+                },
+                dismissButton = { TextButton(onClick = { showRename = false }) { Text("Cancel") } },
+            )
+        }
+        if (confirmDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete $currentPath?") },
+                text = { Text("This cannot be undone.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        runCatching { manager.deleteFile(project, currentPath) }
+                            .onSuccess {
+                                confirmDelete = false
+                                notice = "deleted $currentPath"
+                                currentPath = "src/main.rs"
+                                editor = TextFieldValue(manager.readFile(project, "src/main.rs"))
+                                refreshFiles()
+                            }
+                            .onFailure { notice = "delete failed: ${it.message}" }
+                    }) { Text("Delete") }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -259,16 +459,8 @@ fun EditorScreen(
         }
 
         Spacer(Modifier.height(8.dp))
-        val isGraphics = project.kind == ProjectManager.Kind.Graphics
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                if (isGraphics) {
-                    runner.runGraphics(project, editor.text)
-                } else {
-                    runner.save(project, editor.text)
-                    runner.run(project, editor.text)
-                }
-            }) {
+            Button(onClick = { saveAndRun() }) {
                 Text(if (isGraphics) "Save & Run (graphics)" else "Save & Run")
             }
             OutlinedButton(onClick = { runner.stop() }) { Text("Stop") }
@@ -349,23 +541,7 @@ fun EditorScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = diag.line != null) {
-                                    if (diag.line != null) {
-                                        val start = EditorLogic.offsetOf(
-                                            editor.text,
-                                            diag.line,
-                                            diag.column ?: 1,
-                                        )
-                                        val end = if (diag.endLine != null) {
-                                            EditorLogic.offsetOf(
-                                                editor.text,
-                                                diag.endLine,
-                                                diag.endColumn ?: 1,
-                                            )
-                                        } else {
-                                            start
-                                        }
-                                        editor = editor.copy(selection = TextRange(start, maxOf(start, end)))
-                                    }
+                                    openDiagnostic(diag)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         )

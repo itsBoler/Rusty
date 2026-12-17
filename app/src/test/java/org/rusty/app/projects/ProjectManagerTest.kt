@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -138,5 +139,72 @@ class ProjectManagerTest {
         project.libRs.writeText("// my own custom wrapper\n")
         ProjectManager.ensureWrapper(project)
         assertEquals("// my own custom wrapper\n", project.libRs.readText())
+    }
+
+    // --- 2.4 file operations -----------------------------------------------------------
+
+    @Test
+    fun fileOpsRoundTripAndTraversalIsRejected() {
+        val m = manager()
+        val p = m.create("files")
+        assertNull("parent traversal must be rejected", m.safeResolve(p, "../evil.rs"))
+        assertNull("nested traversal must be rejected", m.safeResolve(p, "src/../../evil.rs"))
+        assertNull("absolute paths must be rejected", m.safeResolve(p, "/etc/passwd"))
+        assertNotNull(m.safeResolve(p, "src/util.rs"))
+
+        m.writeFile(p, "src/util.rs", "pub fn v() -> u32 { 42 }\n")
+        assertEquals("pub fn v() -> u32 { 42 }\n", m.readFile(p, "src/util.rs"))
+
+        m.createFile(p, "src/helper.rs")
+        assertTrue(File(p.dir, "src/helper.rs").isFile)
+        assertEquals("", m.readFile(p, "src/helper.rs"))
+
+        val renamed = m.renameFile(p, "src/helper.rs", "src/renamed.rs")
+        assertEquals("src/renamed.rs", renamed)
+        assertFalse(File(p.dir, "src/helper.rs").exists())
+        assertTrue(File(p.dir, "src/renamed.rs").isFile)
+
+        m.deleteFile(p, "src/renamed.rs")
+        assertFalse(File(p.dir, "src/renamed.rs").exists())
+
+        val listed = m.listFiles(p)
+        assertTrue(listed.contains("Cargo.toml"))
+        assertTrue(listed.contains("src/main.rs"))
+        assertTrue(listed.contains("src/util.rs"))
+        assertFalse("generated wrapper must stay hidden", listed.contains("src/lib.rs"))
+    }
+
+    @Test
+    fun protectedAndNonEditableFilesCannotBeWrittenOrDeleted() {
+        val m = manager()
+        val p = m.create("guarded")
+        assertThrows(IllegalArgumentException::class.java) { m.writeFile(p, "src/lib.rs", "x") }
+        assertThrows(IllegalArgumentException::class.java) { m.deleteFile(p, "src/main.rs") }
+        assertThrows(IllegalArgumentException::class.java) { m.deleteFile(p, "Cargo.toml") }
+        assertThrows(IllegalArgumentException::class.java) { m.renameFile(p, "src/main.rs", "src/entry.rs") }
+        assertThrows(IllegalArgumentException::class.java) { m.writeFile(p, "target/x.rs", "x") }
+    }
+
+    @Test
+    fun diagnosticPathMapsProjectFilesOnly() {
+        val m = manager()
+        val p = m.create("diag")
+        assertEquals("src/main.rs", m.diagnosticPath(p, "src/main.rs"))
+        assertEquals("src/util.rs", m.diagnosticPath(p, "src/util.rs"))
+        assertEquals("src/main.rs", m.diagnosticPath(p, "${p.dir.absolutePath}/src/main.rs"))
+        assertNull(m.diagnosticPath(p, "src/lib.rs"))
+        assertNull(m.diagnosticPath(p, "../escape.rs"))
+    }
+
+    @Test
+    fun extraDependenciesAreDetectedInGraphicsManifest() {
+        val sdk = File(tmp.root, "sdk").apply { mkdirs() }
+        val g = manager().create("gfx", ProjectManager.Template.GraphicsTriangle, sdk)
+        assertFalse(ProjectManager.graphicsTomlHasExtraDeps(g))
+
+        g.cargoToml.writeText(
+            g.cargoToml.readText().replace("[dependencies]\n", "[dependencies]\nserde = \"1\"\n"),
+        )
+        assertTrue(ProjectManager.graphicsTomlHasExtraDeps(g))
     }
 }

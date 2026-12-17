@@ -154,19 +154,29 @@ object ProjectBuilder {
     fun ensureGraphicsLock(context: Context, project: ProjectManager.Project) {
         val canonical = graphicsLock(context)
         val projectLock = File(project.dir, "Cargo.lock")
+        val hasExtraDeps = ProjectManager.graphicsTomlHasExtraDeps(project)
         if (canonical.isFile) {
+            // A project with extra crates keeps its own (canonical + extra) lock so cargo
+            // does not re-resolve them away on every build.
+            if (hasExtraDeps) return
             val text = canonical.readText()
             if (!projectLock.isFile || projectLock.readText() != text) {
                 projectLock.writeText(text)
             }
-        } else if (projectLock.isFile) {
+        } else if (projectLock.isFile && !hasExtraDeps) {
             canonical.parentFile?.mkdirs()
             canonical.writeText(projectLock.readText())
         }
     }
 
-    /** After a successful build, make the project's (possibly updated) lock canonical. */
+    /**
+     * After a successful build, make the project's (possibly updated) lock canonical —
+     * **unless** the project added its own crates. One user's extra dependencies must never
+     * change the shared lock used by the warm-up and other projects (that would invalidate
+     * the wgpu cache for everyone).
+     */
     fun promoteGraphicsLock(context: Context, project: ProjectManager.Project) {
+        if (ProjectManager.graphicsTomlHasExtraDeps(project)) return
         val projectLock = File(project.dir, "Cargo.lock")
         if (!projectLock.isFile) return
         val canonical = graphicsLock(context)

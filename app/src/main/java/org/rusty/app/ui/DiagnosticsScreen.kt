@@ -166,10 +166,18 @@ fun DiagnosticsScreen(
             Info("Cache size", cacheSize)
             Info("Cache dir", ProjectBuilder.targetDir(context).absolutePath)
             Info("Dependency lock", ProjectBuilder.graphicsLock(context).absolutePath)
+            Hint(
+                "The key is derived from real inputs (rustc, profile, SDK sources, the pinned " +
+                    "dependency lock, compiler/linker wrappers). \"stored\" is what the last build stamped.",
+            )
 
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
             Text("Cache decisions (most recent last)", style = MaterialTheme.typography.titleSmall)
+            Hint(
+                "kept = reused; changed = reused artifacts and rebuilt dirty units; " +
+                    "CLEARED = the target was wiped. Retry and user clears are recorded too.",
+            )
             if (decisions.isEmpty()) {
                 Text("(none yet)", style = MaterialTheme.typography.bodySmall)
             } else {
@@ -188,6 +196,10 @@ fun DiagnosticsScreen(
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
             Text("Last warm-up", style = MaterialTheme.typography.titleSmall)
+            Hint(
+                "wall = total time; cargo = time inside cargo (excludes waiting for another " +
+                    "build). compiled/fresh count unique crates.",
+            )
             Text(
                 lastWarmUp?.let {
                     "${DiagnosticsStore.formatTime(it.timestampMs)} [${it.appVersion}] " +
@@ -206,6 +218,10 @@ fun DiagnosticsScreen(
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
             Text("Slow builds (compiled > 5, most recent last)", style = MaterialTheme.typography.titleSmall)
+            Hint(
+                "Builds that compiled more than 5 crates (or any Rusty SDK crate): what was " +
+                    "rebuilt, how long it took and why. A normal reuse build has no entry here.",
+            )
             if (slowBuilds.isEmpty()) {
                 Text("(none yet)", style = MaterialTheme.typography.bodySmall)
             } else {
@@ -245,6 +261,10 @@ fun DiagnosticsScreen(
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
             Text("Last exits / crashes (most recent last)", style = MaterialTheme.typography.titleSmall)
+            Hint(
+                "How the app or the :gfx process last stopped (Android exit reasons, including " +
+                    "signals and low memory) plus uncaught exceptions.",
+            )
             if (exits.isEmpty()) {
                 Text("(no exits recorded)", style = MaterialTheme.typography.bodySmall)
             } else {
@@ -296,6 +316,17 @@ fun DiagnosticsScreen(
 @Composable
 private fun Info(label: String, value: String) {
     Text("$label: $value", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+}
+
+/** One-line explanation under a Diagnostics section heading. */
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 2.dp),
+    )
 }
 
 private fun humanBytes(bytes: Long): String {
