@@ -102,6 +102,52 @@ object EditorLogic {
             .toList()
     }
 
+    /**
+     * Split build/run output into the fixed header (`cache:` and `phase timing` lines) and
+     * the human-readable body. The header is shown above diagnostics so the cache line is
+     * always the very first thing, even on a failed build.
+     */
+    data class LogParts(val header: List<String>, val body: String)
+
+    fun logParts(output: String): LogParts {
+        val lines = output.lines()
+        val header = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            if (line.startsWith("cache:") || line.startsWith("phase timing")) {
+                header.add(line)
+                i++
+            } else {
+                break
+            }
+        }
+        return LogParts(header, normalBody(lines.drop(i)))
+    }
+
+    /**
+     * The human-readable log body: cargo's machine-readable JSON lines are dropped, blank
+     * runs collapsed. The full log (JSON included) stays available behind the Raw toggle.
+     */
+    fun normalLog(output: String): String = logParts(output).body
+
+    private fun normalBody(lines: List<String>): String {
+        val kept = lines.filterNot { it.trimStart().startsWith("{") }
+        val out = StringBuilder()
+        var blank = false
+        for (line in kept) {
+            if (line.isBlank()) {
+                if (!blank && out.isNotEmpty()) out.append('\n')
+                blank = true
+            } else {
+                if (out.isNotEmpty() && !out.endsWith("\n")) out.append('\n')
+                out.append(line).append('\n')
+                blank = false
+            }
+        }
+        return out.toString().trimEnd()
+    }
+
     private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_'
 
     private val IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_]*")

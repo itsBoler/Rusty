@@ -44,10 +44,13 @@ app storage.
   native host, `librusty_runtime.so` (packaged in `jniLibs/`, executed from
   `nativeLibraryDir`), which forwards the program's `stdout`/`stderr` over pipes to
   the terminal UI. Programs run in a **separate process** (crash-isolated, stoppable).
-- **Graphics programs** are compiled on-device to a `cdylib` and loaded **into the
-  app's own process** by `GraphicsActivity`, which owns the `ANativeWindow` (a
-  `SurfaceView`) and passes it to the program; wgpu builds its surface from that
-  window. Surface create/resize/destroy and activity pause/resume are forwarded.
+- **Graphics programs** are compiled on-device to a `cdylib` and shown in a separate
+  Android process: `GraphicsActivity` is declared `android:process=":gfx"`, so the whole
+  viewport (`SurfaceView`, its `ANativeWindow`, and the user loop) lives in `:gfx`. User
+  code runs on a host worker thread, never the UI thread. Stop signals the loop, then
+  kills `:gfx` if it does not exit; a heartbeat watchdog reports "program not responding";
+  panics are caught and shown as `program panicked: <msg> at <file>:<line>:<col>`; fatal
+  signals appear as `program crashed (signal N)`. The editor stays open with the outcome.
 
 The toolchain itself (cargo/rustc/linker, and crate build scripts) runs from app
 storage, which is why `targetSdk 28` is required.
@@ -59,9 +62,10 @@ compiling code at runtime, which is the core of the product.
 
 ### Security
 
-Native code loaded into Rusty's process is **not sandboxed**. Terminal programs run in
-a separate process but share Rusty's UID and SELinux domain; graphics programs run
-inside Rusty's own process. The MVP is for code the user trusts.
+Native code loaded into Rusty is **not sandboxed**. Terminal programs and graphics
+programs (`:gfx`) each run in a separate process, but both share Rusty's UID and SELinux
+domain. Process separation is **crash isolation, not a security boundary**. The MVP is for
+code the user trusts.
 
 ## Repository layout
 
@@ -136,25 +140,47 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   dependency graph into the shared cache so the first graphics build is fast. It is
   skipped on low battery; while it runs the home shows **Preparing graphics…**, and a
   build started meanwhile reports **waiting for warm-up**.
-- **Cache versioning:** the shared cache is stamped with rustc version + template
-  profile + cache format; on a mismatch (app update) it is cleared automatically, so
-  stale artifacts are never reused.
+- **Cache key from real inputs:** the shared cache is keyed by rustc version, template
+  profile, cache format and a **SHA-256 of the vendored SDK crates** (manifests + sources),
+  plus the resolved registry dependency set from the canonical lock. **Warm-up completion
+  is tracked separately** (a marker written only after a successful warm-up or graphics
+  build for that key), so a low-battery or interrupted warm-up stays pending and the next
+  graphics build waits for it instead of silently paying the cold build. A **canonical
+  dependency lock** (`graphics.lock`) is seeded into every graphics project so new projects
+  resolve the same crate versions as the warm-up, instead of drifting to a different `wgpu`
+  patch set and recompiling everything.
+- **Stable compiler/linker paths:** cargo fingerprints the linker path, and Android's
+  `nativeLibraryDir` changes on every in-place update. The wrappers are copied to
+  `filesDir/rusty/bin` and cargo is pointed there, so an update no longer invalidates the
+  whole cache (a content hash of the wrappers is still part of the key, so a new
+  compiler/linker forces a rebuild).
 - **Offline builds:** once a project has a `Cargo.lock` and its crates are in the
   registry cache, builds run with `--offline` (no network) and the log says so; if
   something is missing the build falls back to a network build (with a note), and a
   first build says it is downloading crates.
 - **Warm-up progress:** while the warm-up runs the home shows
-  **Preparing graphics… N/76** with a progress bar.
+  **Preparing graphics… N/M** (M = the previous warm-up's unique crate total, falling back
+  to 64; clamped so it never exceeds 100%); a graphics build started meanwhile shows
+  **Waiting for warm-up…** and waits rather than paying the cold build.
+- **Bounded build output:** the runner streams cargo line-by-line and retains only bounded
+  tails (1 MB per stream); diagnostics/counters are parsed incrementally. Cargo's
+  fingerprint trace is **off by default** (debug-only) and, when on, is filtered so it
+  never reaches the log — a trace-heavy warm-up can no longer OOM the app.
 - **Diagnostics (release builds):** a **Diagnostics** screen (home → Diagnostics) shows
-  the app version, rustc version, template profile, cache key and cache size; the
-  persisted **cache-decision history** (kept/cleared with old→new key, timestamp and app
-  version, last ~20); the last warm-up result; and **Clear build cache / Retry warm-up /
-  Copy / Share diagnostics** actions. Each build log also starts with a `cache: kept|cleared`
-  line above the `phase timing` line.
+  the app version, rustc version, template profile, the derived and stored cache keys,
+  whether a warm-up is pending, cache size; the persisted **cache-decision history**
+  (kept/changed/cleared/retry with old→new key, timestamp and app version, last ~20); the
+  last warm-up (wall + cargo time, compiled/fresh); **slow builds** (>5 crates or any SDK
+  crate) with the recompiled crate names, reason and approximate SDK crate times;
+  **last exits / crashes** (ApplicationExitInfo + uncaught stack traces); and **Clear build
+  cache / Retry warm-up / Copy / Share diagnostics** actions (all off the UI thread, with a
+  visible failure state). Each build log starts with a `cache: …` line above the `phase
+  timing` line and the compiler output.
 - **Structured diagnostics:** compiler messages are parsed into an error/warning list
   with `file:line:column`; tapping an entry jumps the editor to that spot (the whole
   error span is selected). The raw JSON log is hidden behind a **Raw log** toggle
-  (still selectable/copyable/shareable), and the `phase timing` line stays at the top.
+  (still selectable/copyable/shareable), and the `cache:`/`phase timing` header stays at
+  the top of the normal view.
 - **Feedback:** while a graphics build runs, the status shows elapsed time ("the first
   wgpu build can take a few minutes") and stays responsive. The log starts with
   `phase timing: fetch X ms, compile Y ms (crates compiled=N, fresh=M)` so cache hits

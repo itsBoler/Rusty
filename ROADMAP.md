@@ -28,12 +28,30 @@ the product and the MVP acceptance criteria.
 **Implemented and CI-green, on-device confirmation still pending:**
 stdin forwarding, compile/run duration, as-you-type word autocomplete.
 
+**v0.2.6 cache correctness:** the graphics cache key is now derived from real inputs
+(SHA-256 of the vendored SDK crates + rustc/profile/format) and a canonical dependency
+lock pins the resolved versions across projects. Slow builds (>5 crates) are recorded with
+crates and reasons; warm-up counts include the whole build.
+
+**v0.2.7 warm-up/crash hardening (CI-verified, device pending):** warm-up completion is a
+per-key marker written only after a successful build, so a skipped/interrupted warm-up
+stays pending and the next graphics build waits for it; build output is bounded and cargo's
+fingerprint trace is debug-only (no more OOM); Diagnostics records slow builds with SDK
+crate times plus the last process exits/uncaught exceptions; Retry/Clear run off the UI
+thread with a visible failure state.
+
+**v0.2.8 update/progress/outcome fixes (CI-verified, device pending):** compiler/linker
+wrappers moved to a stable `filesDir/rusty/bin` so app updates no longer invalidate cargo's
+fingerprints (one final rebuild on the v0.2.7→v0.2.8 update); crate counting normalizes
+hyphen/underscore and drops build scripts with a consistent, clamped progress denominator;
+`GraphicsHost` state is reset per activity so a reused `:gfx` process cannot report a stale
+"program finished"/"stopped by user", and a hang waits for Stop.
+
 **Known gaps:**
 
-- Graphics programs run inside the app process; a crash takes the whole app down.
 - Only `src/main.rs` is editable; no file explorer, no `Cargo.toml` editing.
-- Build log shows raw `cargo --message-format=json` output.
-- The first wgpu build compiles wgpu from source (~125 s) with limited progress feedback.
+- The normal build log hides cargo's JSON (available behind the Raw toggle).
+- The first wgpu build compiles wgpu from source (~125 s); later builds reuse the cache.
 
 ## Working rules
 
@@ -119,12 +137,19 @@ Goal: builds feel predictable and errors are easy to act on.
 
 Goal: a broken user program can never take Rusty down, and long sessions stay healthy.
 
-- [ ] **3.1 Graphics process isolation.**
-  Run graphics programs in a separate Android process (`android:process`) and pass the
-  `Surface` over Binder. A crash or hang in a wgpu program must not crash the UI process
-  (PRD acceptance criterion AC-10). Keep Stop / Restart / resize / lifecycle behavior intact.
-  Describe isolation accurately in the docs: separate process is crash isolation,
-  not a security sandbox.
+- [x] **3.1 Graphics process isolation.** *(device-verified 2026-12-15, v0.2.5)*
+  Graphics programs run in a separate Android process (`GraphicsActivity` is declared
+  `android:process=":gfx"`, so the whole viewport — `SurfaceView`, surface and user loop —
+  lives there; no cross-process `Surface` handoff is needed). A panic, abort, segfault or
+  hang in a wgpu program can only kill `:gfx`, never the editor (PRD AC-10). Stop signals
+  the loop, then kills `:gfx` if it does not exit; a heartbeat watchdog reports
+  "program not responding". The outcome (finished / `program panicked: … at file:line:col` /
+  `program crashed (signal N)` / stopped) is returned to the editor, which stays open.
+  Terminal Stop also handles `loop {}` and caps/throttles flooding output.
+  *Device results:* panic, `loop {}`, `abort()`, terminal `loop {}` and output flooding
+  all PASS; a stack overflow keeps the editor open (now reported via `ApplicationExitInfo`
+  where available). Isolation is **crash isolation, not a security sandbox**: `:gfx` shares
+  Rusty's UID and SELinux domain, so it is not a security boundary.
 
 - [ ] **3.2 Device verification matrix.**
   Confirm the pending items on device (stdin, duration, autocomplete) and test rotation,

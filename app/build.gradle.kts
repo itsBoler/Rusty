@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -118,6 +120,79 @@ android {
 kotlin {
     jvmToolchain(17)
 }
+
+// --- Vendored Rusty SDK packaged as APK assets -----------------------------
+// The user's program is compiled on-device against `<toolchain>/sdk`. The toolchain is
+// kept across app updates, so SDK fixes (panic catching, heartbeat/outcome reporting)
+// ship as assets and are synced into the installed toolchain by SdkAssets at build time —
+// no ~470 MB re-download. Manifests MUST match tools/toolchain/make_bundle.py.
+val sdkCrates = listOf("rusty-abi", "rusty-wrapper", "rusty")
+val sdkManifests = mapOf(
+    "rusty-abi" to """
+        [package]
+        name = "rusty-abi"
+        version = "0.1.0"
+        edition = "2021"
+        license = "MIT OR Apache-2.0"
+        description = "Stable execution ABI shared between Rusty and compiled user programs."
+
+        [lib]
+        path = "src/lib.rs"
+    """.trimIndent() + "\n",
+    "rusty-wrapper" to """
+        [package]
+        name = "rusty-wrapper"
+        version = "0.1.0"
+        edition = "2021"
+        license = "MIT OR Apache-2.0"
+        description = "Generated-wrapper macro exposing the Rusty execution ABI for user programs."
+
+        [dependencies]
+        rusty-abi = { path = "../rusty-abi" }
+        rusty = { path = "../rusty" }
+    """.trimIndent() + "\n",
+    "rusty" to """
+        [package]
+        name = "rusty"
+        version = "0.1.0"
+        edition = "2021"
+        license = "MIT OR Apache-2.0"
+        description = "Rusty SDK: user-facing API for programs run inside Rusty (including graphics)."
+
+        [features]
+        default = []
+        wgpu = ["dep:wgpu", "dep:pollster"]
+
+        [dependencies]
+        rusty-abi = { path = "../rusty-abi" }
+        wgpu = { version = "0.20", optional = true }
+        pollster = { version = "0.3", optional = true }
+    """.trimIndent() + "\n",
+)
+val sdkAssetsDir = layout.buildDirectory.dir("generated/rustySdk")
+val syncSdkAssets = tasks.register("syncSdkAssets") {
+    val repoCrates = rootProject.layout.projectDirectory.dir("rust/crates")
+    inputs.dir(repoCrates)
+    outputs.dir(sdkAssetsDir)
+    doLast {
+        val root = sdkAssetsDir.get().asFile
+        root.deleteRecursively()
+        for (name in sdkCrates) {
+            val src = File(repoCrates.asFile, "$name/src")
+            require(src.isDirectory) { "SDK crate sources not found: $src" }
+            val dst = File(root, "sdk/$name")
+            src.copyRecursively(File(dst, "src"), overwrite = true)
+            File(dst, "Cargo.toml").writeText(sdkManifests.getValue(name))
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(sdkAssetsDir.get().asFile)
+tasks.named("preBuild").configure { dependsOn(syncSdkAssets) }
+// Ensure the generated assets exist before any variant merges them (preBuild ordering is
+// not guaranteed for every merge*Assets task across AGP versions).
+tasks.matching {
+    it.name.startsWith("merge") && it.name.endsWith("Assets")
+}.configureEach { dependsOn(syncSdkAssets) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))

@@ -280,6 +280,7 @@ pub fn run_wgpu<F: FnMut(&mut Context)>(mut render: F) -> i32 {
         Some(w) => w,
         None => {
             eprintln!("rusty: no host window provided");
+            crate::record_result("wgpu failed: no host window");
             return 1;
         }
     };
@@ -288,6 +289,7 @@ pub fn run_wgpu<F: FnMut(&mut Context)>(mut render: F) -> i32 {
         Ok(context) => context,
         Err(error) => {
             eprintln!("rusty: wgpu init failed: {error}");
+            crate::record_result(&format!("wgpu init failed: {error}"));
             return 2;
         }
     };
@@ -301,6 +303,10 @@ pub fn run_wgpu<F: FnMut(&mut Context)>(mut render: F) -> i32 {
         }
         render(&mut context);
         crate::count_frame();
+        if crate::frames_rendered() % 30 == 0 {
+            crate::heartbeat();
+        }
     }
+    crate::record_result(&format!("ok frames={}", crate::frames_rendered()));
     0
 }

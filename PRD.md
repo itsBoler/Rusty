@@ -459,11 +459,25 @@ Because Rusty executes user-provided code, process isolation and failure handlin
 
 The MVP is intended for code that the user trusts.
 
-**Clarification (2026-12-09):** Terminal programs run in a separate process
-(crash-isolated and stoppable), but that process shares Rusty's UID and SELinux
-domain, so it is **not** a security boundary. Graphics programs are loaded directly
-into Rusty's own process and are **not** isolated at all. Rusty must describe its
-isolation accurately and must not label either mode a sandbox.
+**Clarification (2026-12-15):** Terminal programs run in a separate process
+(crash-isolated and stoppable), and graphics programs now run in their own `:gfx`
+Android process too: `GraphicsActivity` (the whole graphics viewport) is declared
+`android:process=":gfx"`, so user code never runs on the UI thread or in the editor
+process. Stop signals the loop and, if it does not exit, kills `:gfx`; a heartbeat
+watchdog reports a non-responding program; panics are caught (`catch_unwind` + a panic
+hook recording message/location) and fatal signals are recorded. Both processes still
+share Rusty's UID and SELinux domain, so this is **crash isolation, not a security
+boundary**. Rusty must describe its isolation accurately and must not label either mode
+a sandbox.
+
+**Verified on device (2026-12-15):** panic, infinite loop, `abort()`, terminal `loop {}`
+and output flooding all leave the editor alive and show an outcome; stack overflow keeps
+the editor open (reported via `ApplicationExitInfo` where available).
+
+**Build-cache inputs (v0.2.6):** the graphics cache key is derived from real inputs
+(rustc version, template profile and a SHA-256 of the vendored SDK crates), and a canonical
+dependency lock pins the resolved crate versions across projects. A key change clears the
+cache and runs the warm-up automatically before the first user build.
 
 ---
 

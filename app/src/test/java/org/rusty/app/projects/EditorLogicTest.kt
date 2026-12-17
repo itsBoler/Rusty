@@ -150,4 +150,36 @@ class EditorLogicTest {
         assertEquals(4, EditorLogic.offsetOf(text, 2, 2))
         assertEquals(7, EditorLogic.offsetOf(text, 3, 1))
     }
+
+    @Test
+    fun logPartsSeparatesHeaderAndDropsCargoJson() {
+        val output = """
+            cache: kept (format=v1;rustc=1.100.1)
+            phase timing: offline compile 1200 ms (crates compiled=1, fresh=75)
+            {"reason":"compiler-artifact","package_id":"x"}
+            warning: unused variable `x`
+            Hello from Rusty!
+            {"reason":"build-finished","success":true}
+        """.trimIndent()
+        val parts = EditorLogic.logParts(output)
+        assertEquals(2, parts.header.size)
+        assertTrue(parts.header[0].startsWith("cache: kept"))
+        assertTrue(parts.header[1].startsWith("phase timing"))
+        assertTrue(parts.body.contains("warning: unused variable"))
+        assertTrue(parts.body.contains("Hello from Rusty!"))
+        assertTrue(!parts.body.contains("{"))
+    }
+
+    @Test
+    fun normalLogIsHeaderlessBody() {
+        val output = "cache: kept\nphase timing: x\n\nprogram output\n"
+        assertEquals("program output", EditorLogic.normalLog(output))
+    }
+
+    @Test
+    fun normalLogKeepsProgramOutputWithBracesNotAtStart() {
+        // Program output that merely contains braces must survive (only leading `{` is JSON).
+        val output = "result: {1, 2}\n{\"reason\":\"x\"}\n"
+        assertEquals("result: {1, 2}", EditorLogic.normalLog(output))
+    }
 }

@@ -365,7 +365,7 @@ jobs:
         run: |
           export NDK="${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK}"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android31-clang"
-          cargo build --release --target x86_64-linux-android -p rusty-runtime -p hello -p spin -p rusty-launcher -p rusty-graphics -p gfx_probe -p gfx_clear -p gfx_triangle -p gfx_triangle -p gfx_clear
+          cargo build --release --target x86_64-linux-android -p rusty-runtime -p hello -p spin -p rusty-launcher -p rusty-graphics -p gfx_probe -p gfx_clear -p gfx_triangle -p gfx_triangle -p gfx_clear -p crash_panic -p crash_loop -p crash_abort -p crash_stack
 
           DEST=../app/src/main/jniLibs/x86_64
           mkdir -p "$DEST"
@@ -379,6 +379,10 @@ jobs:
           cp target/x86_64-linux-android/release/libgfx_probe.so "$DEST/libgfx_probe.so"
           cp target/x86_64-linux-android/release/libgfx_clear.so "$DEST/libgfx_clear.so"
           cp target/x86_64-linux-android/release/libgfx_triangle.so "$DEST/libgfx_triangle.so"
+          cp target/x86_64-linux-android/release/libcrash_panic.so "$DEST/libcrash_panic.so"
+          cp target/x86_64-linux-android/release/libcrash_loop.so "$DEST/libcrash_loop.so"
+          cp target/x86_64-linux-android/release/libcrash_abort.so "$DEST/libcrash_abort.so"
+          cp target/x86_64-linux-android/release/libcrash_stack.so "$DEST/libcrash_stack.so"
           ls -l "$DEST"
 
 

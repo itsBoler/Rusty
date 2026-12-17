@@ -1,0 +1,12 @@
+[package]
+name = "crash_stack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Test program: overflows the stack (graphics crash-resilience)."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-wrapper.workspace = true

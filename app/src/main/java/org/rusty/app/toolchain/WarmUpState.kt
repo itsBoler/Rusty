@@ -1,14 +1,19 @@
 package org.rusty.app.toolchain
 
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Process-wide state for the background warm-up build. Lets the UI show "Preparing
- * graphics…" and a user build report "waiting for warm-up" while cargo's target lock is
- * held; [log] and [failed] surface the result (with a retry) in developer tools.
+ * Process-wide state for the background warm-up build. Lets the UI show
+ * "Preparing graphics…" and a user build report "waiting for warm-up" while another
+ * warm-up holds the shared target; [log], [failed] and [compiled] surface progress.
  */
 object WarmUpState {
+    // Counts warm-ups that are running *or waiting* on the shared target lock, so the UI
+    // can show progress for both.
+    private val active = AtomicInteger(0)
+
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running
 
@@ -21,11 +26,22 @@ object WarmUpState {
     private val _compiled = MutableStateFlow(0)
     val compiled: StateFlow<Int> = _compiled
 
-    /** Approximate number of crates in the wgpu graphics template, for progress display. */
-    const val EXPECTED_CRATES = 76
+    /**
+     * Progress denominator. Set from the previous warm-up's unique crate total so the bar
+     * matches reality (cargo units and unique crates differ); falls back to [EXPECTED_CRATES].
+     */
+    private val _expected = MutableStateFlow(EXPECTED_CRATES)
+    val expected: StateFlow<Int> = _expected
 
-    fun set(value: Boolean) {
-        _running.value = value
+    /** Fallback number of unique crates in the wgpu graphics template. */
+    const val EXPECTED_CRATES = 64
+
+    fun begin() {
+        _running.value = active.incrementAndGet() > 0
+    }
+
+    fun end() {
+        _running.value = active.decrementAndGet() > 0
     }
 
     fun setFailed(value: Boolean) {
@@ -34,6 +50,20 @@ object WarmUpState {
 
     fun setCompiled(value: Int) {
         _compiled.value = value
+    }
+
+    fun setExpected(value: Int) {
+        if (value > 0) _expected.value = value
+    }
+
+    /** Progress as a fraction in [0, 1], never exceeding 100%. */
+    fun progress(compiled: Int): Float =
+        (compiled.toFloat() / _expected.value.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+    /** Display text `N/M`, with N clamped so it never exceeds M. */
+    fun progressText(compiled: Int): String {
+        val total = _expected.value.coerceAtLeast(1)
+        return "${compiled.coerceIn(0, total)}/$total"
     }
 
     fun append(line: String) {

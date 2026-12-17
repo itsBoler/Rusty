@@ -10,8 +10,9 @@ pub use rusty_abi;
 #[cfg(feature = "wgpu")]
 pub mod gfx;
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, Once};
 
 use rusty_abi::{
     RustyGraphicsConfig, RustyGraphicsEvent, RUSTY_ABI_VERSION, RUSTY_EVENT_CREATED,
@@ -135,8 +136,6 @@ pub fn apply_event(event: Event) {
 pub fn request_stop() {
     STOP.store(true, Ordering::SeqCst);
 }
-
-/// Whether a stop has been requested.
 pub fn stop_requested() -> bool {
     STOP.load(Ordering::SeqCst)
 }
@@ -148,6 +147,56 @@ pub fn is_paused() -> bool {
 /// How many frames [`run`] has rendered this session.
 pub fn frames_rendered() -> u64 {
     FRAMES.load(Ordering::SeqCst)
+}
+
+/// Path the host asked us to record the program outcome to (may be empty).
+fn result_path() -> Option<String> {
+    std::env::var("RUSTY_RESULT_PATH").ok().filter(|p| !p.is_empty())
+}
+
+/// Write a one-line outcome to the result file (best-effort).
+pub fn record_result(text: &str) {
+    if let Some(path) = result_path() {
+        let _ = std::fs::write(&path, format!("{text}\n"));
+    }
+}
+
+/// Touch a heartbeat file (best-effort) so the host can detect a stalled program.
+pub fn heartbeat() {
+    if let Some(path) = result_path() {
+        let _ = std::fs::write(format!("{path}.hb"), b"1");
+    }
+}
+
+fn install_panic_hook() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let default = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let loc = info
+                .location()
+                .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+                .unwrap_or_else(|| "?".to_string());
+            let msg = info
+                .payload()
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "panic".to_string());
+            record_result(&format!("program panicked: {msg} at {loc}"));
+            default(info);
+        }));
+    });
+}
+
+/// Run a program entry point, catching panics so the FFI boundary never aborts the
+/// process (a panic is recorded and reported instead). Returns 0 on success, 2 on panic.
+pub fn guarded<F: FnOnce()>(body: F) -> i32 {
+    install_panic_hook();
+    match catch_unwind(AssertUnwindSafe(body)) {
+        Ok(()) => 0,
+        Err(_) => 2,
+    }
 }
 
 /// A single frame handed to the user's render callback.
@@ -165,6 +214,7 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
         Some(w) => w,
         None => {
             eprintln!("rusty: no host window provided");
+            record_result("failed: no host window");
             return 1;
         }
     };
@@ -172,6 +222,8 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
         width: window.width,
         height: window.height,
     };
+    heartbeat();
+    let mut frames: u64 = 0;
     while !stop_requested() {
         if let Some((w, h)) = take_pending_size() {
             frame.width = w;
@@ -183,7 +235,12 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
         }
         render(&mut frame);
         count_frame();
+        frames += 1;
+        if frames % 30 == 0 {
+            heartbeat();
+        }
     }
+    record_result(&format!("ok frames={}", frames_rendered()));
     0
 }
 

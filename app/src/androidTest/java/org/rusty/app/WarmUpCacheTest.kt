@@ -16,9 +16,13 @@ import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainManager
 
 /**
- * Automated cache check: after a warm-up build (via the SAME path as a normal project),
- * a throwaway graphics project must reuse it — i.e. very few crates recompile. Guards
- * against the regression where the warm-up and normal builds used different cache keys.
+ * Automated update/cache check: after a warm-up build (via the SAME path as a normal
+ * project), a brand-new graphics project must reuse it — very few crates recompile and
+ * the build is fast. This is the regression that made the first post-update build take
+ * over a minute: the warm-up and new projects resolved different dependency sets.
+ *
+ * The full "install previous release, update in place" flow is a device step; this test
+ * covers the same code path (cold cache → warm-up → new project).
  */
 @RunWith(AndroidJUnit4::class)
 class WarmUpCacheTest {
@@ -63,16 +67,44 @@ class WarmUpCacheTest {
         val warm = ProjectBuilder.build(context, toolchain, warmup)
         assertTrue("warm-up build failed:\n${warm.output.takeLast(2000)}", warm.success)
 
-        // Simulate an app update / relaunch: the key is unchanged, so the cache must be kept.
+        // Simulate an app update / relaunch: the derived key is unchanged, so the cache is kept.
         val cacheResult = ProjectBuilder.ensureCacheKey(context, toolchain)
         assertTrue("cache was cleared on an unchanged key", !cacheResult.cleared)
 
         val result = ProjectBuilder.build(context, toolchain, throwaway)
         assertTrue("second build failed:\n${result.output.takeLast(2000)}", result.success)
 
-        val phase = result.output.lineSequence().firstOrNull { it.startsWith("phase timing") } ?: ""
-        println("WARMUP_CACHE_TEST: $phase")
-        val fresh = Regex("fresh=(\\d+)").find(phase)?.groupValues?.get(1)?.toInt() ?: -1
-        assertTrue("expected fresh>=70 after warm-up, got fresh=$fresh ($phase)", fresh >= 70)
+        println(
+            "WARMUP_CACHE_TEST: compiled=${result.compiled} fresh=${result.fresh} " +
+                "cargo=${result.cargoMs}ms crates=${result.compiledCrates}",
+        )
+        // The only crate that may recompile is the user's own (plus, at most, one build
+        // script). Every dependency must be reused. The counter reports unique crates;
+        // the full wgpu template is ~62 unique crates (the old log counted cargo units,
+        // so it read ~76). A device with a bigger resolution should exceed this floor.
+        assertTrue(
+            "expected only the user crate to recompile, got ${result.compiledCrates}",
+            result.compiled <= 2,
+        )
+        val minFresh = if (isEmulator()) 55 else 60
+        assertTrue(
+            "expected fresh>=$minFresh after warm-up, got fresh=${result.fresh} " +
+                "(compiled=${result.compiledCrates})",
+            result.fresh >= minFresh,
+        )
+        val maxMs = if (isEmulator()) 60_000 else 10_000
+        assertTrue(
+            "expected the reuse build under $maxMs ms, took ${result.cargoMs} ms",
+            result.cargoMs < maxMs,
+        )
+    }
+
+    private fun isEmulator(): Boolean {
+        val fp = Build.FINGERPRINT.lowercase()
+        return fp.startsWith("generic") || fp.contains("emulator") ||
+            Build.MODEL.contains("Emulator", ignoreCase = true) ||
+            Build.MODEL.contains("Android SDK built for", ignoreCase = true) ||
+            Build.HARDWARE.contains("goldfish") || Build.HARDWARE.contains("ranchu") ||
+            Build.PRODUCT.contains("sdk") || Build.PRODUCT.contains("emulator")
     }
 }

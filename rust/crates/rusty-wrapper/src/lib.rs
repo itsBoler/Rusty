@@ -25,8 +25,7 @@ macro_rules! rusty_program {
 
             #[no_mangle]
             pub extern "C" fn rusty_entry() -> i32 {
-                main();
-                0
+                $crate::rusty::guarded(|| main())
             }
         }
     };
@@ -47,8 +46,7 @@ macro_rules! rusty_graphics_program {
 
             #[no_mangle]
             pub extern "C" fn rusty_entry() -> i32 {
-                main();
-                0
+                $crate::rusty::guarded(|| main())
             }
 
             #[no_mangle]
@@ -60,8 +58,7 @@ macro_rules! rusty_graphics_program {
             pub extern "C" fn rusty_graphics_main(
                 _config: *const $crate::rusty_abi::RustyGraphicsConfig,
             ) -> i32 {
-                main();
-                0
+                $crate::rusty::guarded(|| main())
             }
 
             #[no_mangle]

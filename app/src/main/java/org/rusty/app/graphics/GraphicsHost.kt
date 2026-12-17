@@ -31,6 +31,20 @@ object GraphicsHost {
     private external fun nativeStart(path: String, surface: Surface, width: Int, height: Int, resultPath: String): Boolean
     private external fun nativeEvent(kind: Int, width: Int, height: Int)
     private external fun nativeStop()
+    private external fun nativeExited(): Boolean
+    private external fun nativeReset()
+
+    /**
+     * Clear per-run native/Kotlin state. Call at the start of each graphics activity: the
+     * `:gfx` process can be reused across programs, and stale `started`/`exited` state
+     * otherwise makes a new program skip starting and read the previous outcome.
+     */
+    @Synchronized
+    fun reset() {
+        nativeReset()
+        started = false
+        stopped = false
+    }
 
     fun start(path: String, surface: Surface, width: Int, height: Int, resultPath: String = ""): Boolean {
         stopped = false
@@ -49,6 +63,9 @@ object GraphicsHost {
             stopped = true
         }
     }
+
+    /** Whether the program's loop thread has finished (clean exit, panic, or stop). */
+    fun exited(): Boolean = nativeExited()
 
     /** Absolute path to a bundled graphics program in `nativeLibraryDir`. */
     fun bundledProgram(context: Context, name: String): String =

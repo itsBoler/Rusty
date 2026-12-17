@@ -1,38 +1,69 @@
 package org.rusty.app.compilation
 
 import java.io.File
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 import org.rusty.app.toolchain.ToolchainManager
 
 /** Everything needed to invoke cargo for one target ABI. */
 data class BuildEnvironment(
     val toolchain: ToolchainManager.Installed,
     val nativeLibDir: File,
+    /**
+     * Stable directory holding the RUSTC/linker wrappers (see [WrapperBin]). Defaults to
+     * [nativeLibDir] for tests/validation; production passes the stable copy so app updates
+     * do not change cargo's linker path and invalidate the cache.
+     */
+    val wrapperDir: File = nativeLibDir,
     /** clang target incl. API level, e.g. `aarch64-linux-android31`. */
     val clangTarget: String,
     /** Rust target triple, e.g. `aarch64-linux-android`. */
     val triple: String,
     val targetDir: File,
     val cargoHome: File,
+    /** Capture cargo's fingerprint decisions. Debug-only; off in release builds. */
+    val captureFingerprint: Boolean = false,
 )
 
-/** Result of a compile attempt. */
+/** Result of a compile attempt. Output is bounded; diagnostics are parsed incrementally. */
 data class BuildResult(
     val success: Boolean,
     val sharedLibrary: File?,
     val diagnostics: List<Diagnostic>,
     val output: String,
     val exitCode: Int?,
+    /** Crates actually recompiled across every cargo invocation in this build. */
+    val compiled: Int = 0,
+    /** Crates reported fresh (not recompiled) across every invocation. */
+    val fresh: Int = 0,
+    /** Names of the crates that were recompiled (for diagnostics). */
+    val compiledCrates: List<String> = emptyList(),
+    /** Time spent inside cargo (excluding the separate fetch phase). */
+    val cargoMs: Long = 0,
+    /** Approximate per-crate compile milliseconds (from the streaming "Compiling" gap). */
+    val crateMillis: Map<String, Long> = emptyMap(),
+    /** Filtered cargo fingerprint "dirty" reasons (only when captureFingerprint is set). */
+    val fingerprintDirty: List<String> = emptyList(),
 )
 
-/** Result of running an external process. */
-data class ProcessResult(val exitCode: Int, val stdout: String, val stderr: String)
-
-/** Runs an external process; injectable for tests. */
-fun interface ProcessRunner {
-    fun run(argv: List<String>, env: Map<String, String>, workingDir: File): ProcessResult
+/** Receives each line of a process's stdout/stderr as it is produced (never buffered whole). */
+interface OutputSink {
+    fun stdout(line: String)
+    fun stderr(line: String)
 }
+
+/** Runs an external process, streaming each line to [sink]; returns its exit code. */
+fun interface ProcessRunner {
+    fun run(argv: List<String>, env: Map<String, String>, workingDir: File, sink: OutputSink): Int
+}
+
+/** The most recent line-oriented retention caps. */
+internal const val MAX_LOG_BYTES = 1 shl 20 // 1 MB of stdout and 1 MB of stderr retained
+internal const val MAX_DIAGNOSTICS = 1000
+internal const val MAX_DIRTY_REASONS = 80
+
+/** True for cargo's fingerprint trace lines (only present when CARGO_LOG is enabled). */
+internal fun isFingerprintTrace(line: String): Boolean =
+    line.contains("cargo::core::compiler::fingerprint")
 
 /** Builds the exact `cargo` invocation and environment used on-device. */
 object CargoCommand {
@@ -75,16 +106,20 @@ object CargoCommand {
                     "RUSTY_CLANG_TARGET" to env.clangTarget,
                     "RUSTY_TARGET_TRIPLE" to env.triple,
                     "RUSTY_NDK_SYSROOT" to env.toolchain.ndkSysroot.absolutePath,
-                    "RUSTY_LLD_PATH" to File(env.nativeLibDir, "librusty_lld.so").absolutePath,
+                    "RUSTY_LLD_PATH" to File(env.wrapperDir, "librusty_lld.so").absolutePath,
                     "RUSTY_CLANG_RESOURCE_DIR" to (clangRes?.absolutePath ?: ""),
                     // Cargo -> rustc and rustc -> linker both go through our wrappers.
-                    "RUSTC" to File(env.nativeLibDir, "librusty_rustc.so").absolutePath,
-                    targetLinkerVar(env.triple) to File(env.nativeLibDir, "librusty_linker.so").absolutePath,
+                    "RUSTC" to File(env.wrapperDir, "librusty_rustc.so").absolutePath,
+                    targetLinkerVar(env.triple) to File(env.wrapperDir, "librusty_linker.so").absolutePath,
                     "LD_LIBRARY_PATH" to File(env.toolchain.prefix, "lib").absolutePath,
                     "CARGO_HOME" to env.cargoHome.absolutePath,
                     "CARGO_TARGET_DIR" to env.targetDir.absolutePath,
                 ),
             )
+            if (env.captureFingerprint) {
+                // Why did cargo consider a unit dirty (mtimes, features, rustc, profile)?
+                put("CARGO_LOG", "cargo::core::compiler::fingerprint=trace")
+            }
             if (caBundle.isFile) {
                 put("SSL_CERT_FILE", caBundle.absolutePath)
                 put("CARGO_HTTP_CAINFO", caBundle.absolutePath)
@@ -94,50 +129,177 @@ object CargoCommand {
     }
 }
 
+/** Accumulates compiled/fresh crate names from streaming cargo lines. */
+internal class ArtifactCounter {
+    private val compiled = LinkedHashSet<String>()
+    private val fresh = LinkedHashSet<String>()
+    private val dirty = LinkedHashSet<String>()
+
+    /** Parse one `compiler-artifact` JSON line (cargo's stdout). */
+    fun addStdoutLine(line: String) {
+        if (!line.contains("\"reason\":\"compiler-artifact\"")) return
+        val raw = runCatching {
+            JSONObject(line).optJSONObject("target")?.optString("name")
+        }.getOrNull().orEmpty()
+        val name = normalizeCrate(raw) ?: return
+        if (line.contains("\"fresh\":true")) fresh.add(name) else compiled.add(name)
+    }
+
+    /** Parse a human cargo line (stderr): `Compiling <name> v…`. */
+    fun addStderrLine(line: String) {
+        compileName(line)?.let { normalizeCrate(it)?.let(compiled::add) }
+    }
+
+    /** Collect (capped) fingerprint "dirty" reasons; these are never shown in the log. */
+    fun addTraceLine(line: String) {
+        if (dirty.size < MAX_DIRTY_REASONS && line.contains("dirty", ignoreCase = true)) {
+            dirty.add(line.trim().take(400))
+        }
+    }
+
+    fun compiledCrates(): List<String> = compiled.toList()
+    fun compiledCount(): Int = compiled.size
+    fun freshCount(): Int = fresh.count { it !in compiled }
+    fun dirtyReasons(): List<String> = dirty.toList()
+}
+
+/** The crate name in a `Compiling <name> v…` line, or null. */
+internal fun compileName(line: String): String? {
+    val marker = "Compiling "
+    val idx = line.indexOf(marker)
+    if (idx < 0) return null
+    return line.substring(idx + marker.length).substringBefore(' ').trim().ifEmpty { null }
+}
+
+/**
+ * Canonical crate key for counting: cargo prints package names with hyphens ("Compiling
+ * cfg-if") but the JSON target name uses underscores ("cfg_if"), and the same crate can
+ * appear as a host build-script unit and a target unit. Normalizing collapses those, so
+ * "compiled" is a count of unique crates and the progress bar matches the denominator.
+ * The synthetic `build-script-build` target is dropped.
+ */
+internal fun normalizeCrate(raw: String): String? {
+    val name = raw.trim().replace('-', '_')
+    if (name.isEmpty()) return null
+    if (name == "build_script_build" || name.startsWith("build_script_build_")) return null
+    return name
+}
+
+/** A log buffer that keeps only the tail, bounded to [max] characters. */
+internal class BoundedLog(private val max: Int = MAX_LOG_BYTES) {
+    private val sb = StringBuilder()
+    val length: Int get() = sb.length
+
+    fun append(line: String) {
+        sb.append(line).append('\n')
+        // Trim in one shot once we exceed 1.5x, so appends stay amortized O(1).
+        if (sb.length > max + max / 2) sb.delete(0, sb.length - max)
+    }
+
+    override fun toString(): String = sb.toString()
+}
+
 /** Compiles a Cargo project on-device and returns diagnostics and the produced `.so`. */
 class Builder(
     private val env: BuildEnvironment,
     private val runner: ProcessRunner = SystemProcessRunner,
 ) {
+    private inner class BuildSink {
+        val counter = ArtifactCounter()
+        private val diagnostics = ArrayList<Diagnostic>()
+        private val stdout = BoundedLog()
+        private val stderr = BoundedLog()
+        private val crateMillis = LinkedHashMap<String, Long>()
+        private var lastCompileName: String? = null
+        private var lastCompileAt = 0L
+        var invocationFailed = false
+
+        fun beginInvocation() {
+            invocationFailed = false
+        }
+
+        fun onStdout(line: String) {
+            DiagnosticParser.parseLine(line)?.let {
+                if (diagnostics.size < MAX_DIAGNOSTICS) diagnostics.add(it)
+            }
+            if (DiagnosticParser.isBuildFailure(line)) invocationFailed = true
+            counter.addStdoutLine(line)
+            stdout.append(line)
+        }
+
+        fun onStderr(line: String) {
+            if (isFingerprintTrace(line)) {
+                // Never retain trace output; keep only capped "dirty" reasons.
+                counter.addTraceLine(line)
+                return
+            }
+            counter.addStderrLine(line)
+            compileName(line)?.let { name ->
+                val now = System.currentTimeMillis()
+                lastCompileName?.let { prev ->
+                    if (lastCompileAt > 0) {
+                        crateMillis[prev] = (crateMillis[prev] ?: 0L) + (now - lastCompileAt)
+                    }
+                }
+                lastCompileName = name
+                lastCompileAt = now
+            }
+            stderr.append(line)
+        }
+
+        /** Log-only variants for the `cargo fetch` phase (not parsed as build diagnostics). */
+        fun logStdout(line: String) = stdout.append(line)
+        fun logStderr(line: String) {
+            if (!isFingerprintTrace(line)) stderr.append(line)
+        }
+
+        fun diagnostics(): List<Diagnostic> = diagnostics.toList()
+        fun crateMillis(): Map<String, Long> = LinkedHashMap(crateMillis)
+        fun stdoutText(): String = stdout.toString()
+        fun stderrText(): String = stderr.toString()
+    }
+
     fun compile(
         crateDir: File,
         crateName: String? = null,
         onCompiling: ((Int) -> Unit)? = null,
     ): BuildResult {
         val hasLock = File(crateDir, "Cargo.lock").isFile
+        val sink = BuildSink()
+        var cargoMs = 0L
 
-        // 1. Prefer an offline build when a lockfile exists and the crates are already
-        //    in the registry cache. No network is touched.
+        val outputSink = object : OutputSink {
+            override fun stdout(line: String) = sink.onStdout(line)
+            override fun stderr(line: String) {
+                sink.onStderr(line)
+                onCompiling?.invoke(sink.counter.compiledCount())
+            }
+        }
+
+        // 1. Prefer an offline build when a lockfile exists and the crates are already in
+        //    the registry cache. No network is touched.
         if (hasLock) {
             val offlineStart = System.currentTimeMillis()
-            val offline = runner.run(
-                CargoCommand.argv(env) + "--offline",
-                CargoCommand.environment(env),
-                crateDir,
-            )
+            val offlineExit = runCargo(crateDir, offline = true, outputSink, sink)
             val offlineMs = System.currentTimeMillis() - offlineStart
-            val offlineDiags = DiagnosticParser.parseAll(offline.stdout)
+            cargoMs += offlineMs
+            val offlineDiags = sink.diagnostics()
             val offlineSo = findProducedLibrary(crateName)
-            val offlineFailed = offline.exitCode != 0 ||
-                offline.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
+            val offlineFailed = offlineExit != 0 || sink.invocationFailed
             if (!offlineFailed && offlineSo != null) {
-                return BuildResult(
-                    success = true,
-                    sharedLibrary = offlineSo,
-                    diagnostics = offlineDiags,
-                    output = phaseLine("offline compile ${offlineMs} ms", offline.stdout),
-                    exitCode = offline.exitCode,
+                return buildResult(
+                    success = true, so = offlineSo, diagnostics = offlineDiags,
+                    desc = "offline compile ${offlineMs} ms", exitCode = offlineExit,
+                    sink = sink, cargoMs = cargoMs,
                 )
             }
             // A rustc compile error is real: report it and do NOT fall back to a network
             // build (that would just rebuild the same error online).
             if (offlineDiags.isNotEmpty()) {
-                return BuildResult(
-                    success = false,
-                    sharedLibrary = offlineSo,
-                    diagnostics = offlineDiags,
-                    output = phaseLine("offline compile ${offlineMs} ms (compile error)", offline.stdout),
-                    exitCode = offline.exitCode,
+                return buildResult(
+                    success = false, so = offlineSo, diagnostics = offlineDiags,
+                    desc = "offline compile ${offlineMs} ms (compile error)", exitCode = offlineExit,
+                    sink = sink, cargoMs = cargoMs,
                 )
             }
             // Otherwise the offline attempt failed for a resolution/download reason (a crate
@@ -146,56 +308,73 @@ class Builder(
 
         // 2. Online build (needs the network).
         val fetchStart = System.currentTimeMillis()
-        runner.run(CargoCommand.fetchArgv(env), CargoCommand.environment(env), crateDir)
+        val fetchSink = object : OutputSink {
+            override fun stdout(line: String) = sink.logStdout(line)
+            override fun stderr(line: String) = sink.logStderr(line)
+        }
+        runner.run(CargoCommand.fetchArgv(env), CargoCommand.environment(env), crateDir, fetchSink)
         val fetchMs = System.currentTimeMillis() - fetchStart
 
         val buildStart = System.currentTimeMillis()
-        val result = if (onCompiling != null) {
-            var count = 0
-            SystemProcessRunner.runStreaming(
-                CargoCommand.argv(env),
-                CargoCommand.environment(env),
-                crateDir,
-            ) { line ->
-                if (line.contains("Compiling ")) {
-                    count++
-                    onCompiling(count)
-                }
-            }
-        } else {
-            runner.run(CargoCommand.argv(env), CargoCommand.environment(env), crateDir)
-        }
+        val exit = runCargo(crateDir, offline = false, outputSink, sink)
         val buildMs = System.currentTimeMillis() - buildStart
+        cargoMs += buildMs
 
-        val diagnostics = DiagnosticParser.parseAll(result.stdout)
-        val buildFailed = result.exitCode != 0 ||
-            result.stdout.lineSequence().any { DiagnosticParser.isBuildFailure(it) }
+        val diagnostics = sink.diagnostics()
+        val failed = exit != 0 || sink.invocationFailed
         val so = findProducedLibrary(crateName)
         val note = if (hasLock) " (offline needs network)" else " (first build downloads crates)"
-        return BuildResult(
-            success = !buildFailed && so != null,
-            sharedLibrary = so,
-            diagnostics = diagnostics,
-            output = phaseLine("fetch ${fetchMs} ms, compile ${buildMs} ms$note", result.stdout, result.stderr),
-            exitCode = result.exitCode,
+        return buildResult(
+            success = !failed && so != null, so = so, diagnostics = diagnostics,
+            desc = "fetch ${fetchMs} ms, compile ${buildMs} ms$note", exitCode = exit,
+            sink = sink, cargoMs = cargoMs,
         )
     }
 
-    /** `phase timing: …` line (kept at the top of the log) followed by the raw output. */
-    private fun phaseLine(desc: String, stdout: String, stderr: String = ""): String {
-        val compiled = stdout.lineSequence().count {
-            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":false")
-        }
-        val fresh = stdout.lineSequence().count {
-            it.contains("\"reason\":\"compiler-artifact\"") && it.contains("\"fresh\":true")
-        }
-        return buildString {
-            append("phase timing: $desc (crates compiled=$compiled, fresh=$fresh)\n\n")
-            append(stdout)
-            if (stderr.isNotEmpty()) {
-                if (isNotEmpty()) append('\n')
-                append(stderr)
-            }
+    private fun runCargo(
+        crateDir: File,
+        offline: Boolean,
+        outputSink: OutputSink,
+        sink: BuildSink,
+    ): Int {
+        val argv = CargoCommand.argv(env) + if (offline) listOf("--offline") else emptyList()
+        sink.beginInvocation()
+        return runner.run(argv, CargoCommand.environment(env), crateDir, outputSink)
+    }
+
+    private fun buildResult(
+        success: Boolean,
+        so: File?,
+        diagnostics: List<Diagnostic>,
+        desc: String,
+        exitCode: Int?,
+        sink: BuildSink,
+        cargoMs: Long,
+    ): BuildResult = BuildResult(
+        success = success,
+        sharedLibrary = so,
+        diagnostics = diagnostics,
+        output = phaseLine(desc, sink),
+        exitCode = exitCode,
+        compiled = sink.counter.compiledCount(),
+        fresh = sink.counter.freshCount(),
+        compiledCrates = sink.counter.compiledCrates(),
+        cargoMs = cargoMs,
+        crateMillis = sink.crateMillis(),
+        fingerprintDirty = sink.counter.dirtyReasons(),
+    )
+
+    /** `phase timing: …` line (kept at the top of the log) followed by the bounded output. */
+    private fun phaseLine(desc: String, sink: BuildSink): String = buildString {
+        append(
+            "phase timing: $desc (crates compiled=${sink.counter.compiledCount()}, " +
+                "fresh=${sink.counter.freshCount()})\n\n",
+        )
+        append(sink.stdoutText())
+        val stderrText = sink.stderrText()
+        if (stderrText.isNotBlank()) {
+            if (isNotEmpty()) append('\n')
+            append(stderrText)
         }
     }
 
@@ -215,50 +394,33 @@ class Builder(
     }
 }
 
-/** Production [ProcessRunner] using [ProcessBuilder]. */
+/**
+ * Production [ProcessRunner]. Drains stdout/stderr on separate threads, handing each line
+ * to the sink and retaining nothing itself, so memory stays bounded no matter how much a
+ * build logs.
+ */
 object SystemProcessRunner : ProcessRunner {
-    override fun run(argv: List<String>, env: Map<String, String>, workingDir: File): ProcessResult {
-        val pb = ProcessBuilder(argv).directory(workingDir).redirectErrorStream(false)
-        pb.environment().putAll(env)
-        val process = pb.start()
-
-        val pool = Executors.newFixedThreadPool(2)
-        val stdoutFuture = pool.submit<String> { process.inputStream.reader().readText() }
-        val stderrFuture = pool.submit<String> { process.errorStream.reader().readText() }
-        val exit = process.waitFor()
-        val stdout = stdoutFuture.get(60, TimeUnit.SECONDS)
-        val stderr = stderrFuture.get(60, TimeUnit.SECONDS)
-        pool.shutdown()
-        return ProcessResult(exit, stdout, stderr)
-    }
-
-    /** Like [run], but streams each stderr line (cargo's "Compiling X" progress) to [onStderrLine]. */
-    fun runStreaming(
+    override fun run(
         argv: List<String>,
         env: Map<String, String>,
         workingDir: File,
-        onStderrLine: (String) -> Unit,
-    ): ProcessResult {
+        sink: OutputSink,
+    ): Int {
         val pb = ProcessBuilder(argv).directory(workingDir).redirectErrorStream(false)
         pb.environment().putAll(env)
         val process = pb.start()
 
-        val stdout = StringBuilder()
-        val stderr = StringBuilder()
         val outThread = Thread {
-            process.inputStream.bufferedReader().forEachLine { stdout.append(it).append('\n') }
+            process.inputStream.bufferedReader().forEachLine { sink.stdout(it) }
         }
         val errThread = Thread {
-            process.errorStream.bufferedReader().forEachLine {
-                stderr.append(it).append('\n')
-                onStderrLine(it)
-            }
+            process.errorStream.bufferedReader().forEachLine { sink.stderr(it) }
         }
         outThread.start()
         errThread.start()
         val exit = process.waitFor()
         outThread.join()
         errThread.join()
-        return ProcessResult(exit, stdout.toString(), stderr.toString())
+        return exit
     }
 }

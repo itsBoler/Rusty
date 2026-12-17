@@ -31,14 +31,30 @@ class BuilderTest {
         )
     }
 
+    /** A fake runner that emits the given lines and returns [exit]. */
+    private fun fakeRunner(
+        exit: Int = 0,
+        stdout: List<String> = emptyList(),
+        stderr: List<String> = emptyList(),
+        onCall: () -> Unit = {},
+    ): ProcessRunner = ProcessRunner { _, _, _, sink ->
+        onCall()
+        stdout.forEach(sink::stdout)
+        stderr.forEach(sink::stderr)
+        exit
+    }
+
+    private fun writeProducedLibrary(e: BuildEnvironment, name: String = "libhello.so") {
+        val libDir = File(e.targetDir, "x86_64-linux-android/debug").apply { mkdirs() }
+        File(libDir, name).writeText("ELF")
+    }
+
     @Test
     fun environmentWiresWrappersAndLinker() {
-        val e = env()
-        val vars = CargoCommand.environment(e)
+        val vars = CargoCommand.environment(env())
         assertTrue(vars["RUSTC"]!!.endsWith("librusty_rustc.so"))
         assertTrue(vars["CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"]!!.endsWith("librusty_linker.so"))
         assertTrue(vars["RUSTY_LLD_PATH"]!!.endsWith("librusty_lld.so"))
-        assertEquals(e.toolchain.prefix.absolutePath, vars["RUSTY_TOOLCHAIN_PREFIX"])
         assertTrue(vars["LD_LIBRARY_PATH"]!!.endsWith("/lib"))
     }
 
@@ -54,12 +70,9 @@ class BuilderTest {
     @Test
     fun successfulBuildFindsSharedLibrary() {
         val e = env()
-        val libDir = File(e.targetDir, "x86_64-linux-android/debug").apply { mkdirs() }
-        File(libDir, "libhello.so").writeText("ELF")
+        writeProducedLibrary(e)
+        val runner = fakeRunner(stdout = listOf("""{"reason":"build-finished","success":true}"""))
 
-        val runner = ProcessRunner { _, _, _ ->
-            ProcessResult(0, """{"reason":"build-finished","success":true}""", "")
-        }
         val result = Builder(e, runner).compile(tmp.root)
 
         assertTrue(result.success)
@@ -70,11 +83,13 @@ class BuilderTest {
     @Test
     fun failedBuildSurfacesDiagnosticAndNoLibrary() {
         val e = env()
-        val stdout = listOf(
-            """{"reason":"compiler-message","message":{"level":"error","message":"mismatched types","code":{"code":"E0308"},"spans":[{"file_name":"src/main.rs","line_start":4,"column_start":9,"is_primary":true}]}}""",
-            """{"reason":"build-finished","success":false}""",
-        ).joinToString("\n")
-        val runner = ProcessRunner { _, _, _ -> ProcessResult(101, stdout, "error: could not compile") }
+        val err =
+            """{"reason":"compiler-message","message":{"level":"error","message":"mismatched types","code":{"code":"E0308"},"spans":[{"file_name":"src/main.rs","line_start":4,"column_start":9,"is_primary":true}]}}"""
+        val runner = fakeRunner(
+            exit = 101,
+            stdout = listOf(err, """{"reason":"build-finished","success":false}"""),
+            stderr = listOf("error: could not compile"),
+        )
 
         val result = Builder(e, runner).compile(tmp.root)
 
@@ -90,10 +105,7 @@ class BuilderTest {
         File(tmp.root, "Cargo.lock").writeText("# lock\n")
         var calls = 0
         val json = """{"reason":"compiler-message","message":{"level":"error","message":"mismatched types","code":{"code":"E0308"},"spans":[{"file_name":"src/main.rs","line_start":2,"column_start":3,"is_primary":true}]}}"""
-        val runner = ProcessRunner { _, _, _ ->
-            calls++
-            ProcessResult(101, json, "error: could not compile")
-        }
+        val runner = fakeRunner(exit = 101, stdout = listOf(json)) { calls++ }
 
         val result = Builder(e, runner).compile(tmp.root)
 
@@ -117,7 +129,77 @@ class BuilderTest {
 
     @Test
     fun environmentOmitsCaWhenAbsent() {
-        val vars = CargoCommand.environment(env())
-        assertFalse(vars.containsKey("SSL_CERT_FILE"))
+        assertFalse(CargoCommand.environment(env()).containsKey("SSL_CERT_FILE"))
+    }
+
+    @Test
+    fun countsCompiledAndFreshArtifactsAcrossInvocations() {
+        val e = env()
+        writeProducedLibrary(e)
+        val stdout = listOf(
+            """{"reason":"compiler-artifact","target":{"name":"wgpu"},"fresh":false}""",
+            """{"reason":"compiler-artifact","target":{"name":"pollster"},"fresh":true}""",
+            """{"reason":"compiler-artifact","target":{"name":"hello"},"fresh":false}""",
+            """{"reason":"build-finished","success":true}""",
+        )
+        val runner = fakeRunner(stdout = stdout)
+
+        val result = Builder(e, runner).compile(tmp.root)
+
+        assertTrue(result.success)
+        assertEquals(2, result.compiled)
+        assertEquals(1, result.fresh)
+        assertEquals(listOf("wgpu", "hello"), result.compiledCrates)
+    }
+
+    @Test
+    fun captureFingerprintEnablesCargoLog() {
+        val e = env().copy(captureFingerprint = true)
+        assertTrue(CargoCommand.environment(e)["CARGO_LOG"]!!.contains("fingerprint"))
+    }
+
+    @Test
+    fun crateNamesAreNormalizedForCounting() {
+        val counter = ArtifactCounter()
+        counter.addStderrLine("   Compiling cfg-if v1.0.0")
+        counter.addStdoutLine("""{"reason":"compiler-artifact","target":{"name":"cfg_if"},"fresh":false}""")
+        counter.addStdoutLine("""{"reason":"compiler-artifact","target":{"name":"build-script-build"},"fresh":false}""")
+        counter.addStdoutLine("""{"reason":"compiler-artifact","target":{"name":"unicode_ident"},"fresh":true}""")
+
+        // hyphen/underscore dedupe + build-script dropped -> one compiled unique crate.
+        assertEquals(1, counter.compiledCount())
+        assertEquals(listOf("cfg_if"), counter.compiledCrates())
+        assertEquals(1, counter.freshCount())
+    }
+
+    /**
+     * A build that logs ~200 MB of stderr (as cargo's fingerprint trace can) must not grow
+     * memory without bound, and trace lines must never reach the build log.
+     */
+    @Test
+    fun hugeStderrIsBoundedAndTraceIsDropped() {
+        val e = env()
+        writeProducedLibrary(e)
+        val logLine = "x".repeat(4096)
+        val traceLine = "1234 TRACE cargo::core::compiler::fingerprint: dirty: " + "y".repeat(200)
+        val runner = ProcessRunner { argv, _, _, sink ->
+            if (!argv.contains("build")) return@ProcessRunner 0
+            repeat(50_000) { sink.stderr(logLine) } // ~200 MB
+            repeat(1_000) { sink.stderr(traceLine) } // must be filtered, not retained
+            sink.stdout("""{"reason":"build-finished","success":true}""")
+            0
+        }
+
+        val result = Builder(e, runner).compile(tmp.root)
+
+        assertTrue(result.success)
+        // stdout + stderr are each capped (trim happens at 1.5x), plus the short header.
+        assertTrue(
+            "output must stay bounded, was ${result.output.length}",
+            result.output.length < 4 * MAX_LOG_BYTES,
+        )
+        assertFalse("fingerprint trace must not be retained", result.output.contains("fingerprint"))
+        assertTrue("dirty reasons are still captured", result.fingerprintDirty.isNotEmpty())
+        assertTrue(result.fingerprintDirty.size <= MAX_DIRTY_REASONS)
     }
 }
