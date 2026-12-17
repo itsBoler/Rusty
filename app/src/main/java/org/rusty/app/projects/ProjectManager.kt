@@ -80,11 +80,11 @@ class ProjectManager(private val baseDir: File) {
 
     // ---------------------------------------------------------------------------------
     // Editable-file operations (item 2.4). Every path is relative to the project dir and
-    // rejected if it escapes it; only `Cargo.toml` and `src/**.rs` (except the generated
+    // rejected if it escapes it; only `Cargo.toml` and `src/*.rs` (except the generated
     // `src/lib.rs`) may be written.
     // ---------------------------------------------------------------------------------
 
-    /** Editable files, relative paths: `Cargo.toml` plus `src/**.rs` minus the wrapper. */
+    /** Editable files, relative paths: `Cargo.toml` plus `src/*.rs` minus the wrapper. */
     fun listFiles(project: Project): List<String> {
         val files = linkedSetOf("src/main.rs")
         if (project.cargoToml.isFile) files.add("Cargo.toml")
