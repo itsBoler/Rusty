@@ -26,30 +26,32 @@ the product and the MVP acceptance criteria.
   tooling is debug-only.
 
 **Implemented and CI-green, on-device confirmation still pending:**
-stdin forwarding, compile/run duration, as-you-type word autocomplete.
+as-you-type word autocomplete.
 
-**v0.2.6 cache correctness:** the graphics cache key is now derived from real inputs
-(SHA-256 of the vendored SDK crates + rustc/profile/format) and a canonical dependency
-lock pins the resolved versions across projects. Slow builds (>5 crates) are recorded with
-crates and reasons; warm-up counts include the whole build.
+**v0.2.6 cache correctness (device-verified 2026-12-16):** the graphics cache key is derived
+from real inputs (SHA-256 of the vendored SDK crates + rustc/profile/format) and a canonical
+dependency lock pins the resolved versions across projects. Slow builds (>5 crates) are
+recorded with crates and reasons; warm-up counts include the whole build.
 
-**v0.2.7 warm-up/crash hardening (CI-verified, device pending):** warm-up completion is a
+**v0.2.7 warm-up/crash hardening (device-verified 2026-12-16):** warm-up completion is a
 per-key marker written only after a successful build, so a skipped/interrupted warm-up
 stays pending and the next graphics build waits for it; build output is bounded and cargo's
 fingerprint trace is debug-only (no more OOM); Diagnostics records slow builds with SDK
 crate times plus the last process exits/uncaught exceptions; Retry/Clear run off the UI
 thread with a visible failure state.
 
-**v0.2.8 update/progress/outcome fixes (CI-verified, device pending):** compiler/linker
+**v0.2.8 update/progress/outcome fixes (device-verified 2026-12-17):** compiler/linker
 wrappers moved to a stable `filesDir/rusty/bin` so app updates no longer invalidate cargo's
-fingerprints (one final rebuild on the v0.2.7→v0.2.8 update); crate counting normalizes
-hyphen/underscore and drops build scripts with a consistent, clamped progress denominator;
-`GraphicsHost` state is reset per activity so a reused `:gfx` process cannot report a stale
-"program finished"/"stopped by user", and a hang waits for Stop.
+fingerprints. **Root cause:** cargo fingerprints the **path** of the compiler/linker
+programs, and Android's `nativeLibraryDir` changes on every in-place update, so every update
+recompiled the whole graph; the wrapper content hash is now part of the key. The v0.2.7→v0.2.8
+update did one final full rebuild (verified: 94 s, compiled=61, fresh=0), then **Retry
+warm-up reused the cache (801 ms, compiled=0, fresh=61)**; `loop {}` waits for Stop; a stack
+overflow ends as a `:gfx` native-crash (signal 11); unique-crate counting is fixed.
+**"Update keeps the cache" is pending device proof on the next in-place update** (v0.2.9).
 
 **Known gaps:**
 
-- Only `src/main.rs` is editable; no file explorer, no `Cargo.toml` editing.
 - The normal build log hides cargo's JSON (available behind the Raw toggle).
 - The first wgpu build compiles wgpu from source (~125 s); later builds reuse the cache.
 
@@ -129,9 +131,14 @@ Goal: builds feel predictable and errors are easy to act on.
   *Verified 2026-12-13 on device:* the error list shows `src/main.rs:3:8` and tapping
   jumps the cursor to Ln 3, Col 8; raw JSON is behind the Raw log toggle.
 
-- [ ] **2.4 Project files.**
+- [ ] **2.4 Project files.** *(implemented in v0.2.9, device verification pending)*
   File explorer, multiple source files, and editing `Cargo.toml` (adding dependencies),
   as required by PRD sections 4.3 and 5.2.
+  File picker as a dropdown above the editor; `src/main.rs` stays the required entry and
+  the generated `src/lib.rs` stays hidden. Path-safe create/rename/delete (traversal
+  guarded, delete confirmed). Tapping a diagnostic opens its file and selects the span.
+  Adding dependencies keeps the canonical `graphics.lock` (and the shared wgpu cache)
+  unchanged — a project with extra crates keeps its own lock.
 
 ## Phase 3: Stability (target `v0.4.0`)
 

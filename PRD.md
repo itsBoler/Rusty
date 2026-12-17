@@ -474,10 +474,16 @@ a sandbox.
 and output flooding all leave the editor alive and show an outcome; stack overflow keeps
 the editor open (reported via `ApplicationExitInfo` where available).
 
-**Build-cache inputs (v0.2.6):** the graphics cache key is derived from real inputs
-(rustc version, template profile and a SHA-256 of the vendored SDK crates), and a canonical
-dependency lock pins the resolved crate versions across projects. A key change clears the
-cache and runs the warm-up automatically before the first user build.
+**Build-cache inputs (v0.2.6–v0.2.8, device-verified 2026-12-17):** the graphics cache
+key is derived from real inputs (rustc version, template profile, a SHA-256 of the vendored
+SDK crates, the pinned dependency lock, and the compiler/linker wrapper content). A key
+change runs the warm-up automatically before the first user build. **Root cause of the
+post-update rebuilds:** cargo fingerprints the **path** of its compiler/linker programs, and
+Android's `nativeLibraryDir` changes on every in-place update; the wrappers now live in the
+stable `filesDir/rusty/bin`, so updates reuse the cache (verified: after the v0.2.7→v0.2.8
+migration rebuild, Retry warm-up reused the cache in 801 ms, compiled=0, fresh=61). A
+project's extra `Cargo.toml` dependencies keep their own lock and never change the canonical
+`graphics.lock`, so one project cannot invalidate the shared wgpu cache.
 
 ---
 

@@ -2,6 +2,7 @@ package org.rusty.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.os.Build
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -60,7 +61,10 @@ class WarmUpMarkerTest {
         val warm = record!!
         assertTrue("warm-up recompiled ${warm.compiled} crates", warm.compiled <= 2)
         assertTrue("warm-up fresh=${warm.fresh}, expected >= 60", warm.fresh >= 60)
-        assertTrue("warm-up took ${warm.durationMs} ms, expected < 20 s", warm.durationMs < 20_000)
+        // An update that only moves the warm-up marker must not cost a rebuild: the warm-up
+        // should be a cargo no-op (device ~0.8 s; the emulator is slower).
+        val maxWarmMs = if (isEmulator()) 10_000 else 2_000
+        assertTrue("warm-up took ${warm.durationMs} ms, expected < $maxWarmMs ms", warm.durationMs < maxWarmMs)
 
         // A brand-new graphics project must reuse the cache (only its own crate compiles).
         val manager = ProjectManager(File(context.cacheDir, "marker-test").apply { deleteRecursively() })
@@ -92,5 +96,14 @@ class WarmUpMarkerTest {
             "retry warm-up decision not recorded",
             DiagnosticsStore.readCacheDecisions(context).any { it.reason == "retry warm-up requested" },
         )
+    }
+
+    private fun isEmulator(): Boolean {
+        val fp = Build.FINGERPRINT.lowercase()
+        return fp.startsWith("generic") || fp.contains("emulator") ||
+            Build.MODEL.contains("Emulator", ignoreCase = true) ||
+            Build.MODEL.contains("Android SDK built for", ignoreCase = true) ||
+            Build.HARDWARE.contains("goldfish") || Build.HARDWARE.contains("ranchu") ||
+            Build.PRODUCT.contains("sdk") || Build.PRODUCT.contains("emulator")
     }
 }

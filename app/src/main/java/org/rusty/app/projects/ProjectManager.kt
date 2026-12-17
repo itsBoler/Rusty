@@ -78,6 +78,117 @@ class ProjectManager(private val baseDir: File) {
         project.dir.deleteRecursively()
     }
 
+    // ---------------------------------------------------------------------------------
+    // Editable-file operations (item 2.4). Every path is relative to the project dir and
+    // rejected if it escapes it; only `Cargo.toml` and `src/**.rs` (except the generated
+    // `src/lib.rs`) may be written.
+    // ---------------------------------------------------------------------------------
+
+    /** Editable files, relative paths: `Cargo.toml` plus `src/**.rs` minus the wrapper. */
+    fun listFiles(project: Project): List<String> {
+        val files = linkedSetOf("src/main.rs")
+        if (project.cargoToml.isFile) files.add("Cargo.toml")
+        val src = File(project.dir, "src")
+        if (src.isDirectory) {
+            src.walkTopDown()
+                .filter { it.isFile && it.extension == "rs" }
+                .forEach { f ->
+                    val rel = f.relativeTo(project.dir).path.replace('\\', '/')
+                    if (rel != "src/lib.rs") files.add(rel)
+                }
+        }
+        return files.sorted()
+    }
+
+    /** Whether [relPath] may be edited/created (the generated wrapper is never editable). */
+    fun isEditable(relPath: String?): Boolean {
+        val rel = relPath ?: return false
+        if (rel == "Cargo.toml") return true
+        return rel.startsWith("src/") && rel.endsWith(".rs") && rel != "src/lib.rs"
+    }
+
+    /** Files that must not be renamed or deleted (the entry, manifest and generated wrapper). */
+    fun isProtected(relPath: String): Boolean =
+        relPath == "Cargo.toml" || relPath == "src/main.rs" || relPath == "src/lib.rs"
+
+    /** Resolve a relative path under the project, rejecting traversal/symlink escapes. */
+    fun safeResolve(project: Project, relPath: String): File? {
+        val rel = normalizeRel(relPath) ?: return null
+        val base = runCatching { project.dir.canonicalFile }.getOrNull() ?: return null
+        val target = File(project.dir, rel)
+        val canonical = runCatching { target.canonicalFile }.getOrNull() ?: return null
+        if (!canonical.toPath().startsWith(base.toPath())) return null
+        return target
+    }
+
+    fun readFile(project: Project, relPath: String): String {
+        val rel = requireEditable(relPath)
+        val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
+        return if (file.isFile) file.readText() else ""
+    }
+
+    fun writeFile(project: Project, relPath: String, text: String) {
+        val rel = requireEditable(relPath)
+        val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
+        file.parentFile?.mkdirs()
+        file.writeText(text)
+    }
+
+    /** Create an empty editable file and return its relative path. */
+    fun createFile(project: Project, relPath: String): String {
+        val rel = requireEditable(relPath)
+        val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
+        require(!file.exists()) { "File already exists: $rel" }
+        file.parentFile?.mkdirs()
+        file.writeText("")
+        return rel
+    }
+
+    /** Rename an editable file (protected files can't be renamed); returns the new path. */
+    fun renameFile(project: Project, from: String, to: String): String {
+        val fromRel = requireEditable(from)
+        val toRel = requireEditable(to)
+        require(!isProtected(fromRel)) { "Cannot rename $fromRel" }
+        require(fromRel != toRel) { "Same path" }
+        val src = safeResolve(project, fromRel) ?: throw IllegalArgumentException("Path escapes the project")
+        val dst = safeResolve(project, toRel) ?: throw IllegalArgumentException("Path escapes the project")
+        require(src.isFile) { "No such file: $fromRel" }
+        require(!dst.exists()) { "File already exists: $toRel" }
+        dst.parentFile?.mkdirs()
+        require(src.renameTo(dst)) { "Rename failed" }
+        return toRel
+    }
+
+    fun deleteFile(project: Project, relPath: String) {
+        val rel = requireEditable(relPath)
+        require(!isProtected(rel)) { "Cannot delete $rel" }
+        val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
+        require(file.isFile && file.delete()) { "Delete failed: $rel" }
+    }
+
+    /** Map a compiler diagnostic's file to an editable project-relative path, if any. */
+    fun diagnosticPath(project: Project, file: String?): String? {
+        val raw = (file ?: "src/main.rs").replace('\\', '/').trim()
+        val prefix = project.dir.absolutePath.trimEnd('/') + "/"
+        val rel = if (raw.startsWith(prefix)) raw.removePrefix(prefix) else raw
+        val normalized = normalizeRel(rel) ?: return null
+        return if (isEditable(normalized)) normalized else null
+    }
+
+    private fun requireEditable(relPath: String): String {
+        val rel = normalizeRel(relPath) ?: throw IllegalArgumentException("Invalid path: $relPath")
+        require(isEditable(rel)) { "Not an editable file: $rel" }
+        return rel
+    }
+
+    private fun normalizeRel(relPath: String): String? {
+        val rel = relPath.trim().replace('\\', '/')
+        if (rel.isEmpty() || rel.startsWith("/") || rel.contains('\u0000')) return null
+        val parts = rel.split('/')
+        if (parts.any { it.isEmpty() || it == "." || it == ".." }) return null
+        return parts.joinToString("/")
+    }
+
     companion object {
         const val KIND_FILE = ".rusty-kind"
 
@@ -144,6 +255,33 @@ class ProjectManager(private val baseDir: File) {
                 "rusty-wrapper = { path = \"$sdk/rusty-wrapper\" }\n" +
                 "rusty = { path = \"$sdk/rusty\", features = [\"wgpu\"] }\n" +
                 PROFILE_BLOCK
+        }
+
+        /**
+         * True when the manifest declares dependencies beyond the two Rusty SDK path crates.
+         * Such a project must keep **its own** lock; otherwise one user's extra crates would
+         * change the canonical lock (and invalidate the shared wgpu cache for everyone).
+         */
+        fun graphicsTomlHasExtraDeps(project: Project): Boolean {
+            val toml = project.cargoToml
+            if (!toml.isFile) return false
+            val sdk = setOf("rusty", "rusty-wrapper")
+            var inDeps = false
+            for (raw in toml.readLines()) {
+                val line = raw.trim()
+                if (line.startsWith("[") && line.endsWith("]")) {
+                    inDeps = line == "[dependencies]"
+                    if (line.startsWith("[dependencies.")) {
+                        val name = line.removePrefix("[dependencies.").removeSuffix("]").trim()
+                        if (name !in sdk) return true
+                    }
+                    continue
+                }
+                if (!inDeps || line.isEmpty() || line.startsWith("#")) continue
+                val key = line.substringBefore('=').trim().trim('"', '\'')
+                if (key.isNotEmpty() && key !in sdk) return true
+            }
+            return false
         }
 
         /**

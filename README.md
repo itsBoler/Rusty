@@ -127,6 +127,22 @@ resumably with progress, verifies the embedded SHA-256 (not a checksum fetched f
 same release), and installs atomically. Debug builds don't embed the URL; use
 *Developer: Phase 2.5 validation* to install a bundle manually.
 
+### Projects and files
+
+- A project is a Cargo package: `src/main.rs` is the required entry, `src/lib.rs` is
+  generated (hidden), and additional `src/**.rs` modules are supported (`mod …;`).
+- The editor has a **file dropdown** above the code (`Cargo.toml` + `src/**.rs`); you can
+  **create, rename and delete** files under `src/` (delete is confirmed; `main.rs`,
+  `Cargo.toml` and the generated `lib.rs` are protected). Switching files auto-saves the
+  current buffer.
+- **`Cargo.toml` is editable.** Adding a dependency needs network on the next build (the
+  build log says when it falls back from offline).
+- A project with **extra dependencies keeps its own `Cargo.lock`**; the canonical
+  `graphics.lock` (and therefore the shared wgpu cache) is not changed, so one project's
+  crates never slow down the warm-up or other projects.
+- Tapping a **diagnostic** opens the file it refers to (not just `main.rs`) and selects the
+  span.
+
 ### Build performance
 
 - **Trimmed dependency debug info:** templates set `[profile.dev.package."*"] debug = false`
