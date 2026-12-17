@@ -126,6 +126,7 @@ object WarmUp {
                 captureFingerprint = BuildConfig.DEBUG && BuildOptions.fingerprintTrace,
             )
             val wall = System.currentTimeMillis() - startedAt
+            WarmUpState.setExpected(result.compiled + result.fresh)
             DiagnosticsStore.appendWarmUp(
                 context,
                 WarmUpRecord(

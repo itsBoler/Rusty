@@ -26,8 +26,15 @@ object WarmUpState {
     private val _compiled = MutableStateFlow(0)
     val compiled: StateFlow<Int> = _compiled
 
-    /** Approximate number of unique crates in the wgpu graphics template, for progress. */
-    const val EXPECTED_CRATES = 62
+    /**
+     * Progress denominator. Set from the previous warm-up's unique crate total so the bar
+     * matches reality (cargo units and unique crates differ); falls back to [EXPECTED_CRATES].
+     */
+    private val _expected = MutableStateFlow(EXPECTED_CRATES)
+    val expected: StateFlow<Int> = _expected
+
+    /** Fallback number of unique crates in the wgpu graphics template. */
+    const val EXPECTED_CRATES = 64
 
     fun begin() {
         _running.value = active.incrementAndGet() > 0
@@ -43,6 +50,20 @@ object WarmUpState {
 
     fun setCompiled(value: Int) {
         _compiled.value = value
+    }
+
+    fun setExpected(value: Int) {
+        if (value > 0) _expected.value = value
+    }
+
+    /** Progress as a fraction in [0, 1], never exceeding 100%. */
+    fun progress(compiled: Int): Float =
+        (compiled.toFloat() / _expected.value.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+    /** Display text `N/M`, with N clamped so it never exceeds M. */
+    fun progressText(compiled: Int): String {
+        val total = _expected.value.coerceAtLeast(1)
+        return "${compiled.coerceIn(0, total)}/$total"
     }
 
     fun append(line: String) {

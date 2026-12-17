@@ -192,4 +192,19 @@ mod android {
     ) -> jboolean {
         if EXITED.load(Ordering::SeqCst) { JNI_TRUE } else { JNI_FALSE }
     }
+
+    /// `GraphicsHost.nativeReset()` — forget the previous program and mark "not running".
+    ///
+    /// The `:gfx` process is reused across activities; without this, a new activity could
+    /// see `started`/`exited` from the previous run, skip starting, and read a stale
+    /// outcome ("program finished" / "stopped by user"). A worker thread that is still
+    /// alive keeps its own `Arc`, so dropping the handle here is safe.
+    #[no_mangle]
+    pub extern "system" fn Java_org_rusty_app_graphics_GraphicsHost_nativeReset(
+        _env: JNIEnv,
+        _class: JClass,
+    ) {
+        *STATE.lock().expect("state lock") = None;
+        EXITED.store(true, Ordering::SeqCst);
+    }
 }

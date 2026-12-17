@@ -8,6 +8,12 @@ import org.rusty.app.toolchain.ToolchainManager
 data class BuildEnvironment(
     val toolchain: ToolchainManager.Installed,
     val nativeLibDir: File,
+    /**
+     * Stable directory holding the RUSTC/linker wrappers (see [WrapperBin]). Defaults to
+     * [nativeLibDir] for tests/validation; production passes the stable copy so app updates
+     * do not change cargo's linker path and invalidate the cache.
+     */
+    val wrapperDir: File = nativeLibDir,
     /** clang target incl. API level, e.g. `aarch64-linux-android31`. */
     val clangTarget: String,
     /** Rust target triple, e.g. `aarch64-linux-android`. */
@@ -100,11 +106,11 @@ object CargoCommand {
                     "RUSTY_CLANG_TARGET" to env.clangTarget,
                     "RUSTY_TARGET_TRIPLE" to env.triple,
                     "RUSTY_NDK_SYSROOT" to env.toolchain.ndkSysroot.absolutePath,
-                    "RUSTY_LLD_PATH" to File(env.nativeLibDir, "librusty_lld.so").absolutePath,
+                    "RUSTY_LLD_PATH" to File(env.wrapperDir, "librusty_lld.so").absolutePath,
                     "RUSTY_CLANG_RESOURCE_DIR" to (clangRes?.absolutePath ?: ""),
                     // Cargo -> rustc and rustc -> linker both go through our wrappers.
-                    "RUSTC" to File(env.nativeLibDir, "librusty_rustc.so").absolutePath,
-                    targetLinkerVar(env.triple) to File(env.nativeLibDir, "librusty_linker.so").absolutePath,
+                    "RUSTC" to File(env.wrapperDir, "librusty_rustc.so").absolutePath,
+                    targetLinkerVar(env.triple) to File(env.wrapperDir, "librusty_linker.so").absolutePath,
                     "LD_LIBRARY_PATH" to File(env.toolchain.prefix, "lib").absolutePath,
                     "CARGO_HOME" to env.cargoHome.absolutePath,
                     "CARGO_TARGET_DIR" to env.targetDir.absolutePath,
@@ -132,16 +138,16 @@ internal class ArtifactCounter {
     /** Parse one `compiler-artifact` JSON line (cargo's stdout). */
     fun addStdoutLine(line: String) {
         if (!line.contains("\"reason\":\"compiler-artifact\"")) return
-        val name = runCatching {
+        val raw = runCatching {
             JSONObject(line).optJSONObject("target")?.optString("name")
         }.getOrNull().orEmpty()
-        if (name.isEmpty()) return
+        val name = normalizeCrate(raw) ?: return
         if (line.contains("\"fresh\":true")) fresh.add(name) else compiled.add(name)
     }
 
     /** Parse a human cargo line (stderr): `Compiling <name> v…`. */
     fun addStderrLine(line: String) {
-        compileName(line)?.let { compiled.add(it) }
+        compileName(line)?.let { normalizeCrate(it)?.let(compiled::add) }
     }
 
     /** Collect (capped) fingerprint "dirty" reasons; these are never shown in the log. */
@@ -163,6 +169,20 @@ internal fun compileName(line: String): String? {
     val idx = line.indexOf(marker)
     if (idx < 0) return null
     return line.substring(idx + marker.length).substringBefore(' ').trim().ifEmpty { null }
+}
+
+/**
+ * Canonical crate key for counting: cargo prints package names with hyphens ("Compiling
+ * cfg-if") but the JSON target name uses underscores ("cfg_if"), and the same crate can
+ * appear as a host build-script unit and a target unit. Normalizing collapses those, so
+ * "compiled" is a count of unique crates and the progress bar matches the denominator.
+ * The synthetic `build-script-build` target is dropped.
+ */
+internal fun normalizeCrate(raw: String): String? {
+    val name = raw.trim().replace('-', '_')
+    if (name.isEmpty()) return null
+    if (name == "build_script_build" || name.startsWith("build_script_build_")) return null
+    return name
 }
 
 /** A log buffer that keeps only the tail, bounded to [max] characters. */

@@ -140,7 +140,7 @@ fun DiagnosticsScreen(
         }
         Text(
             when {
-                warming -> "Status: preparing graphics… $compiledSoFar/${WarmUpState.EXPECTED_CRATES}"
+                warming -> "Status: preparing graphics… ${WarmUpState.progressText(compiledSoFar)}"
                 warmFailed -> "Status: warm-up FAILED — see the log below"
                 else -> "Status: idle"
             },

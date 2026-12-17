@@ -36,12 +36,14 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var stopping = false
     private var paused = false
     private var autoStopMs = 0L
+    private var startedThisActivity = false
     private val handler = Handler(Looper.getMainLooper())
 
     private val poll = object : Runnable {
         override fun run() {
             if (GraphicsHost.started && GraphicsHost.exited()) {
-                val outcome = readOutcome() ?: "program finished"
+                val outcome = readOutcome()
+                    ?: "program exited without an outcome (no result recorded)"
                 setStatus(outcome)
                 setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, outcome))
                 finish()
@@ -58,6 +60,14 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
             ?: GraphicsHost.bundledProgram(this, "libgfx_triangle.so")
         resultPath = intent.getStringExtra(EXTRA_RESULT_PATH) ?: ""
         autoStopMs = intent.getLongExtra(EXTRA_AUTO_STOP_MS, 0L)
+        // The :gfx process is reused across programs; clear the previous run's state and
+        // outcome so this activity always starts its own program.
+        GraphicsHost.reset()
+        startedThisActivity = false
+        if (resultPath.isNotEmpty()) {
+            File(resultPath).delete()
+            File("$resultPath.hb").delete()
+        }
 
         surfaceView = SurfaceView(this)
         surfaceView.holder.addCallback(this)
@@ -110,6 +120,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun startProgram(width: Int, height: Int) {
         stopping = false
+        startedThisActivity = true
         // Clear any outcome from a previous run so a crash that never writes one cannot
         // surface a stale message.
         if (resultPath.isNotEmpty()) {
@@ -118,6 +129,11 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         val ok = GraphicsHost.start(programPath, surfaceView.holder.surface, width, height, resultPath)
         setStatus(if (ok) "Running" else "Failed to load program")
+        if (!ok) {
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, "failed to load graphics program"))
+            handler.postDelayed({ finish() }, 400)
+            return
+        }
         // Test hook: stop ourselves after a delay so the hang/kill path is exercisable
         // without driving the UI (the instrumentation test process is separate from :gfx).
         if (ok && autoStopMs > 0) {
@@ -159,7 +175,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         lastWidth = width
         lastHeight = height
-        if (!GraphicsHost.started || GraphicsHost.stopped) {
+        if (!startedThisActivity) {
             startProgram(width, height)
         } else {
             GraphicsHost.event(GraphicsHost.EVENT_RESIZED, width, height)

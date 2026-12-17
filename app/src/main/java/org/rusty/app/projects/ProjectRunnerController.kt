@@ -238,8 +238,7 @@ class ProjectRunnerController(private val context: Context) {
                         val warm = WarmUpState.running.value
                         val n = WarmUpState.compiled.value
                         _status.value = when {
-                            warm && n in 1..WarmUpState.EXPECTED_CRATES ->
-                                "Preparing graphics… $n/${WarmUpState.EXPECTED_CRATES}"
+                            warm && n > 0 -> "Preparing graphics… ${WarmUpState.progressText(n)}"
                             warm -> "Preparing graphics…"
                             else -> "Compiling… ${s}s — the first wgpu build can take a few minutes"
                         }

@@ -40,6 +40,13 @@ fingerprint trace is debug-only (no more OOM); Diagnostics records slow builds w
 crate times plus the last process exits/uncaught exceptions; Retry/Clear run off the UI
 thread with a visible failure state.
 
+**v0.2.8 update/progress/outcome fixes (CI-verified, device pending):** compiler/linker
+wrappers moved to a stable `filesDir/rusty/bin` so app updates no longer invalidate cargo's
+fingerprints (one final rebuild on the v0.2.7→v0.2.8 update); crate counting normalizes
+hyphen/underscore and drops build scripts with a consistent, clamped progress denominator;
+`GraphicsHost` state is reset per activity so a reused `:gfx` process cannot report a stale
+"program finished"/"stopped by user", and a hang waits for Stop.
+
 **Known gaps:**
 
 - Only `src/main.rs` is editable; no file explorer, no `Cargo.toml` editing.

@@ -10,6 +10,7 @@ import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.toolchain.SdkAssets
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.WarmUpState
+import org.rusty.app.toolchain.WrapperBin
 
 /**
  * The single build path used by both normal project builds and the warm-up, so the
@@ -99,9 +100,13 @@ object ProjectBuilder {
     fun cacheKey(context: Context, toolchain: ToolchainManager.Installed): String {
         val sdk = sdkFingerprint(toolchain).take(16)
         val lock = lockFingerprint(context)?.take(16) ?: "none"
+        val wrap = WrapperBin.fingerprint(context).take(16)
         return "format=${ProjectManager.CACHE_FORMAT};rustc=${toolchain.rustVersion};" +
-            "profile=${ProjectManager.CACHE_PROFILE_KEY};sdk=$sdk;lock=$lock"
+            "profile=${ProjectManager.CACHE_PROFILE_KEY};sdk=$sdk;lock=$lock;wrap=$wrap"
     }
+
+    private fun component(key: String, name: String): String? =
+        key.substringAfter("$name=", "").substringBefore(";").ifEmpty { null }
 
     fun storedKey(context: Context): String? = storedKey(context.filesDir)
     fun storedKey(filesDir: File): String? {
@@ -205,6 +210,7 @@ object ProjectBuilder {
         val env = BuildEnvironment(
             toolchain = toolchain,
             nativeLibDir = File(context.applicationInfo.nativeLibraryDir),
+            wrapperDir = WrapperBin.ensure(context),
             clangTarget = "${toolchain.triple}31",
             triple = toolchain.triple,
             targetDir = targetDir(context),
@@ -247,26 +253,32 @@ object ProjectBuilder {
             )
             return CacheKeyResult(false, false, key, old, "kept")
         }
-        val oldFormat = old?.let {
-            it.substringAfter("format=", "").substringBefore(";").ifEmpty { null }
-        }
+        val oldFormat = old?.let { component(it, "format") }
         val formatChanged = old != null && oldFormat != ProjectManager.CACHE_FORMAT
+        // The linker path is stable now; if the wrapper *content* changed, force a rebuild
+        // (cargo cannot see it because the path is unchanged). Only when both keys carry a
+        // wrapper hash (not the first migration).
+        val oldWrap = old?.let { component(it, "wrap") }
+        val newWrap = component(key, "wrap")
+        val wrapChanged = oldWrap != null && newWrap != null && oldWrap != newWrap
         val reason = when {
             old == null -> "new cache"
             formatChanged -> "cache format changed"
+            wrapChanged -> "compiler/linker wrapper changed"
             else -> "inputs changed (SDK/lock/profile/toolchain); artifacts kept"
         }
-        if (formatChanged) dir.deleteRecursively()
+        val wiped = formatChanged || wrapChanged
+        if (wiped) dir.deleteRecursively()
         dir.mkdirs()
         keyFile.writeText(key)
         WarmUpState.append(
-            "cache ${if (formatChanged) "cleared" else "changed"} " +
+            "cache ${if (wiped) "cleared" else "changed"} " +
                 "(old=${old ?: "none"} -> new=$key; $reason)",
         )
         DiagnosticsStore.appendCacheDecision(
-            context, cleared = formatChanged, oldKey = old, newKey = key, reason = reason,
+            context, cleared = wiped, oldKey = old, newKey = key, reason = reason,
         )
-        return CacheKeyResult(formatChanged, true, key, old, if (formatChanged) "cleared" else "changed")
+        return CacheKeyResult(wiped, true, key, old, if (wiped) "cleared" else "changed")
     }
 
     /** Write the current key without wiping (used after a build settled the lock). */
