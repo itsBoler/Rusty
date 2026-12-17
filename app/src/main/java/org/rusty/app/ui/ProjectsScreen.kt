@@ -75,15 +75,13 @@ fun ProjectsScreen(
         if (warming) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Preparing graphics… (${warmCompiled}/${WarmUpState.EXPECTED_CRATES} crates; first run only)",
+                "Preparing graphics… (${WarmUpState.progressText(warmCompiled)} crates; first run only)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(
-                progress = {
-                    (warmCompiled.toFloat() / WarmUpState.EXPECTED_CRATES).coerceIn(0f, 1f)
-                },
+                progress = { WarmUpState.progress(warmCompiled) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }

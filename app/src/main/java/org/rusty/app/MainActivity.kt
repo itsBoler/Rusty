@@ -52,7 +52,12 @@ class MainActivity : ComponentActivity() {
                             ToolchainManager(applicationContext.filesDir, it).installedOrNull()
                                 ?: ToolchainManager(File(applicationContext.filesDir, "validation"), it).installedOrNull()
                         }
-                        if (installed != null) WarmUp.run(applicationContext, installed)
+                        if (installed != null) {
+                            org.rusty.app.diagnostics.DiagnosticsStore.readWarmUp(applicationContext)?.let {
+                                org.rusty.app.toolchain.WarmUpState.setExpected(it.compiled + it.fresh)
+                            }
+                            WarmUp.run(applicationContext, installed)
+                        }
                     }
 
                     var screen by remember { mutableStateOf("projects") }

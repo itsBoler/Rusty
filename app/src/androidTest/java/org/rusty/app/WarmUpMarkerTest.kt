@@ -53,6 +53,15 @@ class WarmUpMarkerTest {
         assertTrue("warm-up failed", ok)
         assertFalse("warm-up still pending after success", ProjectBuilder.needsWarmUp(context, toolchain))
 
+        // The warm-up itself must reuse the cache (the v0.2.6 update regression): it must
+        // not recompile the dependency graph just because the marker changed.
+        val record = DiagnosticsStore.readWarmUp(context)
+        assertTrue("no warm-up record", record != null)
+        val warm = record!!
+        assertTrue("warm-up recompiled ${warm.compiled} crates", warm.compiled <= 2)
+        assertTrue("warm-up fresh=${warm.fresh}, expected >= 60", warm.fresh >= 60)
+        assertTrue("warm-up took ${warm.durationMs} ms, expected < 20 s", warm.durationMs < 20_000)
+
         // A brand-new graphics project must reuse the cache (only its own crate compiles).
         val manager = ProjectManager(File(context.cacheDir, "marker-test").apply { deleteRecursively() })
         val project = manager.create(

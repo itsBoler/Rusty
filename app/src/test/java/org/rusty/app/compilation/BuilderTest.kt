@@ -158,6 +158,20 @@ class BuilderTest {
         assertTrue(CargoCommand.environment(e)["CARGO_LOG"]!!.contains("fingerprint"))
     }
 
+    @Test
+    fun crateNamesAreNormalizedForCounting() {
+        val counter = ArtifactCounter()
+        counter.addStderrLine("   Compiling cfg-if v1.0.0")
+        counter.addStdoutLine("""{"reason":"compiler-artifact","target":{"name":"cfg_if"},"fresh":false}""")
+        counter.addStdoutLine("""{"reason":"compiler-artifact","target":{"name":"build-script-build"},"fresh":false}""")
+        counter.addStdoutLine("""{"reason":"compiler-artifact","target":{"name":"unicode_ident"},"fresh":true}""")
+
+        // hyphen/underscore dedupe + build-script dropped -> one compiled unique crate.
+        assertEquals(1, counter.compiledCount())
+        assertEquals(listOf("cfg_if"), counter.compiledCrates())
+        assertEquals(1, counter.freshCount())
+    }
+
     /**
      * A build that logs ~200 MB of stderr (as cargo's fingerprint trace can) must not grow
      * memory without bound, and trace lines must never reach the build log.

@@ -149,13 +149,19 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   dependency lock** (`graphics.lock`) is seeded into every graphics project so new projects
   resolve the same crate versions as the warm-up, instead of drifting to a different `wgpu`
   patch set and recompiling everything.
+- **Stable compiler/linker paths:** cargo fingerprints the linker path, and Android's
+  `nativeLibraryDir` changes on every in-place update. The wrappers are copied to
+  `filesDir/rusty/bin` and cargo is pointed there, so an update no longer invalidates the
+  whole cache (a content hash of the wrappers is still part of the key, so a new
+  compiler/linker forces a rebuild).
 - **Offline builds:** once a project has a `Cargo.lock` and its crates are in the
   registry cache, builds run with `--offline` (no network) and the log says so; if
   something is missing the build falls back to a network build (with a note), and a
   first build says it is downloading crates.
 - **Warm-up progress:** while the warm-up runs the home shows
-  **Preparing graphics… N/62** with a progress bar; a graphics build started meanwhile
-  shows **Waiting for warm-up…** and waits rather than paying the cold build.
+  **Preparing graphics… N/M** (M = the previous warm-up's unique crate total, falling back
+  to 64; clamped so it never exceeds 100%); a graphics build started meanwhile shows
+  **Waiting for warm-up…** and waits rather than paying the cold build.
 - **Bounded build output:** the runner streams cargo line-by-line and retains only bounded
   tails (1 MB per stream); diagnostics/counters are parsed incrementally. Cargo's
   fingerprint trace is **off by default** (debug-only) and, when on, is filtered so it
