@@ -252,10 +252,10 @@ A minimal wgpu program must be able to:
 
 Primary elements:
 
-- Project list. — **implemented**
+- Project list. — **implemented** (with project **Rename** and **Delete** (confirmed) in v0.2.11)
 - New Project. — **implemented**
-- Open Project. — **NOT implemented** as an import/open-existing-directory action; the list opens Rusty-managed projects under `filesDir/projects/`.
-- Recent Projects. — **NOT implemented** (the list is sorted alphabetically; there is no recency order).
+- Open Project. — **NOT implemented** as an import/open-existing-directory action; the list opens Rusty-managed projects under `filesDir/projects/` (import lands in v0.2.11).
+- Recent Projects. — **implemented** (v0.2.11): top 5 by last-opened, persisted in `.rusty-recent.tsv`; updated on open, rename and delete.
 - Settings. — **implemented** (v0.2.10, device-verified).
 
 ### 5.2 Editor Screen

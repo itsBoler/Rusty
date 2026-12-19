@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -54,10 +55,14 @@ fun ProjectsScreen(
     onOpenSettings: () -> Unit = {},
 ) {
     var projects by remember { mutableStateOf(manager.list()) }
+    var recent by remember { mutableStateOf(manager.recent()) }
     var showNew by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(ProjectManager.Template.TerminalHello) }
     var error by remember { mutableStateOf<String?>(null) }
+    var renameTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
+    var renameName by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
     val toolchain by provisioner.state.collectAsState()
     val warming by WarmUpState.running.collectAsState()
     val warmCompiled by WarmUpState.compiled.collectAsState()
@@ -135,6 +140,67 @@ fun ProjectsScreen(
             Text("Error: $it", color = MaterialTheme.colorScheme.error)
         }
 
+        renameTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { renameTarget = null },
+                title = { Text("Rename project") },
+                text = {
+                    OutlinedTextField(
+                        value = renameName,
+                        onValueChange = { renameName = it },
+                        label = { Text("Project name") },
+                        singleLine = true,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        runCatching { manager.renameProject(target, renameName) }
+                            .onSuccess {
+                                renameTarget = null
+                                projects = manager.list()
+                                recent = manager.recent()
+                                error = null
+                            }
+                            .onFailure { error = it.message }
+                    }) { Text("Rename") }
+                },
+                dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
+            )
+        }
+        deleteTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { deleteTarget = null },
+                title = { Text("Delete ${target.name}?") },
+                text = { Text("Deletes the project and its build outputs. This cannot be undone.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        manager.delete(target)
+                        deleteTarget = null
+                        projects = manager.list()
+                        recent = manager.recent()
+                    }) { Text("Delete") }
+                },
+                dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+            )
+        }
+
+        if (recent.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("Recent", style = MaterialTheme.typography.titleSmall)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                recent.forEach { project ->
+                    OutlinedButton(onClick = {
+                        manager.markOpened(project)
+                        recent = manager.recent()
+                        onOpen(project)
+                    }) { Text(project.name) }
+                }
+            }
+        }
+
         Spacer(Modifier.height(8.dp))
         if (projects.isEmpty()) {
             Text("No projects yet. Create one to start writing Rust.")
@@ -153,7 +219,16 @@ fun ProjectsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = { onOpen(project) }) { Text("Open") }
+                        TextButton(onClick = {
+                                manager.markOpened(project)
+                                recent = manager.recent()
+                                onOpen(project)
+                            }) { Text("Open") }
+                            TextButton(onClick = {
+                                renameTarget = project
+                                renameName = project.name
+                            }) { Text("Rename") }
+                            TextButton(onClick = { deleteTarget = project }) { Text("Delete") }
                     }
                     HorizontalDivider()
                 }

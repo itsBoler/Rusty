@@ -59,8 +59,9 @@ entry, cache reused). **v0.2.10:** adding a dependency to a graphics project now
 wgpu cache (device: `cfg-if` compiled=1, fresh=60, ~1.6 s; v0.2.9 had 67 s / compiled=9).
 
 **v0.2.11 (CI-verified until device-confirmed):** off-main Diagnostics/Settings size and
-wrapper-hash calculation (“calculating…”), Recent Projects, project import (SAF copy with
-validation), CPU/RAM stats, and `onTrimMemory` memo/log trimming.
+wrapper-hash calculation (“calculating…”), Recent Projects (kept in sync on rename/delete),
+project import (SAF copy with validation), CPU/RAM stats, and `onTrimMemory` memo/log
+trimming.
 
 **Known gaps:**
 
