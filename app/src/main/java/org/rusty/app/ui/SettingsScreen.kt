@@ -1,7 +1,9 @@
 package org.rusty.app.ui
 
 import android.os.Build
+import android.os.Process
 import android.os.StatFs
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -32,8 +35,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.diagnostics.ResourceStats
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.ToolchainProvisioner
@@ -55,15 +60,41 @@ fun SettingsScreen(onBack: () -> Unit) {
     var confirm by remember { mutableStateOf<String?>(null) }
 
     val abi = ToolchainManager.abiFor(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
-    val production = abi?.let { ToolchainManager(context.filesDir, it) }
-    val validation = abi?.let { ToolchainManager(File(context.filesDir, "validation"), it) }
+    val production = remember(abi) { abi?.let { ToolchainManager(context.filesDir, it) } }
+    val validation = remember(abi) {
+        abi?.let { ToolchainManager(File(context.filesDir, "validation"), it) }
+    }
     val installedPair = production?.installedOrNull()?.let { it to production }
         ?: validation?.installedOrNull()?.let { it to validation }
     val rustVersion = installedPair?.first?.rustVersion ?: "not installed"
-    val toolchainBytes = remember(refresh) { installedPair?.second?.installedSizeBytes() ?: 0L }
-    val cacheBytes = remember(refresh) { ProjectBuilder.cacheSizeBytes(context) }
-    val freeBytes = remember(refresh) { StatFs(context.filesDir.absolutePath).availableBytes }
-    val lowSpace = freeBytes < REQUIRED_FREE_BYTES
+    // Sizes walk the toolchain and the target tree (thousands of files) — never on the UI
+    // thread. The screen shows "calculating…" until they are ready.
+    val stats by produceState<SettingsStats?>(null, refresh, installedPair?.first) {
+        value = withContext(Dispatchers.IO) {
+            SettingsStats(
+                toolchainBytes = installedPair?.second?.installedSizeBytes() ?: 0L,
+                cacheBytes = ProjectBuilder.cacheSizeBytes(context),
+                freeBytes = StatFs(context.filesDir.absolutePath).availableBytes,
+            )
+        }
+    }
+    val sizesReady = stats != null
+    val toolchainBytes = stats?.toolchainBytes ?: 0L
+    val cacheBytes = stats?.cacheBytes ?: 0L
+    val freeBytes = stats?.freeBytes ?: 0L
+    val lowSpace = sizesReady && freeBytes < REQUIRED_FREE_BYTES
+
+    // Live resource sample, only while this screen is composed; always off the UI thread.
+    val resources by produceState<ResourceStats.Snapshot?>(null) {
+        var prevCpu = Process.getElapsedCpuTime()
+        var prevWall = SystemClock.elapsedRealtime()
+        while (true) {
+            value = withContext(Dispatchers.IO) { ResourceStats.sample(context, prevCpu, prevWall) }
+            prevCpu = Process.getElapsedCpuTime()
+            prevWall = SystemClock.elapsedRealtime()
+            delay(2000)
+        }
+    }
 
     fun refreshAll() {
         refresh++
@@ -134,9 +165,28 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
             Info("Toolchain", if (installedPair == null) "not installed" else "rustc $rustVersion")
-            Info("Toolchain size", humanBytes(toolchainBytes))
-            Info("Build cache", humanBytes(cacheBytes))
-            Info("Free space", humanBytes(freeBytes))
+            Info("Toolchain size", if (sizesReady) humanBytes(toolchainBytes) else "calculating…")
+            Info("Build cache", if (sizesReady) humanBytes(cacheBytes) else "calculating…")
+            Info("Free space", if (sizesReady) humanBytes(freeBytes) else "calculating…")
+            resources?.let { r ->
+                Info("App memory (main, PSS)", "${r.mainPssKb / 1024} MB")
+                Info(
+                    "App memory (:gfx, PSS)",
+                    r.gfxPssKb?.let { "${it / 1024} MB" } ?: "not running",
+                )
+                Info(
+                    "System memory",
+                    "${humanBytes(r.availMemBytes)} free / ${humanBytes(r.totalMemBytes)}" +
+                        if (r.lowMemory) " (low)" else "",
+                )
+                Info("Main-process CPU", "%.0f%% (100%% = one core)".format(r.cpuPercent))
+            } ?: Info("Resources", "sampling…")
+            Text(
+                "PSS = proportional set size; memory is per process (main and :gfx). " +
+                    "CPU covers the main process only. Sampled only while Settings is open.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (lowSpace) {
                 Text(
                     "Low storage: a toolchain install needs about 2.5 GB free.",
@@ -185,6 +235,12 @@ fun SettingsScreen(onBack: () -> Unit) {
 private fun Info(label: String, value: String) {
     Text("$label: $value", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
 }
+
+private data class SettingsStats(
+    val toolchainBytes: Long,
+    val cacheBytes: Long,
+    val freeBytes: Long,
+)
 
 private const val REQUIRED_FREE_BYTES = 2_500_000_000L
 

@@ -207,4 +207,56 @@ class ProjectManagerTest {
         )
         assertTrue(ProjectManager.graphicsTomlHasExtraDeps(g))
     }
+
+    @Test
+    fun recentOrdersByOpenTimeAndLimits() {
+        val m = manager()
+        val a = m.create("a")
+        val b = m.create("b")
+        val c = m.create("c")
+        m.markOpened(a, 100)
+        m.markOpened(b, 300)
+        m.markOpened(c, 200)
+        assertEquals(listOf("b", "c", "a"), m.recent(5).map { it.name })
+        assertEquals(listOf("b", "c"), m.recent(2).map { it.name })
+    }
+
+    @Test
+    fun renameProjectMovesItsRecentEntry() {
+        val m = manager()
+        val p = m.create("old")
+        m.markOpened(p, 123)
+        val renamed = m.renameProject(p, "New Name")
+        assertEquals("new_name", renamed.name)
+        assertTrue(File(tmp.root, "new_name").isDirectory)
+        assertFalse(File(tmp.root, "old").exists())
+        val recent = m.recent()
+        assertEquals(listOf("new_name"), recent.map { it.name })
+    }
+
+    @Test
+    fun deleteForgetsTheRecentEntry() {
+        val m = manager()
+        val p = m.create("gone")
+        m.markOpened(p)
+        m.delete(p)
+        assertTrue(m.recent().isEmpty())
+    }
+
+    @Test
+    fun recentSkipsProjectsWhoseDirectoryVanished() {
+        val m = manager()
+        val p = m.create("vanished")
+        m.markOpened(p)
+        p.dir.deleteRecursively()
+        assertTrue(m.recent().isEmpty())
+    }
+
+    @Test
+    fun renameRejectsAnExistingProjectName() {
+        val m = manager()
+        val a = m.create("alpha")
+        m.create("beta")
+        assertThrows(IllegalArgumentException::class.java) { m.renameProject(a, "beta") }
+    }
 }

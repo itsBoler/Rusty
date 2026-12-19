@@ -181,6 +181,16 @@ Requirements:
 
 External dependencies are supported only when they are compatible with the selected Android target and Rusty execution environment.
 
+**Import (v0.2.11):** an existing Cargo project can be imported by picking its folder with
+Android's folder picker. Rusty **copies** it into `filesDir/projects/<name>` — never in
+place, never overwriting an existing project (the user is asked for a new name). It
+requires `Cargo.toml` and `src/main.rs` at the root; skips `target/`, `.git/`, `.cargo/`
+(warned) and `.rusty-*`; never follows symlinks; enforces a 50 MB cap; rejects workspace
+roots and path dependencies that escape the project. The project type is detected from
+`Cargo.toml` — **graphics** iff the `rusty` dependency enables `wgpu`
+(`features = ["wgpu"]`), otherwise **terminal** — and Rusty ensures the `cdylib` layout
+(`autobins = false`, `[lib] crate-type = ["cdylib"]`, `src/lib.rs` wrapper).
+
 ### 4.4 Rust + wgpu Runner
 
 The second execution mode runs Rust programs that use wgpu.
@@ -252,10 +262,10 @@ A minimal wgpu program must be able to:
 
 Primary elements:
 
-- Project list. — **implemented**
+- Project list. — **implemented** (with project **Rename** and **Delete** (confirmed) in v0.2.11)
 - New Project. — **implemented**
-- Open Project. — **NOT implemented** as an import/open-existing-directory action; the list opens Rusty-managed projects under `filesDir/projects/`.
-- Recent Projects. — **NOT implemented** (the list is sorted alphabetically; there is no recency order).
+- Open Project. — **implemented** (v0.2.11): imports a **copy** of a picked Cargo folder into `filesDir/projects/` (see §4.3); it does not open the folder in place.
+- Recent Projects. — **implemented** (v0.2.11): top 5 by last-opened, persisted in `.rusty-recent.tsv`; updated on open, rename and delete.
 - Settings. — **implemented** (v0.2.10, device-verified).
 
 ### 5.2 Editor Screen
@@ -419,9 +429,11 @@ Because Rusty executes user-provided code, process isolation and failure handlin
 - User program execution should be separated from the main application process where technically feasible.
 - Stuck processes must be stoppable.
 - Compilation or program failures must not crash the Rusty UI.
-- CPU, RAM, and storage usage should be monitored. — **Status:** storage is monitored
-  (Settings shows toolchain/cache sizes and free space); **CPU and RAM monitoring are NOT
-  implemented.**
+- CPU, RAM, and storage usage should be monitored. — **implemented** (v0.2.11): Settings
+  shows toolchain/cache sizes and free space, per-process PSS for the **main process** and
+  **`:gfx`** (or “not running”), system memory (free/total, low flag), and **main-process
+  CPU %** (100% = one core). Sampling runs off the UI thread and only while Settings is
+  visible; `:gfx` CPU is not sampled.
 - Rusty must not claim to provide a complete security sandbox until that mechanism has been implemented and tested.
 - **Release signing:** release APKs are signed with a dedicated release key kept in CI secrets; debug builds use a throwaway debug key. The release key is stable for the life of the app — switching keys would force an uninstall that wipes the on-device toolchain.
 
@@ -463,8 +475,8 @@ Initial requirements:
 
 - Keep the UI responsive during compilation; do not block the main UI thread with build
   operations. — **implemented**: builds/warm-ups run on `Dispatchers.IO` and under a
-  foreground service. *(Known risk: cache/toolchain size calculations walk the target tree
-  on the UI thread when Diagnostics/Settings open — to fix in performance work.)*
+  foreground service. *(v0.2.11: cache/toolchain size walks and wrapper hashing moved off
+  the UI thread with a “calculating…” state in Diagnostics/Settings.)*
 - Stream terminal output incrementally. — **implemented** (bounded, throttled streaming).
 - Allow running processes to be stopped. — **implemented** (terminal + `:gfx`).
 - Use build caching to reduce unnecessary recompilation. — **implemented** (shared target
@@ -474,12 +486,34 @@ Initial requirements:
 - Avoid continuous rendering while the application is inactive. — **implemented**: the
   `:gfx` loop skips the render callback while paused and stops on surface destroy (the
   worker still wakes every 16 ms rather than blocking).
-- Handle memory pressure gracefully. — **partially implemented**: `:gfx`/terminal process
-  isolation, the foreground build service, and background-kill labelling in Diagnostics;
-  no `onTrimMemory`/cache eviction yet.
+- Handle memory pressure gracefully. — **implemented (bounded scope, v0.2.11):**
+  `:gfx`/terminal process isolation, the foreground build service, background-kill
+  labelling in Diagnostics, and `Application.onTrimMemory` drops the memoized wrapper
+  fingerprint and trims the warm-up log. It deliberately does **not** cancel a pending
+  warm-up or wipe the disk cache; there is no explicit disk-cache eviction policy.
 
-Final performance targets must be established through testing on physical Android devices
-(see §12; long-session/low-memory recovery is NOT TESTED).
+### Baseline targets (v0.2.11) — Xiaomi 220333QAG, Android 12
+
+These are **baselines for this one device/OS**, not general claims. Measured with the
+release APK, 3 runs each, median (procedure in `docs/device-test-v0.2.11.md`; the measured
+numbers go into §12).
+
+| Metric | Target (baseline) | Process covered |
+|---|---|---|
+| Cold start (launcher tap → home usable) | < 2.0 s | main process |
+| Warm-up, cold (Clear cache → auto warm-up) | < 120 s | main process / cargo |
+| First graphics build from a cleared cache | < 120 s | main process / cargo |
+| Warm project build (deps cached, small edit) | < 5 s | main process / cargo |
+| Warm-up, warm (Retry with warm cache) | < 2 s | main process / cargo |
+| App memory PSS, idle on home | < 150 MB | **main process only** |
+| App memory PSS | reported separately, no target yet | **`:gfx` process** when present |
+| Main-process CPU, idle home/Settings | < 5% (100% = one core) | main process only |
+
+**PSS target scope:** the 150 MB target covers the **main process** (idle on home). The
+`:gfx` process is reported separately when it exists (Settings shows “not running”
+otherwise); cargo/rustc child processes during a build are not included in either number.
+The CPU target covers main-process idle only; build CPU is spent in cargo/rustc children.
+Long-session/low-memory recovery is **NOT TESTED** in v0.2.11.
 
 ---
 
@@ -602,6 +636,11 @@ Rusty's success will be evaluated through:
 4. Application stability during compilation and rendering.
 5. RAM and storage consumption.
 6. Ease of creating and running a new project.
+
+**v0.2.11 baselines:** targets are in §8 (baselines for Xiaomi 220333QAG, Android 12, not
+general claims); the 3-run median measurements (cold start, cold/warm warm-up, cold/warm
+project build, main-process PSS/CPU, `:gfx` PSS when present) are collected with
+`docs/device-test-v0.2.11.md` and recorded here once measured.
 
 ---
 

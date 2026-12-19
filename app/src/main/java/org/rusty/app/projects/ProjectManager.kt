@@ -13,6 +13,9 @@ import java.io.File
  */
 class ProjectManager(private val baseDir: File) {
 
+    /** The directory holding all projects (used by the importer). */
+    val projectsDir: File get() = baseDir
+
     enum class Kind { Terminal, Graphics }
 
     /** Initial project contents offered when creating a project. */
@@ -76,6 +79,71 @@ class ProjectManager(private val baseDir: File) {
 
     fun delete(project: Project) {
         project.dir.deleteRecursively()
+        forget(project.name)
+    }
+
+    // --- Recent projects ---------------------------------------------------------------
+    // Stored as a small TSV next to the projects (ignored by list(), which only takes dirs).
+
+    data class Recent(val name: String, val at: Long)
+
+    private fun recentFile(): File = File(baseDir, ".rusty-recent.tsv")
+
+    private fun readRecent(): MutableMap<String, Long> {
+        val file = recentFile()
+        if (!file.isFile) return mutableMapOf()
+        return file.readLines().mapNotNull { line ->
+            val p = line.split('\t')
+            val at = p.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+            p.getOrNull(0)?.takeIf { it.isNotEmpty() }?.let { it to at }
+        }.toMap().toMutableMap()
+    }
+
+    private fun writeRecent(map: Map<String, Long>) {
+        val file = recentFile()
+        file.parentFile?.mkdirs()
+        val lines = map.entries
+            .sortedByDescending { it.value }
+            .take(MAX_RECENT_ENTRIES)
+            .joinToString("\n") { "${it.key}\t${it.value}" }
+        file.writeText(if (lines.isEmpty()) "" else lines + "\n")
+    }
+
+    /** Record that [project] was opened (call on open/save/run). */
+    fun markOpened(project: Project, at: Long = System.currentTimeMillis()) {
+        val map = readRecent()
+        map[project.name] = at
+        writeRecent(map)
+    }
+
+    /** Most recently opened projects that still exist, newest first. */
+    fun recent(limit: Int = 5): List<Project> {
+        val map = readRecent()
+        return list()
+            .filter { it.name in map }
+            .sortedByDescending { map.getValue(it.name) }
+            .take(limit)
+    }
+
+    /** Remove a project from the recent list (used by delete). */
+    fun forget(name: String) {
+        val map = readRecent()
+        if (map.remove(name) != null) writeRecent(map)
+    }
+
+    /** Rename a project directory and keep its recent timestamp under the new name. */
+    fun renameProject(project: Project, newName: String): Project {
+        val sanitized = sanitize(newName)
+        val dir = File(baseDir, sanitized)
+        require(!dir.exists()) { "Project \"$sanitized\" already exists" }
+        require(project.dir.renameTo(dir)) { "Rename failed" }
+        val map = readRecent()
+        val at = map.remove(project.name)
+        if (at != null) {
+            map[sanitized] = at
+            writeRecent(map)
+        }
+        return Project(sanitized, dir)
     }
 
     // ---------------------------------------------------------------------------------
@@ -191,6 +259,9 @@ class ProjectManager(private val baseDir: File) {
 
     companion object {
         const val KIND_FILE = ".rusty-kind"
+
+        /** How many recent-project entries to keep on disk. */
+        const val MAX_RECENT_ENTRIES = 50
 
         /** Cache format version — bump when the shared target layout/invocation changes. */
         const val CACHE_FORMAT = "v1"

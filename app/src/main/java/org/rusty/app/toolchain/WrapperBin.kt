@@ -52,6 +52,13 @@ object WrapperBin {
         return dst
     }
 
+    /** Drop the memoized fingerprint (called on memory pressure; recomputed on demand). */
+    @Synchronized
+    fun clearMemo() {
+        memoDir = null
+        memoFingerprint = null
+    }
+
     /** SHA-256 of the three source wrappers (path + content): changes only when the app ships new ones. */
     fun fingerprint(context: Context): String {
         val src = File(context.applicationInfo.nativeLibraryDir)

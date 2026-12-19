@@ -43,7 +43,13 @@ Status values: **PASS**, **FAIL**, **NOT TESTED**.
 | Cargo.toml | Add dependency, terminal project | PASS | 2026-12-19 | v0.2.9 | cfg-if, ~1.4 s |
 | Cargo.toml | **Add dependency, graphics keeps wgpu cache** | PASS | 2026-12-19 | v0.2.10 | `compiled=1, fresh=60`, 1644 ms; cfg-if fresh; was 67218 ms/compiled=9 in v0.2.9 |
 | Settings (3.3) | Sizes, reinstall/remove toolchain, clear cache, free-space warning | PASS | 2026-12-19 | v0.2.10 | |
-| Platform | Long session / low-memory recovery | NOT TESTED | — | — | see observation below |
+| v0.2.11 | Sizes/wrapper hash off the UI thread (“calculating…”) | NOT TESTED | — | v0.2.11 | script §1.1 |
+| v0.2.11 | Recent Projects (+ rename/delete sync) | NOT TESTED | — | v0.2.11 | script §1.2 |
+| v0.2.11 | Import project (SAF copy; validation; type detection) | NOT TESTED | — | v0.2.11 | script §1.3 |
+| v0.2.11 | Settings CPU/RAM (main + `:gfx` PSS, main CPU) | NOT TESTED | — | v0.2.11 | script §1.4 |
+| v0.2.11 | `onTrimMemory` (memo/log trim only) | NOT TESTED | — | v0.2.11 | script §1.5; trim not directly visible |
+| Platform | Long session / low-memory recovery | NOT TESTED | — | v0.2.11 | script §2 (3.2 plan) |
+| Performance | Cold start; cold/warm warm-up; cold/warm build; main PSS/CPU | NOT TESTED | — | v0.2.11 | script §3; targets PRD §8 |
 
 ## Observation (long session / low memory — NOT TESTED)
 
@@ -64,5 +70,9 @@ Expected recovery (to verify, not yet tested):
 
 ## Still NOT TESTED
 
-1. Long-session / low-memory recovery (the observation above).
-2. x86_64 device behavior — **not tested by decision** (emulator-only; CI covers it).
+1. All v0.2.11 features (off-main sizes, Recent Projects, Import project, Settings CPU/RAM,
+   `onTrimMemory`) — script in `docs/device-test-v0.2.11.md` §1.
+2. Long-session / low-memory recovery — script §2.
+3. Performance baselines (cold start, warm-up, builds, main PSS/CPU, `:gfx` PSS) — script
+   §3; targets in PRD §8.
+4. x86_64 device behavior — **not tested by decision** (emulator-only; CI covers it).

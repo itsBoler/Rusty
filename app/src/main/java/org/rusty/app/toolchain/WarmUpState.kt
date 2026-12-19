@@ -74,4 +74,10 @@ object WarmUpState {
         lastLine = line
         _log.value = (_log.value + line + "\n").takeLast(4000)
     }
+
+    /** Keep only the tail of the warm-up log (memory-pressure trim). */
+    fun trimLog(keepChars: Int = 400) {
+        val current = _log.value
+        if (current.length > keepChars) _log.value = current.takeLast(keepChars)
+    }
 }
