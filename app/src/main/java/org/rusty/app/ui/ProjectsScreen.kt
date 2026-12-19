@@ -51,6 +51,7 @@ fun ProjectsScreen(
     showDeveloperTools: Boolean = false,
     onOpenValidation: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     var projects by remember { mutableStateOf(manager.list()) }
     var showNew by remember { mutableStateOf(false) }
@@ -68,6 +69,7 @@ fun ProjectsScreen(
                 Text("Projects", style = MaterialTheme.typography.titleMedium)
             }
             TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
+            TextButton(onClick = onOpenSettings) { Text("Settings") }
         }
 
         ToolchainSection(toolchain, provisioner, showDeveloperTools, onOpenValidation)

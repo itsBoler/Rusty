@@ -115,7 +115,7 @@ object EditorLogic {
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
-            if (line.startsWith("cache:") || line.startsWith("phase timing")) {
+            if (line.startsWith("cache:") || line.startsWith("lock:") || line.startsWith("phase timing")) {
                 header.add(line)
                 i++
             } else {

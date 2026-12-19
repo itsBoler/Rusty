@@ -18,6 +18,23 @@ object GraphicsExit {
         return ExitInfo.describe(context, sinceMs)
     }
 
+    /** Turn raw `program crashed (signal N)` into a friendlier explanation. */
+    fun humanize(text: String): String =
+        Regex("program crashed \\(signal (\\d+)\\)").replace(text) { match ->
+            "program crashed (${signalName(match.groupValues[1].toIntOrNull() ?: 0)})"
+        }
+
+    /** Signal names/explanations for crashes. */
+    fun signalName(signal: Int): String = when (signal) {
+        11 -> "SIGSEGV, e.g. stack overflow or invalid memory access"
+        6 -> "SIGABRT"
+        4 -> "SIGILL"
+        8 -> "SIGFPE"
+        9 -> "SIGKILL"
+        15 -> "SIGTERM"
+        else -> "signal $signal"
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     private object ExitInfo {
         fun describe(context: Context, sinceMs: Long): String? {
@@ -32,19 +49,19 @@ object GraphicsExit {
             return when (info.reason) {
                 ApplicationExitInfo.REASON_CRASH_NATIVE,
                 ApplicationExitInfo.REASON_SIGNALED -> if (info.status > 0) {
-                    "graphics program crashed (signal ${info.status})"
+                    "program crashed (${signalName(info.status)})"
                 } else {
-                    "graphics program crashed"
+                    "program crashed"
                 }
 
                 ApplicationExitInfo.REASON_ANR ->
-                    "graphics program not responding (killed by the system)"
+                    "program not responding (killed by the system)"
 
                 ApplicationExitInfo.REASON_LOW_MEMORY ->
-                    "graphics program killed (low memory)"
+                    "program killed (low memory)"
 
                 ApplicationExitInfo.REASON_CRASH ->
-                    "graphics program crashed"
+                    "program crashed"
 
                 else -> null
             }

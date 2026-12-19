@@ -172,6 +172,16 @@ class BuilderTest {
         assertEquals(1, counter.freshCount())
     }
 
+    @Test
+    fun recompiledCratesCarryTheirVersions() {
+        val counter = ArtifactCounter()
+        counter.addStderrLine("   Compiling autocfg v1.1.0")
+        counter.addStdoutLine(
+            """{"reason":"compiler-artifact","package_id":"registry+https://github.com/rust-lang/crates.io-index#num-traits@0.2.19","target":{"name":"num_traits"},"fresh":false}""",
+        )
+        assertEquals(listOf("autocfg@1.1.0", "num_traits@0.2.19"), counter.compiledCrateIds())
+    }
+
     /**
      * A build that logs ~200 MB of stderr (as cargo's fingerprint trace can) must not grow
      * memory without bound, and trace lines must never reach the build log.

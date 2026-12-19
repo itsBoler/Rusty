@@ -37,6 +37,8 @@ data class BuildResult(
     val fresh: Int = 0,
     /** Names of the crates that were recompiled (for diagnostics). */
     val compiledCrates: List<String> = emptyList(),
+    /** Recompiled crates as `name@version` where cargo reported a version. */
+    val compiledCrateIds: List<String> = emptyList(),
     /** Time spent inside cargo (excluding the separate fetch phase). */
     val cargoMs: Long = 0,
     /** Approximate per-crate compile milliseconds (from the streaming "Compiling" gap). */
@@ -134,20 +136,25 @@ internal class ArtifactCounter {
     private val compiled = LinkedHashSet<String>()
     private val fresh = LinkedHashSet<String>()
     private val dirty = LinkedHashSet<String>()
+    private val compiledVersions = HashMap<String, String>()
 
     /** Parse one `compiler-artifact` JSON line (cargo's stdout). */
     fun addStdoutLine(line: String) {
         if (!line.contains("\"reason\":\"compiler-artifact\"")) return
-        val raw = runCatching {
-            JSONObject(line).optJSONObject("target")?.optString("name")
-        }.getOrNull().orEmpty()
+        val obj = runCatching { JSONObject(line) }.getOrNull() ?: return
+        val raw = obj.optJSONObject("target")?.optString("name").orEmpty()
         val name = normalizeCrate(raw) ?: return
+        val version = packageVersion(obj.optString("package_id"))
+        if (version.isNotEmpty()) compiledVersions.putIfAbsent(name, version)
         if (line.contains("\"fresh\":true")) fresh.add(name) else compiled.add(name)
     }
 
     /** Parse a human cargo line (stderr): `Compiling <name> v…`. */
     fun addStderrLine(line: String) {
-        compileName(line)?.let { normalizeCrate(it)?.let(compiled::add) }
+        val (rawName, version) = compileNameAndVersion(line) ?: return
+        val name = normalizeCrate(rawName) ?: return
+        compiled.add(name)
+        if (version != null) compiledVersions.putIfAbsent(name, version)
     }
 
     /** Collect (capped) fingerprint "dirty" reasons; these are never shown in the log. */
@@ -158,17 +165,40 @@ internal class ArtifactCounter {
     }
 
     fun compiledCrates(): List<String> = compiled.toList()
+    fun compiledCrateIds(): List<String> =
+        compiled.map { n -> compiledVersions[n]?.let { "$n@$it" } ?: n }
     fun compiledCount(): Int = compiled.size
     fun freshCount(): Int = fresh.count { it !in compiled }
     fun dirtyReasons(): List<String> = dirty.toList()
 }
 
-/** The crate name in a `Compiling <name> v…` line, or null. */
-internal fun compileName(line: String): String? {
+/** The crate name (and `v…` version, if present) in a `Compiling <name> v…` line. */
+internal fun compileNameAndVersion(line: String): Pair<String, String?>? {
     val marker = "Compiling "
     val idx = line.indexOf(marker)
     if (idx < 0) return null
-    return line.substring(idx + marker.length).substringBefore(' ').trim().ifEmpty { null }
+    val tokens = line.substring(idx + marker.length).trim().split(Regex("\\s+"))
+    val name = tokens.getOrNull(0)?.ifEmpty { null } ?: return null
+    val version = tokens.getOrNull(1)
+        ?.takeIf { it.startsWith("v") }
+        ?.removePrefix("v")
+        ?.takeIf { it.isNotEmpty() && it.first().isDigit() }
+    return name to version
+}
+
+internal fun compileName(line: String): String? = compileNameAndVersion(line)?.first
+
+/** Extract the crate version from cargo's `package_id` (e.g. `…/autocfg#1.4.0`). */
+internal fun packageVersion(packageId: String): String {
+    if (packageId.isEmpty()) return ""
+    val at = packageId.lastIndexOf('@')
+    if (at >= 0) return packageId.substring(at + 1).substringBefore('#').trim()
+    val hash = packageId.lastIndexOf('#')
+    if (hash >= 0) {
+        val v = packageId.substring(hash + 1).substringBefore('@').trim()
+        if (v.isNotEmpty() && v.first().isDigit()) return v
+    }
+    return ""
 }
 
 /**
@@ -359,6 +389,7 @@ class Builder(
         compiled = sink.counter.compiledCount(),
         fresh = sink.counter.freshCount(),
         compiledCrates = sink.counter.compiledCrates(),
+        compiledCrateIds = sink.counter.compiledCrateIds(),
         cargoMs = cargoMs,
         crateMillis = sink.crateMillis(),
         fingerprintDirty = sink.counter.dirtyReasons(),

@@ -72,6 +72,12 @@ class MultiFileTest {
         assertTrue("graphics build failed:\n${warm.output.takeLast(2000)}", warm.success)
         val canonicalBefore = ProjectBuilder.lockFingerprint(context)
         assertTrue("expected a canonical lock", canonicalBefore != null)
+        val canonicalText = ProjectBuilder.graphicsLock(context).readText()
+
+        // Reproduce the on-device failing condition: the project has extra deps and NO
+        // lock yet, so a missing canonical seed would re-resolve the whole graph against
+        // the live index (newer autocfg/num-traits -> wgpu rebuild cascade).
+        File(p.dir, "Cargo.lock").delete()
 
         // Add a tiny crate that is already in the wgpu dependency tree, so no network is
         // needed and the point is the *cache* behaviour.
@@ -88,6 +94,13 @@ class MultiFileTest {
         assertTrue(
             "expected only the project (and maybe cfg-if) to compile, got ${after.compiledCrates}",
             after.compiled <= 3,
+        )
+        val projectLock = File(p.dir, "Cargo.lock")
+        assertTrue("project lock missing", projectLock.isFile)
+        val diff = ProjectBuilder.lockDiff(canonicalText, projectLock.readText())
+        assertTrue(
+            "canonical package versions must not change: ${diff.changed}",
+            diff.changed.isEmpty(),
         )
         assertEquals(
             "one project's extra dependency must not change the shared lock",

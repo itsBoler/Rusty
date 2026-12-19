@@ -41,6 +41,10 @@ data class SlowBuild(
     val dirty: List<String> = emptyList(),
     /** Approximate per-crate compile times for the SDK crates (e.g. "rusty=810ms"). */
     val sdkTimes: String = "",
+    /** "graphics" or "terminal" (shown next to the project name). */
+    val projectKind: String = "",
+    /** Lock relation to graphics.lock, e.g. "project lock diverges from graphics.lock: 2 packages". */
+    val lockNote: String = "",
 )
 
 /**
@@ -156,6 +160,8 @@ object DiagnosticsStore {
             record.crates.joinToString(",") { sanitize(it) },
             record.dirty.joinToString(" || ") { sanitize(it) },
             sanitize(record.sdkTimes),
+            sanitize(record.projectKind),
+            sanitize(record.lockNote),
         ).joinToString("\t")
         val file = slowFile(context)
         file.parentFile?.mkdirs()
@@ -185,6 +191,8 @@ object DiagnosticsStore {
             crates = p[9].split(",").map { it.trim() }.filter { it.isNotEmpty() },
             dirty = p.getOrNull(10)?.split(" || ")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
             sdkTimes = p.getOrNull(11).orEmpty(),
+            projectKind = p.getOrNull(12).orEmpty(),
+            lockNote = p.getOrNull(13).orEmpty(),
         )
     }
 
@@ -231,10 +239,12 @@ object DiagnosticsStore {
         } else {
             slow.forEach { s ->
                 appendLine(
-                    "  ${formatTime(s.timestampMs)} [app ${s.appVersion}] ${s.project}: " +
+                    "  ${formatTime(s.timestampMs)} [app ${s.appVersion}] " +
+                        "${s.project}${if (s.projectKind.isNotEmpty()) " (${s.projectKind})" else ""}: " +
                         "compiled=${s.compiled} fresh=${s.fresh} " +
                         "wall=${s.durationMs}ms cargo=${s.cargoMs}ms (${s.reason})",
                 )
+                if (s.lockNote.isNotEmpty()) appendLine("    $s.lockNote")
                 if (s.crates.isNotEmpty()) appendLine("    crates: ${s.crates.joinToString(", ")}")
                 if (s.sdkTimes.isNotEmpty()) appendLine("    sdk times: ${s.sdkTimes}")
                 s.dirty.take(8).forEach { appendLine("    dirty: $it") }

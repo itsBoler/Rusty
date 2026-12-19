@@ -3,6 +3,8 @@
 
     <!-- Needed later to fetch the Rust toolchain and Cargo dependencies. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Keep long compiles/warm-ups alive while the app is backgrounded. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <application
         android:allowBackup="true"
@@ -25,6 +27,10 @@
             android:name=".GraphicsActivity"
             android:process=":gfx"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+
+        <service
+            android:name=".BuildService"
             android:exported="false" />
     </application>
 

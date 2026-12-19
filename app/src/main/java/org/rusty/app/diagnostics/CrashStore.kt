@@ -133,6 +133,10 @@ object CrashStore {
         return if (file.isFile) file.readText() else ""
     }
 
+    /** Human label; a cached/background process killed for memory is not a crash. */
+    fun exitLabel(e: ExitRecord): String =
+        if (e.importance >= 400) "killed in background (${e.reason})" else e.reason
+
     /** Human-readable exits + crashes for the Diagnostics Copy/Share payload. */
     fun summaryText(context: Context): String = buildString {
         appendLine("previous process exits (most recent last):")
@@ -143,11 +147,13 @@ object CrashStore {
             exits.forEach { e ->
                 appendLine(
                     "  ${DiagnosticsStore.formatTime(e.timestampMs)} ${e.processName} " +
-                        "reason=${e.reason} status=${e.status} importance=${e.importance}" +
+                        "reason=${exitLabel(e)} status=${e.status} importance=${e.importance}" +
                         if (e.description.isNotEmpty()) " — ${e.description}" else "",
                 )
             }
         }
+        appendLine("  (importance >= 400 means Android killed a background/cached process for")
+        appendLine("   memory; that is not a crash.)")
         appendLine("uncaught exceptions:")
         val crashes = readCrashes(context).trim()
         if (crashes.isEmpty()) {

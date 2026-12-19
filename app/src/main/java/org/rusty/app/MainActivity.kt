@@ -20,6 +20,7 @@ import org.rusty.app.toolchain.WarmUp
 import org.rusty.app.ui.EditorScreen
 import org.rusty.app.ui.DiagnosticsScreen
 import org.rusty.app.ui.ProjectsScreen
+import org.rusty.app.ui.SettingsScreen
 import org.rusty.app.ui.ValidationScreen
 import org.rusty.app.validation.ValidationController
 
@@ -66,6 +67,7 @@ class MainActivity : ComponentActivity() {
                     when (screen) {
                         "validation" -> ValidationScreen(validation, onBack = { screen = "projects" })
                         "diagnostics" -> DiagnosticsScreen(onBack = { screen = "projects" })
+                        "settings" -> SettingsScreen(onBack = { screen = "projects" })
                         "editor" -> {
                             val project = editing
                             if (project == null) {
@@ -90,6 +92,7 @@ class MainActivity : ComponentActivity() {
                             showDeveloperTools = BuildConfig.DEBUG,
                             onOpenValidation = { screen = "validation" },
                             onOpenDiagnostics = { screen = "diagnostics" },
+                            onOpenSettings = { screen = "settings" },
                         )
                     }
                 }

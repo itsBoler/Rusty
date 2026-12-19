@@ -155,6 +155,7 @@ class EditorLogicTest {
     fun logPartsSeparatesHeaderAndDropsCargoJson() {
         val output = """
             cache: kept (format=v1;rustc=1.100.1)
+            lock: +1 added (cfg-if 1.0.0)
             phase timing: offline compile 1200 ms (crates compiled=1, fresh=75)
             {"reason":"compiler-artifact","package_id":"x"}
             warning: unused variable `x`
@@ -162,9 +163,10 @@ class EditorLogicTest {
             {"reason":"build-finished","success":true}
         """.trimIndent()
         val parts = EditorLogic.logParts(output)
-        assertEquals(2, parts.header.size)
+        assertEquals(3, parts.header.size)
         assertTrue(parts.header[0].startsWith("cache: kept"))
-        assertTrue(parts.header[1].startsWith("phase timing"))
+        assertTrue(parts.header[1].startsWith("lock: +1 added"))
+        assertTrue(parts.header[2].startsWith("phase timing"))
         assertTrue(parts.body.contains("warning: unused variable"))
         assertTrue(parts.body.contains("Hello from Rusty!"))
         assertTrue(!parts.body.contains("{"))

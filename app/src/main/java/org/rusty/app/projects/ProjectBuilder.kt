@@ -68,6 +68,69 @@ object ProjectBuilder {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /** A registry/git package in a `Cargo.lock`. */
+    data class LockPkg(val name: String, val version: String, val source: String, val checksum: String)
+
+    data class LockDiff(
+        val added: List<String>,
+        val removed: List<String>,
+        val changed: List<String>,
+    ) {
+        val diverges: Boolean get() = changed.isNotEmpty()
+    }
+
+    private fun parseLockPackages(lockText: String): List<LockPkg> {
+        val blocks = lockText.split(Regex("(?m)^\\[\\[package\\]\\][ \\t]*$"))
+        return blocks.drop(1).mapNotNull { block ->
+            val name = Regex("(?m)^name = \"([^\"]+)\"").find(block)?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val version = Regex("(?m)^version = \"([^\"]+)\"").find(block)?.groupValues?.get(1) ?: ""
+            // No `source` means a path/root package; exclude it from the dependency diff.
+            val source = Regex("(?m)^source = \"([^\"]+)\"").find(block)?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val checksum = Regex("(?m)^checksum = \"([^\"]+)\"").find(block)?.groupValues?.get(1) ?: ""
+            LockPkg(name, version, source, checksum)
+        }
+    }
+
+    /** Compare a project lock against the canonical one (registry/git packages only). */
+    fun lockDiff(canonicalText: String, projectText: String): LockDiff {
+        val c = parseLockPackages(canonicalText).associateBy { it.name }
+        val p = parseLockPackages(projectText).associateBy { it.name }
+        val added = p.filterKeys { it !in c }.values.map { "${it.name} ${it.version}" }.sorted()
+        val removed = c.filterKeys { it !in p }.values.map { "${it.name} ${it.version}" }.sorted()
+        val changed = c.keys
+            .filter { it in p && (c.getValue(it).version != p.getValue(it).version ||
+                c.getValue(it).source != p.getValue(it).source ||
+                c.getValue(it).checksum != p.getValue(it).checksum) }
+            .sorted()
+            .map { "${it} ${c.getValue(it).version}->${p.getValue(it).version}" }
+        return LockDiff(added, removed, changed)
+    }
+
+    /** Human note about how a project's lock relates to the canonical lock (empty if equal). */
+    fun lockNote(context: Context, project: ProjectManager.Project): String = lockNote(context.filesDir, project)
+
+    fun lockNote(filesDir: File, project: ProjectManager.Project): String {
+        val canonical = graphicsLock(filesDir)
+        val projectLock = File(project.dir, "Cargo.lock")
+        if (!canonical.isFile || !projectLock.isFile) return ""
+        val diff = lockDiff(canonical.readText(), projectLock.readText())
+        if (diff.added.isEmpty() && diff.removed.isEmpty() && diff.changed.isEmpty()) return ""
+        val parts = mutableListOf<String>()
+        if (diff.added.isNotEmpty()) {
+            parts.add("+${diff.added.size} added (${diff.added.joinToString(", ")})")
+        }
+        if (diff.removed.isNotEmpty()) parts.add("-${diff.removed.size} removed")
+        if (diff.changed.isNotEmpty()) {
+            parts.add(
+                "project lock diverges from graphics.lock: ${diff.changed.size} packages " +
+                    "(${diff.changed.joinToString(", ")})",
+            )
+        }
+        return parts.joinToString("; ")
+    }
+
     /** SHA-256 of the canonical lock's resolved dependency set, or null if absent. */
     fun lockFingerprint(context: Context): String? {
         val lock = graphicsLock(context)
@@ -151,21 +214,40 @@ object ProjectBuilder {
     }
 
     /** Seed [project] with the canonical lock (or promote the project's lock canonically). */
-    fun ensureGraphicsLock(context: Context, project: ProjectManager.Project) {
-        val canonical = graphicsLock(context)
+    fun ensureGraphicsLock(context: Context, project: ProjectManager.Project) =
+        ensureGraphicsLock(context.filesDir, project)
+
+    fun ensureGraphicsLock(filesDir: File, project: ProjectManager.Project) {
+        val canonical = graphicsLock(filesDir)
         val projectLock = File(project.dir, "Cargo.lock")
         val hasExtraDeps = ProjectManager.graphicsTomlHasExtraDeps(project)
-        if (canonical.isFile) {
-            // A project with extra crates keeps its own (canonical + extra) lock so cargo
-            // does not re-resolve them away on every build.
-            if (hasExtraDeps) return
-            val text = canonical.readText()
-            if (!projectLock.isFile || projectLock.readText() != text) {
-                projectLock.writeText(text)
+        if (!canonical.isFile) {
+            if (projectLock.isFile && !hasExtraDeps) {
+                canonical.parentFile?.mkdirs()
+                canonical.writeText(projectLock.readText())
             }
-        } else if (projectLock.isFile && !hasExtraDeps) {
-            canonical.parentFile?.mkdirs()
-            canonical.writeText(projectLock.readText())
+            return
+        }
+        val canonicalText = canonical.readText()
+        if (!projectLock.isFile) {
+            // ALWAYS start from the canonical lock — even when the manifest already has
+            // extra dependencies. With no lock, cargo would re-resolve the entire graph
+            // against the live index and could pick newer patch versions of autocfg /
+            // num-traits / … than the cached ones, invalidating the whole wgpu tree.
+            projectLock.writeText(canonicalText)
+            return
+        }
+        if (!hasExtraDeps) {
+            // Keep drift away for template projects.
+            if (projectLock.readText() != canonicalText) projectLock.writeText(canonicalText)
+            return
+        }
+        // Extras: keep the project's lock only while it agrees with the canonical versions.
+        // If any canonical package diverged (e.g. an old resolution), reset to the canonical
+        // and let cargo re-add the extra crates minimally, preserving every locked version.
+        val current = projectLock.readText()
+        if (lockDiff(canonicalText, current).diverges) {
+            projectLock.writeText(canonicalText)
         }
     }
 
@@ -175,11 +257,14 @@ object ProjectBuilder {
      * change the shared lock used by the warm-up and other projects (that would invalidate
      * the wgpu cache for everyone).
      */
-    fun promoteGraphicsLock(context: Context, project: ProjectManager.Project) {
+    fun promoteGraphicsLock(context: Context, project: ProjectManager.Project) =
+        promoteGraphicsLock(context.filesDir, project)
+
+    fun promoteGraphicsLock(filesDir: File, project: ProjectManager.Project) {
         if (ProjectManager.graphicsTomlHasExtraDeps(project)) return
         val projectLock = File(project.dir, "Cargo.lock")
         if (!projectLock.isFile) return
-        val canonical = graphicsLock(context)
+        val canonical = graphicsLock(filesDir)
         val text = projectLock.readText()
         if (!canonical.isFile || canonical.readText() != text) {
             canonical.parentFile?.mkdirs()
@@ -243,7 +328,13 @@ object ProjectBuilder {
                 "cache: changed (old=${cache.oldKey ?: "none"} -> new=${cache.key}; " +
                     "reusing artifacts, rebuilding dirty units)\n"
         }
-        return result.copy(output = cacheLine + result.output)
+        val lockLine = if (project.kind == ProjectManager.Kind.Graphics) {
+            val note = lockNote(context, project)
+            if (note.isNotEmpty()) "lock: $note\n" else ""
+        } else {
+            ""
+        }
+        return result.copy(output = cacheLine + lockLine + result.output)
     }
 
     /**
