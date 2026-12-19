@@ -540,18 +540,21 @@ low-memory recovery; x86_64 device behavior by decision (emulator-only).
 
 The Rusty MVP is considered successful when the following criteria are met:
 
-| ID | Requirement | Expected result |
-|---|---|---|
-| AC-01 | Create project | A Cargo project can be created |
-| AC-02 | Edit code | Rust files can be edited and saved |
-| AC-03 | Compile | A Rust program compiles successfully |
-| AC-04 | Run | A program executes locally |
-| AC-05 | Output | `stdout` and `stderr` are displayed |
-| AC-06 | Errors | Compiler diagnostics are displayed |
-| AC-07 | Stop | A running process can be stopped |
-| AC-08 | wgpu | A wgpu program initializes successfully |
-| AC-09 | Rendering | A triangle can be rendered on screen |
-| AC-10 | Stability | A program failure does not crash the main application |
+| ID | Requirement | Expected result | Status | Evidence (device; matrix rows in `docs/device-test-matrix.md`) |
+|---|---|---|---|---|
+| AC-01 | Create project | A Cargo project can be created | PASS | "Home / Project list + templates" (v0.2.4); 2.4 create/rename/delete (v0.2.9) |
+| AC-02 | Edit code | Rust files can be edited and saved | PASS | "Editor" rows (v0.2.4–v0.2.9); "Files (2.4)" rows (v0.2.9–v0.2.10) |
+| AC-03 | Compile | A Rust program compiles successfully | PASS | "Builds / Offline build" (v0.2.4); graphics build (v0.2.5); "Cargo.toml / graphics" (v0.2.10) |
+| AC-04 | Run | A program executes locally | PASS | Terminal run (v0.2.4); "Graphics / Triangle renders" (v0.2.5) |
+| AC-05 | Output | `stdout` and `stderr` are displayed | PASS | "Editor / stdin forwarding" (v0.2.4); "Terminal / Panic status/order" (v0.2.10, merged write order) |
+| AC-06 | Errors | Compiler diagnostics are displayed | PASS | "Logs / Structured diagnostics + tap-to-span" (v0.2.4); "Files / diagnostic opens its file" (v0.2.9) |
+| AC-07 | Stop | A running process can be stopped | PASS | "Terminal / Stop a loop{}" (v0.2.10); "Graphics / loop{} waits for Stop" (v0.2.10) |
+| AC-08 | wgpu | A wgpu program initializes successfully | PASS | "Graphics / Triangle renders/animates" (v0.2.5, arm64-v8a) |
+| AC-09 | Rendering | A triangle can be rendered on screen | PASS | "Graphics / Triangle renders/animates" (v0.2.5, arm64-v8a) |
+| AC-10 | Stability | A program failure does not crash the main application | PASS | "Graphics / panic" (v0.2.5), "abort" (v0.2.5), "stack overflow" (v0.2.10); "Terminal / panic" (v0.2.10). **Long-session / low-memory recovery: NOT TESTED** |
+
+All evidence is from the physical **arm64-v8a, Android 12** device (release APK). **x86_64
+device behavior is NOT TESTED by decision** (emulator/CI only).
 
 ---
 
