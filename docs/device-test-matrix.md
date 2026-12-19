@@ -1,6 +1,7 @@
 # Device test matrix
 
-Physical device: ARM64 Android, release-signed APK (sideload, in-place updates).
+Physical device: **arm64-v8a** (Xiaomi 220333QAG, Android 12), release-signed APK (sideload,
+in-place updates). **x86_64 is not tested by decision** (emulator-only, CI covers it).
 "Build" is the release tag tested. Update this file after every device session.
 
 Status values: **PASS**, **FAIL**, **NOT TESTED**.
@@ -9,7 +10,7 @@ Status values: **PASS**, **FAIL**, **NOT TESTED**.
 |---|---|---|---|---|---|
 | Onboarding | Toolchain download → verify → install | PASS | 2026-12-13 | v0.2.4 | embedded SHA-256 verified |
 | Updates | In-place update keeps the toolchain | PASS | 2026-12-16 | v0.2.6 | same release key |
-| Updates | **In-place update keeps the build cache** | PASS | 2026-12-19 | v0.2.9 | "warm-up not needed", no new Slow builds entry |
+| Updates | In-place update keeps the build cache | PASS | 2026-12-19 | v0.2.10 | "cache kept", "warm-up not needed", no new Slow builds |
 | Home | Project list + templates | PASS | 2026-12-13 | v0.2.4 | |
 | Editor | Syntax highlighting, line numbers | PASS | 2026-12-13 | v0.2.4 | |
 | Editor | As-you-type word autocomplete | PASS | 2026-12-19 | v0.2.9 | user-verified |
@@ -19,37 +20,49 @@ Status values: **PASS**, **FAIL**, **NOT TESTED**.
 | Logs | Raw/cargo JSON hidden by default; cache line on top | PASS | 2026-12-15 | v0.2.5 | |
 | Builds | Offline build in airplane mode | PASS | 2026-12-14 | v0.2.4 | 2527 ms |
 | Builds | Offline compile error, no refetch | PASS | 2026-12-14 | v0.2.4 | |
-| Terminal | Stop a `loop {}` | PASS | 2026-12-19 | v0.2.9 | |
-| Terminal | **Panic UX: status/location + stdout/stderr order** | NOT TESTED | — | v0.2.10 | fix in v0.2.10 |
+| Terminal | Stop a `loop {}` | PASS | 2026-12-19 | v0.2.10 | |
+| Terminal | Panic status/location + stdout/stderr order | PASS | 2026-12-19 | v0.2.10 | `program panicked at src/main.rs:5:5 (exit code 2)` |
 | Graphics | Panic caught + message/location | PASS | 2026-12-15 | v0.2.5 | |
-| Graphics | `loop {}` waits for Stop; Stop works | PASS | 2026-12-19 | v0.2.9 | |
+| Graphics | `loop {}` waits for Stop; Stop works | PASS | 2026-12-19 | v0.2.10 | |
 | Graphics | `std::process::abort()` reported | PASS | 2026-12-15 | v0.2.5 | signal 6 |
-| Graphics | Stack overflow ends as crash, app survives | PASS | 2026-12-19 | v0.2.9 | `:gfx` native-crash status 11 |
-| Graphics | **Friendly SIGSEGV message** | NOT TESTED | — | v0.2.10 | fix in v0.2.10 |
+| Graphics | Stack overflow ends as crash, app survives | PASS | 2026-12-19 | v0.2.10 | native-crash status 11 |
+| Graphics | Friendly SIGSEGV message | PASS | 2026-12-19 | v0.2.10 | `SIGSEGV, e.g. stack overflow or invalid memory access` |
 | Graphics | Triangle renders/animates; Stop/Restart | PASS | 2026-12-15 | v0.2.5 | |
 | Graphics | Rotation / Home / return | PASS | 2026-12-15 | v0.2.5 | |
 | Cache | Warm-up after update; key/lock | PASS | 2026-12-16 | v0.2.8 | migration rebuild then reuse |
 | Cache | Retry warm-up (no freeze) | PASS | 2026-12-17 | v0.2.8 | 801 ms, compiled=0, fresh=61 |
 | Cache | Clear build cache + re-warm | PASS | 2026-12-17 | v0.2.8 | |
-| Diagnostics | Screen sections, Copy/Share | PASS | 2026-12-19 | v0.2.9 | |
-| Diagnostics | Last exits/crashes | PASS | 2026-12-19 | v0.2.9 | |
-| Diagnostics | Background (importance ≥ 400) labelled "killed in background" | NOT TESTED | — | v0.2.10 | fix in v0.2.10 |
-| Diagnostics | Foreground service keeps long builds alive when backgrounded | NOT TESTED | — | v0.2.10 | new in v0.2.10 |
+| Diagnostics | Screen sections, Copy/Share | PASS | 2026-12-19 | v0.2.10 | |
+| Diagnostics | Last exits/crashes | PASS | 2026-12-19 | v0.2.10 | |
+| Diagnostics | Background (importance ≥ 400) labelled "killed in background" | PASS | 2026-12-19 | v0.2.10 | `killed in background (low-memory)` / `(other)` |
+| Builds | Foreground service keeps long builds alive when backgrounded | PASS | 2026-12-19 | v0.2.10 | "Rusty" ongoing notification appeared |
 | Files (2.4) | File dropdown; New/Rename/Delete (confirmed) | PASS | 2026-12-19 | v0.2.9 | |
 | Files (2.4) | Multi-file (`mod util;`) build/run | PASS | 2026-12-19 | v0.2.9 | prints 42 |
 | Files (2.4) | Diagnostic opens its file + selects span | PASS | 2026-12-19 | v0.2.9 | |
 | Files (2.4) | Path traversal rejected | PASS | 2026-12-19 | v0.2.9 | "Invalid path: src/../evil.rs" |
 | Cargo.toml | Add dependency, terminal project | PASS | 2026-12-19 | v0.2.9 | cfg-if, ~1.4 s |
-| Cargo.toml | Add dependency, **graphics** keeps wgpu cache | FAIL → fix pending | 2026-12-19 | v0.2.9 | recompiled wgpu/naga (lock re-resolution) |
-| Cargo.toml | Add dependency, graphics: v0.2.10 fix | NOT TESTED | — | v0.2.10 | canonical lock seeding/reset |
-| Platform | Long session / low memory | NOT TESTED | — | — | |
-| Settings (3.3) | Sizes, reinstall/remove toolchain, clear cache, free-space warning | NOT TESTED | — | v0.2.10 | new in v0.2.10 |
+| Cargo.toml | **Add dependency, graphics keeps wgpu cache** | PASS | 2026-12-19 | v0.2.10 | `compiled=1, fresh=60`, 1644 ms; cfg-if fresh; was 67218 ms/compiled=9 in v0.2.9 |
+| Settings (3.3) | Sizes, reinstall/remove toolchain, clear cache, free-space warning | PASS | 2026-12-19 | v0.2.10 | |
+| Platform | Long session / low-memory recovery | NOT TESTED | — | — | see observation below |
 
-## Still NOT TESTED (to confirm on device)
+## Observation (long session / low memory — NOT TESTED)
 
-1. Terminal panic status/location and stdout/stderr arrival order (v0.2.10).
-2. Friendly SIGSEGV text for `:gfx` native crashes (v0.2.10).
-3. Background-kill labelling (importance ≥ 400) and the foreground build service (v0.2.10).
-4. **Adding `cfg-if` to a graphics project keeps the wgpu cache** (v0.2.10 fix).
-5. Settings (3.3): toolchain/cache sizes, reinstall/remove toolchain, clear cache, free-space warning.
-6. Long session / low-memory behavior.
+On v0.2.10 the `:gfx` process was killed in the background for low memory at 18:42:53 and
+the main process at 18:47:19 while switching apps; Diagnostics correctly labelled both as
+**killed in background** (importance 400), and the intentional stack overflows remained
+`native-crash status=11, importance=100` (crash).
+
+Expected recovery (to verify, not yet tested):
+- A **killed build/warm-up does not resume**; relaunching and running again must work. The
+  cache is safe: cargo's lock/fingerprints handle a partially written target, and the
+  warm-up marker is only written after a successful build. The foreground service makes a
+  background kill much less likely.
+- A **killed `:gfx` while a graphics program runs** must return to the editor with a
+  "killed in background (…)" outcome and Run again must work (same path as the crash tests,
+  which already prove a dead `:gfx` leaves the editor alive and re-runnable).
+- Long session: repeated builds/runs should not degrade; watch memory/GPU behavior.
+
+## Still NOT TESTED
+
+1. Long-session / low-memory recovery (the observation above).
+2. x86_64 device behavior — **not tested by decision** (emulator-only; CI covers it).

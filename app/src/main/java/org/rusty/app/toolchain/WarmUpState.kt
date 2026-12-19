@@ -66,7 +66,12 @@ object WarmUpState {
         return "${compiled.coerceIn(0, total)}/$total"
     }
 
+    private var lastLine: String? = null
+
     fun append(line: String) {
+        // Repeated "cache kept"/"warm-up not needed" checks would otherwise flood the log.
+        if (line == lastLine) return
+        lastLine = line
         _log.value = (_log.value + line + "\n").takeLast(4000)
     }
 }
