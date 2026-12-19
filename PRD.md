@@ -252,11 +252,11 @@ A minimal wgpu program must be able to:
 
 Primary elements:
 
-- Project list.
-- New Project.
-- Open Project.
-- Recent Projects.
-- Settings.
+- Project list. — **implemented**
+- New Project. — **implemented**
+- Open Project. — **NOT implemented** as an import/open-existing-directory action; the list opens Rusty-managed projects under `filesDir/projects/`.
+- Recent Projects. — **NOT implemented** (the list is sorted alphabetically; there is no recency order).
+- Settings. — **implemented** (v0.2.10, device-verified).
 
 ### 5.2 Editor Screen
 
@@ -419,7 +419,9 @@ Because Rusty executes user-provided code, process isolation and failure handlin
 - User program execution should be separated from the main application process where technically feasible.
 - Stuck processes must be stoppable.
 - Compilation or program failures must not crash the Rusty UI.
-- CPU, RAM, and storage usage should be monitored.
+- CPU, RAM, and storage usage should be monitored. — **Status:** storage is monitored
+  (Settings shows toolchain/cache sizes and free space); **CPU and RAM monitoring are NOT
+  implemented.**
 - Rusty must not claim to provide a complete security sandbox until that mechanism has been implemented and tested.
 - **Release signing:** release APKs are signed with a dedicated release key kept in CI secrets; debug builds use a throwaway debug key. The release key is stable for the life of the app — switching keys would force an uninstall that wipes the on-device toolchain.
 
@@ -459,16 +461,25 @@ Rusty must be designed for Android devices with limited resources.
 
 Initial requirements:
 
-- Keep the UI responsive during compilation.
-- Do not block the main UI thread with build operations.
-- Stream terminal output incrementally.
-- Allow running processes to be stopped.
-- Use build caching to reduce unnecessary recompilation.
-- Avoid loading the entire toolchain into RAM when it is not needed.
-- Avoid continuous rendering while the application is inactive.
-- Handle memory pressure gracefully.
+- Keep the UI responsive during compilation; do not block the main UI thread with build
+  operations. — **implemented**: builds/warm-ups run on `Dispatchers.IO` and under a
+  foreground service. *(Known risk: cache/toolchain size calculations walk the target tree
+  on the UI thread when Diagnostics/Settings open — to fix in performance work.)*
+- Stream terminal output incrementally. — **implemented** (bounded, throttled streaming).
+- Allow running processes to be stopped. — **implemented** (terminal + `:gfx`).
+- Use build caching to reduce unnecessary recompilation. — **implemented** (shared target
+  dir, warm-up, content-derived key, canonical dependency lock).
+- Avoid loading the entire toolchain into RAM when it is not needed. — **implemented by
+  design** (toolchain on disk; `cargo`/`rustc` are separate processes).
+- Avoid continuous rendering while the application is inactive. — **implemented**: the
+  `:gfx` loop skips the render callback while paused and stops on surface destroy (the
+  worker still wakes every 16 ms rather than blocking).
+- Handle memory pressure gracefully. — **partially implemented**: `:gfx`/terminal process
+  isolation, the foreground build service, and background-kill labelling in Diagnostics;
+  no `onTrimMemory`/cache eviction yet.
 
-Final performance targets must be established through testing on physical Android devices.
+Final performance targets must be established through testing on physical Android devices
+(see §12; long-session/low-memory recovery is NOT TESTED).
 
 ---
 
