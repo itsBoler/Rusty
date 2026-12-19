@@ -259,11 +259,12 @@ Primary elements:
 Primary elements:
 
 - Code editor.
-- File explorer.
-- Run button.
-- Stop button.
-- Execution-mode selector.
+- File picker (Cargo.toml + `src/**.rs`; 2.4).
+- Run / Save & Run, Save, Stop buttons.
 - Output panel.
+
+The execution mode is **fixed by the project type**, chosen when the project is created
+(template): there is **no in-editor execution-mode selector**.
 
 ### 5.3 Execution Modes
 
@@ -271,6 +272,10 @@ Primary elements:
 |---|---|
 | Rust | Run terminal-based Rust programs |
 | Rust + wgpu | Run GPU-rendered Rust programs |
+
+The mode is selected by the project's template at creation and does not change afterwards.
+A terminal project runs through the terminal runner; a graphics project runs in the `:gfx`
+viewport. There is no in-editor mode switch.
 
 ### 5.4 Output Screen
 
