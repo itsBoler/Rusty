@@ -205,12 +205,12 @@ Rusty must provide integration between:
 
 On Android, rendering must use a compatible native surface and correctly handle the Android application lifecycle.
 
-**Resolution (2026-12-09):** Rusty owns the `ANativeWindow` (from a `SurfaceView`).
-The compiled program is loaded as a shared library (`cdylib`) into Rusty's process
-and receives the window through a Rusty-provided API; wgpu creates its surface from
-that window handle. Surface create/resize/destroy and activity pause/resume are
-forwarded to the program. A standalone executable cannot own an on-screen surface,
-so this integration is mandatory.
+**Resolution (current):** Rusty owns the `ANativeWindow` (from a `SurfaceView`) in the
+separate `:gfx` process. The compiled program is loaded as a shared library (`cdylib`) in
+that process and receives the window through a Rusty-provided API; wgpu creates its surface
+from that window handle. Surface create/resize/destroy and activity pause/resume are
+forwarded to the program. A standalone executable cannot own an on-screen surface, so this
+integration is mandatory.
 
 #### Graphics viewport
 
@@ -354,7 +354,7 @@ Uses wgpu for GPU rendering.
 
 The backend must select a graphics backend based on the device's capabilities and the wgpu version in use.
 
-### G. Confirmed Architecture Decisions (2026-12-09)
+### G. Confirmed Architecture Decisions
 
 These decisions resolve the platform-level questions the original PRD left open.
 Full rationale and trade-offs are recorded in
@@ -378,70 +378,23 @@ Full rationale and trade-offs are recorded in
   downloaded and checksum-verified on first run (not bundled, to keep the APK
   small). Toolchain binaries and their child processes run via
   `/system/bin/linker64` and an `LD_PRELOAD` exec shim.
-- **Graphics:** Rusty owns the `ANativeWindow`; the user `cdylib` is `dlopen`ed into
-  the app process and renders through wgpu into Rusty's viewport, driven by the
-  Android lifecycle. Graphics code is **not** isolated.
+- **Graphics:** Rusty owns the `ANativeWindow`; the user `cdylib` is `dlopen`ed in the
+  separate `:gfx` Android process (`GraphicsActivity` is declared
+  `android:process=":gfx"`) and renders through wgpu into Rusty's viewport, driven by the
+  Android lifecycle. This is **crash isolation, not a security sandbox**: `:gfx` shares
+  Rusty's UID and SELinux domain.
 - **ABI scope:** user code targets `arm64-v8a` only; `x86_64` is built solely for
-  emulator testing.
+  emulator testing (CI). On-device testing so far is **arm64-v8a, Android 12 (API 31)**.
 
-**Verification status (2026-12-09, updated):** verified on the `x86_64` API 35
-emulator: a bundled Rust program executes inside the app (host `dlopen`s the
-`.so`, stdout reaches the UI, exit code 0); Stop terminates it without crashing
-the app; `MainActivity` launches and renders; and a compiler-produced `.so` can be
-`dlopen`ed from app-private `filesDir` (writable and read-only), while `exec` from
-`filesDir` fails with `EACCES` (W^X). Still unverified: on-device compilation (no
-toolchain yet — the app runs a **prebuilt bundled** program, not arbitrary user
-code), `arm64-v8a` physical-device behavior, and wgpu rendering (not implemented).
-See `docs/specs/2026-12-09-rusty-architecture-design.md` §6.1.
-
-**Phase 2 status (2026-12-09, verified on emulator):** on-device compilation is
-**proven end-to-end on the x86_64 API-35 emulator** — the app installs an
-Android-native Rust toolchain into `filesDir` (sha256-verified), compiles a user
-`cdylib` with `rustc`/`cargo`, links with `clang`+`ld.lld`, and runs it through the
-existing Rusty runtime (`Hello from on-device Rusty!` / `Result: 30`, exit 0).
-Measured: bundle 487 MB, extracted 1.52 GB, install 15 s. **Not verified:** physical
-`arm64-v8a` execution (emulator is x86_64), crates with build scripts / C
-dependencies, and wgpu. See
-`docs/specs/2026-12-09-phase-2-toolchain-design.md` §11.
-
-**Phase 2.5 status (2026-12-10, VERIFIED on a physical ARM64 device):** validated
-end-to-end on a real `arm64-v8a` device running **Android 12 (SDK 31)** using the
-in-app self-test (no PC/ADB): toolchain install + SHA-256 verification, on-device
-`rustc`/`cargo` compile, `clang`+`ld.lld` link, `dlopen` load, execution
-(`exit 0`, output `Hello from on-device Rusty!` / `Result: 30`), and **Stop**
-(`stopped -> Finished(exitCode=143)`). Observed: compile ~1.2–2.6 s, app PSS ~70 MB,
-bundle 472,812,298 B. The x86_64 emulator end-to-end test remains a permanent CI
-regression. See `docs/phase-2.5-arm64-validation.md`.
-
-**Phase 3/4 status (2026-12-10, VERIFIED on a physical ARM64 device):** the graphics
-execution host is implemented — a `SurfaceView` surface becomes an `ANativeWindow`,
-`librusty_graphics.so` `dlopen`s a user graphics `cdylib`, runs it, and forwards
-resize/pause/resume/destroy (emulator-verified via `GraphicsHostTest`). wgpu bring-up
-(instance → adapter → device/queue → surface, Vulkan + GLES) renders an animated
-triangle on a **real arm64-v8a device**, and the viewport's **Run/Stop/Restart** and
-**resize (rotation)** work on-device. wgpu cannot run on the CI emulator
-(SwiftShader/headless; test skipped), so rendering is validated on a device. The app
-exposes this via the **Rust + wgpu** mode / “Developer: wgpu demo (triangle)”.
-
-**Project layer (2026-12-10, VERIFIED on device):** users can **create/open/save**
-Cargo projects, edit `src/main.rs`, and **Save & Run** compiles the project on-device
-with the installed toolchain and runs it through the runtime (compiler diagnostics on
-failure). Verified by the device test `ProjectRunTest` (`OK (12 tests)`). The editor
-has Rust **syntax highlighting**, **auto-indent**, a **line-number gutter**, a cursor
-**Ln/Col** indicator, and a tap-to-insert **completion bar** (all **verified on device**),
-and adds as-you-type **word autocomplete** (implemented and CI-green; on-device
-confirmation pending); the code field scrolls without soft-wrapping so the gutter stays
-aligned. The runner reuses the toolchain installed by the Phase-2.5
-validation, so no second download is needed. A fresh **release** install provisions the
-toolchain automatically (resumable download with progress, verified against a SHA-256
-embedded in the app; **verified on device**). The terminal runner also accepts a line of
-**standard input** and forwards it to the running program (implemented and CI-green;
-on-device confirmation pending). Graphics supports **user-authored wgpu programs**: a
-**Graphics project** is built on-device with `cargo` (fetching `wgpu` from crates.io,
-with the SDK vendored alongside the toolchain) and rendered in the viewport — **verified
-on a physical ARM64 device** (the first build compiles wgpu from source and is slow;
-later builds are incremental). This needs `targetSdk 28` (see §3.1) so cargo can run
-crate `build.rs` scripts.
+**Current status (v0.2.10, device-verified on arm64-v8a, Android 12; x86_64 in CI only; see
+`docs/device-test-matrix.md`):** the release APK provisions and SHA-256-verifies the
+toolchain unattended, compiles/links/loads/runs terminal and wgpu projects on-device (with
+stdin, Stop, durations, structured diagnostics), renders an animated triangle with
+Run/Stop/Restart and resize/orientation handling, runs graphics in the separate `:gfx`
+process with panic/signal diagnosis and a watchdog, keeps the build cache across in-place
+updates, and supports the 2.4 file explorer/multi-file/`Cargo.toml` editing with the
+canonical dependency lock preserved. **Not tested:** long-session/low-memory recovery;
+Android versions other than 12; x86_64 device behavior by decision (emulator/CI only).
 
 ---
 
