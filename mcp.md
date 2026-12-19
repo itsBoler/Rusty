@@ -20,6 +20,11 @@ Let a local AI agent (running in Termux or any local agent on the same phone) us
 8. **Split Save and Run into two separate buttons.** Run builds from disk. If the buffer has unsaved changes, show a small marker that they are not included.
 9. **Keep path safety** (all file operations confined to the project folder). This already passed device tests and is not about conflicts.
 10. **arm64-v8a first.** x86_64 follows later.
+11. **Client environment:** OpenCode 2.5.1 running inside the Alpine terminal of the Acode app, not Termux. Wherever this document says "Termux", read it as that environment. Consequences:
+    - Scripts must be POSIX `sh` compatible with busybox `ash`; `curl` may need `apk add curl`.
+    - `~` and `chmod` apply inside Acode's own Alpine root, not Rusty's storage; cross-app isolation checks must be rerun from this environment.
+    - OpenCode 2.5.1 uses the V2 config shape (`mcp.servers.<name>`); the installed version is the source of truth.
+    - The terminal and agent live in the Acode app, so they may be suspended when the user is in Rusty. M1 must test that the agent keeps running while Rusty is in the foreground.
 
 ## 3. Global Rules
 
