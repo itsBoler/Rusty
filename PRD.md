@@ -463,8 +463,8 @@ Initial requirements:
 
 - Keep the UI responsive during compilation; do not block the main UI thread with build
   operations. — **implemented**: builds/warm-ups run on `Dispatchers.IO` and under a
-  foreground service. *(Known risk: cache/toolchain size calculations walk the target tree
-  on the UI thread when Diagnostics/Settings open — to fix in performance work.)*
+  foreground service. *(v0.2.11: cache/toolchain size walks and wrapper hashing moved off
+  the UI thread with a “calculating…” state in Diagnostics/Settings.)*
 - Stream terminal output incrementally. — **implemented** (bounded, throttled streaming).
 - Allow running processes to be stopped. — **implemented** (terminal + `:gfx`).
 - Use build caching to reduce unnecessary recompilation. — **implemented** (shared target

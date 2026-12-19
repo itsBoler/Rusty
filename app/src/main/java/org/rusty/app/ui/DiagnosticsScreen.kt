@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -71,14 +72,28 @@ fun DiagnosticsScreen(
     }
     val rustc = installed?.rustVersion ?: "not installed"
     val profile = ProjectManager.CACHE_PROFILE_KEY
-    val cacheKey = remember(refresh, installed) {
-        installed?.let { ProjectBuilder.cacheKey(context, it) } ?: "n/a"
+    // Deriving the key hashes the SDK/wrappers and the cache size walks the target tree;
+    // both run off the UI thread so opening Diagnostics never janks.
+    val stats by produceState<DiagnosticsStats?>(null, refresh, installed) {
+        value = if (installed == null) {
+            DiagnosticsStats("n/a", "(none)", false, 0L)
+        } else {
+            withContext(Dispatchers.IO) {
+                DiagnosticsStats(
+                    cacheKey = ProjectBuilder.cacheKey(context, installed),
+                    storedKey = ProjectBuilder.storedKey(context) ?: "(none)",
+                    warmPending = ProjectBuilder.needsWarmUp(context, installed),
+                    cacheSizeBytes = ProjectBuilder.cacheSizeBytes(context),
+                )
+            }
+        }
     }
-    val storedKey = remember(refresh) { ProjectBuilder.storedKey(context) ?: "(none)" }
-    val warmPending = remember(refresh, installed) {
-        installed?.let { ProjectBuilder.needsWarmUp(context, it) } ?: false
-    }
-    val cacheSize = remember(refresh) { humanBytes(ProjectBuilder.cacheSizeBytes(context)) }
+    val cacheKey = stats?.cacheKey ?: "calculating…"
+    val storedKey = stats?.storedKey ?: "calculating…"
+    val warmPendingLabel = stats?.let {
+        if (it.warmPending) "yes (will run before the first graphics build)" else "no"
+    } ?: "calculating…"
+    val cacheSize = stats?.let { humanBytes(it.cacheSizeBytes) } ?: "calculating…"
     val decisions = remember(refresh) { DiagnosticsStore.readCacheDecisions(context) }
     val lastWarmUp = remember(refresh) { DiagnosticsStore.readWarmUp(context) }
     val slowBuilds = remember(refresh) { DiagnosticsStore.readSlowBuilds(context) }
@@ -173,7 +188,7 @@ fun DiagnosticsScreen(
             Info("Template profile", profile)
             Info("Cache key (derived)", cacheKey)
             Info("Cache key (stored)", storedKey)
-            Info("Warm-up pending", if (warmPending) "yes (will run before the first graphics build)" else "no")
+            Info("Warm-up pending", warmPendingLabel)
             Info("Cache size", cacheSize)
             Info("Cache dir", ProjectBuilder.targetDir(context).absolutePath)
             Info("Dependency lock", ProjectBuilder.graphicsLock(context).absolutePath)
@@ -359,6 +374,13 @@ private fun Hint(text: String) {
         modifier = Modifier.padding(bottom = 2.dp),
     )
 }
+
+private data class DiagnosticsStats(
+    val cacheKey: String,
+    val storedKey: String,
+    val warmPending: Boolean,
+    val cacheSizeBytes: Long,
+)
 
 private fun humanBytes(bytes: Long): String {
     if (bytes <= 0) return "0 B"

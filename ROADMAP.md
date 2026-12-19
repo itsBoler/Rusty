@@ -58,6 +58,10 @@ diagnostic file jump (opens `src/util.rs` and selects the span), path-safety not
 entry, cache reused). **v0.2.10:** adding a dependency to a graphics project now keeps the
 wgpu cache (device: `cfg-if` compiled=1, fresh=60, ~1.6 s; v0.2.9 had 67 s / compiled=9).
 
+**v0.2.11 (CI-verified until device-confirmed):** off-main Diagnostics/Settings size and
+wrapper-hash calculation (“calculating…”), Recent Projects, project import (SAF copy with
+validation), CPU/RAM stats, and `onTrimMemory` memo/log trimming.
+
 **Known gaps:**
 
 - The normal build log hides cargo's JSON (available behind the Raw toggle).
