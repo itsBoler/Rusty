@@ -1,7 +1,9 @@
 package org.rusty.app.ui
 
 import android.os.Build
+import android.os.Process
 import android.os.StatFs
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,8 +35,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.diagnostics.ResourceStats
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.ToolchainProvisioner
@@ -79,6 +83,18 @@ fun SettingsScreen(onBack: () -> Unit) {
     val cacheBytes = stats?.cacheBytes ?: 0L
     val freeBytes = stats?.freeBytes ?: 0L
     val lowSpace = sizesReady && freeBytes < REQUIRED_FREE_BYTES
+
+    // Live resource sample, only while this screen is composed; always off the UI thread.
+    val resources by produceState<ResourceStats.Snapshot?>(null) {
+        var prevCpu = Process.getElapsedCpuTime()
+        var prevWall = SystemClock.elapsedRealtime()
+        while (true) {
+            value = withContext(Dispatchers.IO) { ResourceStats.sample(context, prevCpu, prevWall) }
+            prevCpu = Process.getElapsedCpuTime()
+            prevWall = SystemClock.elapsedRealtime()
+            delay(2000)
+        }
+    }
 
     fun refreshAll() {
         refresh++
@@ -152,6 +168,25 @@ fun SettingsScreen(onBack: () -> Unit) {
             Info("Toolchain size", if (sizesReady) humanBytes(toolchainBytes) else "calculating…")
             Info("Build cache", if (sizesReady) humanBytes(cacheBytes) else "calculating…")
             Info("Free space", if (sizesReady) humanBytes(freeBytes) else "calculating…")
+            resources?.let { r ->
+                Info("App memory (main, PSS)", "${r.mainPssKb / 1024} MB")
+                Info(
+                    "App memory (:gfx, PSS)",
+                    r.gfxPssKb?.let { "${it / 1024} MB" } ?: "not running",
+                )
+                Info(
+                    "System memory",
+                    "${humanBytes(r.availMemBytes)} free / ${humanBytes(r.totalMemBytes)}" +
+                        if (r.lowMemory) " (low)" else "",
+                )
+                Info("Main-process CPU", "%.0f%% (100%% = one core)".format(r.cpuPercent))
+            } ?: Info("Resources", "sampling…")
+            Text(
+                "PSS = proportional set size; memory is per process (main and :gfx). " +
+                    "CPU covers the main process only. Sampled only while Settings is open.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (lowSpace) {
                 Text(
                     "Low storage: a toolchain install needs about 2.5 GB free.",

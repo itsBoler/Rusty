@@ -429,9 +429,11 @@ Because Rusty executes user-provided code, process isolation and failure handlin
 - User program execution should be separated from the main application process where technically feasible.
 - Stuck processes must be stoppable.
 - Compilation or program failures must not crash the Rusty UI.
-- CPU, RAM, and storage usage should be monitored. — **Status:** storage is monitored
-  (Settings shows toolchain/cache sizes and free space); **CPU and RAM monitoring are NOT
-  implemented.**
+- CPU, RAM, and storage usage should be monitored. — **implemented** (v0.2.11): Settings
+  shows toolchain/cache sizes and free space, per-process PSS for the **main process** and
+  **`:gfx`** (or “not running”), system memory (free/total, low flag), and **main-process
+  CPU %** (100% = one core). Sampling runs off the UI thread and only while Settings is
+  visible; `:gfx` CPU is not sampled.
 - Rusty must not claim to provide a complete security sandbox until that mechanism has been implemented and tested.
 - **Release signing:** release APKs are signed with a dedicated release key kept in CI secrets; debug builds use a throwaway debug key. The release key is stable for the life of the app — switching keys would force an uninstall that wipes the on-device toolchain.
 
