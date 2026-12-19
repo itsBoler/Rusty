@@ -13,6 +13,9 @@ import java.io.File
  */
 class ProjectManager(private val baseDir: File) {
 
+    /** The directory holding all projects (used by the importer). */
+    val projectsDir: File get() = baseDir
+
     enum class Kind { Terminal, Graphics }
 
     /** Initial project contents offered when creating a project. */

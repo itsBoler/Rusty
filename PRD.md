@@ -181,6 +181,16 @@ Requirements:
 
 External dependencies are supported only when they are compatible with the selected Android target and Rusty execution environment.
 
+**Import (v0.2.11):** an existing Cargo project can be imported by picking its folder with
+Android's folder picker. Rusty **copies** it into `filesDir/projects/<name>` — never in
+place, never overwriting an existing project (the user is asked for a new name). It
+requires `Cargo.toml` and `src/main.rs` at the root; skips `target/`, `.git/`, `.cargo/`
+(warned) and `.rusty-*`; never follows symlinks; enforces a 50 MB cap; rejects workspace
+roots and path dependencies that escape the project. The project type is detected from
+`Cargo.toml` — **graphics** iff the `rusty` dependency enables `wgpu`
+(`features = ["wgpu"]`), otherwise **terminal** — and Rusty ensures the `cdylib` layout
+(`autobins = false`, `[lib] crate-type = ["cdylib"]`, `src/lib.rs` wrapper).
+
 ### 4.4 Rust + wgpu Runner
 
 The second execution mode runs Rust programs that use wgpu.
@@ -254,7 +264,7 @@ Primary elements:
 
 - Project list. — **implemented** (with project **Rename** and **Delete** (confirmed) in v0.2.11)
 - New Project. — **implemented**
-- Open Project. — **NOT implemented** as an import/open-existing-directory action; the list opens Rusty-managed projects under `filesDir/projects/` (import lands in v0.2.11).
+- Open Project. — **implemented** (v0.2.11): imports a **copy** of a picked Cargo folder into `filesDir/projects/` (see §4.3); it does not open the folder in place.
 - Recent Projects. — **implemented** (v0.2.11): top 5 by last-opened, persisted in `.rusty-recent.tsv`; updated on open, rename and delete.
 - Settings. — **implemented** (v0.2.10, device-verified).
 

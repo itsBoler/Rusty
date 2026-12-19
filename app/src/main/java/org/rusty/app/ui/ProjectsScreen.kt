@@ -1,5 +1,8 @@
 package org.rusty.app.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,13 +31,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.rusty.app.compilation.BuildOptions
+import org.rusty.app.projects.ProjectImporter
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUpState
@@ -54,8 +62,25 @@ fun ProjectsScreen(
     onOpenDiagnostics: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var projects by remember { mutableStateOf(manager.list()) }
     var recent by remember { mutableStateOf(manager.recent()) }
+    var importUri by remember { mutableStateOf<Uri?>(null) }
+    var importName by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var importNotice by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            importUri = uri
+            importName = ProjectImporter.suggestName(context, uri)
+            importError = null
+            importNotice = null
+        }
+    }
     var showNew by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(ProjectManager.Template.TerminalHello) }
@@ -94,7 +119,10 @@ fun ProjectsScreen(
         }
 
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { showNew = true }) { Text("New project") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { showNew = true }) { Text("New project") }
+            OutlinedButton(onClick = { importLauncher.launch(null) }) { Text("Import project") }
+        }
 
         if (showNew) {
             Spacer(Modifier.height(8.dp))
@@ -184,6 +212,78 @@ fun ProjectsScreen(
             )
         }
 
+        importUri?.let { uri ->
+            AlertDialog(
+                onDismissRequest = { if (!importing) importUri = null },
+                title = { Text("Import project") },
+                text = {
+                    Column {
+                        Text(
+                            "Imports a copy into Rusty. Edits here do not affect the original " +
+                                "folder. Requires Cargo.toml and src/main.rs.",
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = importName,
+                            onValueChange = { importName = it },
+                            label = { Text("New project name") },
+                            singleLine = true,
+                        )
+                        importError?.let {
+                            Spacer(Modifier.height(6.dp))
+                            Text("Error: $it", color = MaterialTheme.colorScheme.error)
+                        }
+                        if (importing) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("Copying…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !importing, onClick = {
+                        importing = true
+                        importError = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    ProjectImporter.importFromTree(
+                                        context,
+                                        manager.projectsDir,
+                                        uri,
+                                        importName,
+                                    )
+                                }
+                            }
+                            importing = false
+                            result.onSuccess { imported ->
+                                manager.markOpened(imported.project)
+                                projects = manager.list()
+                                recent = manager.recent()
+                                importUri = null
+                                importNotice = buildString {
+                                    append("Imported \"${imported.project.name}\" as a copy")
+                                    if (imported.warnings.isNotEmpty()) {
+                                        append(" — ")
+                                        append(imported.warnings.joinToString("; "))
+                                    }
+                                }
+                            }.onFailure {
+                                importError = it.message ?: "Import failed"
+                            }
+                        }
+                    }) { Text("Import") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !importing, onClick = { importUri = null }) { Text("Cancel") }
+                },
+            )
+        }
+
+        importNotice?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall)
+        }
+
         if (recent.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text("Recent", style = MaterialTheme.typography.titleSmall)
@@ -236,7 +336,6 @@ fun ProjectsScreen(
         }
 
         if (showDeveloperTools) {
-            val context = LocalContext.current
             var jobs by remember { mutableStateOf(BuildOptions.jobs) }
             val warmLog by WarmUpState.log.collectAsState()
             val warmFailed by WarmUpState.failed.collectAsState()
