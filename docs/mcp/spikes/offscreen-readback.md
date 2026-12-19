@@ -12,8 +12,8 @@ that the visible screen/`:gfx` surface is untouched.
 ## Procedure (after the M4 PoC build is installed)
 
 1. Build/install the M4 PoC APK (test tag).
-2. In Termux, set up `~/.rusty-mcp.env` as in the blueprint (chmod 600), enable MCP in
-   Settings and keep Rusty in the background.
+2. In Acode's Alpine terminal, set up `~/.rusty-mcp.env` (chmod 600, `export
+   RUSTY_MCP_TOKEN=...`), enable MCP in Settings and keep Rusty in the background.
 3. Create/open a graphics `wgpu triangle` project.
 4. Call `screenshot_graphics` with `{"project":"<name>","width":640,"height":480,"time_offset_ms":1000}`.
    Record:
@@ -33,8 +33,9 @@ that the visible screen/`:gfx` surface is untouched.
    alive.
 8. Call `get_frame_stats` on a 3-second headless run; record count, min/avg/max, p50/p90/
    p99, and compare with a visible on-screen run within the stated tolerance.
-9. Record memory: `dumpsys meminfo` is not available in Termux; use the MCP resource
-   sample/`get_gfx_status` (or Settings PSS) for `:gfxshot` if exposed; record any OOM.
+9. Record memory: `dumpsys meminfo` is not available in Acode's Alpine terminal; use the
+   MCP resource sample/`get_gfx_status` (or Settings PSS) for `:gfxshot` if exposed;
+   record any OOM.
 10. Test an oversized size (e.g. 4096×4096) and record the actionable rejection/limit.
 
 ## Pass criteria

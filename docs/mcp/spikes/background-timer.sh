@@ -1,9 +1,11 @@
 #!/bin/sh
 # Rusty MCP M0/M1 background-survival spike.
-# Polls tools/list for a duration and logs one line per attempt. Requires a running
-# M1 MCP server (this cannot be run in M0). Reads ~/.rusty-mcp.env:
-#   RUSTY_MCP_URL=http://127.0.0.1:8765/mcp
-#   RUSTY_MCP_TOKEN=<token>
+# Client environment: OpenCode 2.5.1 in Acode's Alpine terminal (not Termux).
+# POSIX sh / busybox ash compatible. Requires curl (apk add curl if missing).
+# Polls tools/list for a duration and logs one line per attempt.
+# Reads ~/.rusty-mcp.env:
+#   export RUSTY_MCP_URL=http://127.0.0.1:8765/mcp
+#   export RUSTY_MCP_TOKEN=<token>
 # Usage: sh background-timer.sh [minutes] [interval_seconds] [label]
 set -u
 
@@ -12,6 +14,11 @@ INTERVAL="${2:-10}"
 LABEL="${3:-manual}"
 ENV_FILE="${HOME}/.rusty-mcp.env"
 
+if ! command -v curl >/dev/null 2>&1; then
+    echo "BLOCKED: curl is missing; install it in Alpine with: apk add curl"
+    exit 2
+fi
+
 if [ -f "$ENV_FILE" ]; then
     # shellcheck disable=SC1090
     . "$ENV_FILE"
@@ -19,7 +26,7 @@ fi
 URL="${RUSTY_MCP_URL:-http://127.0.0.1:8765/mcp}"
 TOKEN="${RUSTY_MCP_TOKEN:-}"
 if [ -z "$TOKEN" ]; then
-    echo "BLOCKED: RUSTY_MCP_TOKEN is not set (write ~/.rusty-mcp.env, chmod 600)"
+    echo "BLOCKED: RUSTY_MCP_TOKEN is not set/exported (write ~/.rusty-mcp.env, chmod 600)"
     exit 2
 fi
 
@@ -28,10 +35,12 @@ START=$(date +%s)
 END=$((START + DURATION))
 OUT="mcp-background-$LABEL-$(date +%Y%m%d-%H%M%S).log"
 SESS_FILE=".mcp-session.$$"
-trap 'rm -f "$SESS_FILE"' EXIT
+trap 'rm -f "$SESS_FILE" "$SESS_FILE.hdr" "$SESS_FILE.body"' 0 2 15
 
 echo "# Rusty MCP background timer label=$LABEL duration_min=$MINUTES interval_s=$INTERVAL" > "$OUT"
-echo "# start=$(date -u +%Y-%m-%dT%H:%M:%SZ) url=$URL" >> "$OUT"
+echo "# start=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown) url=$URL" >> "$OUT"
+echo "# uname=$(uname -a 2>/dev/null || echo unknown)" >> "$OUT"
+echo "# id=$(id 2>/dev/null || echo unknown)" >> "$OUT"
 
 post() {
     # $1 = JSON body, $2 = optional session id
@@ -65,7 +74,7 @@ FAIL=0
 while :; do
     NOW=$(date +%s)
     [ "$NOW" -ge "$END" ] && break
-    TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    TS=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)
     BODY='{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
     CODE=$(post "$BODY" "$SESSION")
     if [ "$CODE" = "200" ] && grep -q '"list_projects"' "$SESS_FILE.body" 2>/dev/null; then
@@ -81,6 +90,6 @@ while :; do
     sleep "$INTERVAL"
 done
 
-echo "# summary pass=$PASS fail=$FAIL total=$((PASS + FAIL))" >> "$OUT"
+echo "# summary pass=$PASS fail=$FAIL total=$((PASS + FAIL)) clean=$([ "$FAIL" -eq 0 ] && [ "$PASS" -gt 0 ] && echo yes || echo no)" >> "$OUT"
 echo "report=$OUT pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ] && [ "$PASS" -gt 0 ] && exit 0 || exit 1
