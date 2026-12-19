@@ -147,16 +147,27 @@ fun DiagnosticsScreen(
             style = MaterialTheme.typography.labelSmall,
             color = if (warmFailed && !warming) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val warmLogTail = remember(warmLog, warming) { warmLog.trim().lines().takeLast(3) }
-        if (warmLogTail.isNotEmpty()) {
-            warmLogTail.forEach {
-                Text(it, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-            }
-        }
 
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
         ) {
+            // Only show the warm-up log while it is running or failed; when idle it just
+            // repeats the cache/kept info already shown below.
+            if (warming || warmFailed) {
+                val tail = remember(warmLog, warming, warmFailed) {
+                    warmLog.trim().lines().takeLast(3)
+                }
+                tail.forEach {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (warmFailed) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             Info("App version", BuildConfig.VERSION_NAME)
             Info("rustc version", rustc)
             Info("Template profile", profile)
@@ -301,6 +312,9 @@ fun DiagnosticsScreen(
                 }
             }
             if (crashes.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Uncaught exceptions", style = MaterialTheme.typography.titleSmall)
+                Hint("Java/native exceptions captured by Rusty's default exception handler.")
                 Text(
                     crashes.trim().lines().takeLast(12).joinToString("\n"),
                     style = MaterialTheme.typography.bodySmall,
