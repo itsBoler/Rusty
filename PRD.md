@@ -486,9 +486,11 @@ Initial requirements:
 - Avoid continuous rendering while the application is inactive. — **implemented**: the
   `:gfx` loop skips the render callback while paused and stops on surface destroy (the
   worker still wakes every 16 ms rather than blocking).
-- Handle memory pressure gracefully. — **partially implemented**: `:gfx`/terminal process
-  isolation, the foreground build service, and background-kill labelling in Diagnostics;
-  no `onTrimMemory`/cache eviction yet.
+- Handle memory pressure gracefully. — **implemented (bounded scope, v0.2.11):**
+  `:gfx`/terminal process isolation, the foreground build service, background-kill
+  labelling in Diagnostics, and `Application.onTrimMemory` drops the memoized wrapper
+  fingerprint and trims the warm-up log. It deliberately does **not** cancel a pending
+  warm-up or wipe the disk cache; there is no explicit disk-cache eviction policy.
 
 Final performance targets must be established through testing on physical Android devices
 (see §12; long-session/low-memory recovery is NOT TESTED).
