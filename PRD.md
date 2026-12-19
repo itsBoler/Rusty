@@ -492,8 +492,28 @@ Initial requirements:
   fingerprint and trims the warm-up log. It deliberately does **not** cancel a pending
   warm-up or wipe the disk cache; there is no explicit disk-cache eviction policy.
 
-Final performance targets must be established through testing on physical Android devices
-(see §12; long-session/low-memory recovery is NOT TESTED).
+### Baseline targets (v0.2.11) — Xiaomi 220333QAG, Android 12
+
+These are **baselines for this one device/OS**, not general claims. Measured with the
+release APK, 3 runs each, median (procedure in `docs/device-test-v0.2.11.md`; the measured
+numbers go into §12).
+
+| Metric | Target (baseline) | Process covered |
+|---|---|---|
+| Cold start (launcher tap → home usable) | < 2.0 s | main process |
+| Warm-up, cold (Clear cache → auto warm-up) | < 120 s | main process / cargo |
+| First graphics build from a cleared cache | < 120 s | main process / cargo |
+| Warm project build (deps cached, small edit) | < 5 s | main process / cargo |
+| Warm-up, warm (Retry with warm cache) | < 2 s | main process / cargo |
+| App memory PSS, idle on home | < 150 MB | **main process only** |
+| App memory PSS | reported separately, no target yet | **`:gfx` process** when present |
+| Main-process CPU, idle home/Settings | < 5% (100% = one core) | main process only |
+
+**PSS target scope:** the 150 MB target covers the **main process** (idle on home). The
+`:gfx` process is reported separately when it exists (Settings shows “not running”
+otherwise); cargo/rustc child processes during a build are not included in either number.
+The CPU target covers main-process idle only; build CPU is spent in cargo/rustc children.
+Long-session/low-memory recovery is **NOT TESTED** in v0.2.11.
 
 ---
 
@@ -616,6 +636,11 @@ Rusty's success will be evaluated through:
 4. Application stability during compilation and rendering.
 5. RAM and storage consumption.
 6. Ease of creating and running a new project.
+
+**v0.2.11 baselines:** targets are in §8 (baselines for Xiaomi 220333QAG, Android 12, not
+general claims); the 3-run median measurements (cold start, cold/warm warm-up, cold/warm
+project build, main-process PSS/CPU, `:gfx` PSS when present) are collected with
+`docs/device-test-v0.2.11.md` and recorded here once measured.
 
 ---
 
