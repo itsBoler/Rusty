@@ -168,12 +168,14 @@ Goal: a broken user program can never take Rusty down, and long sessions stay he
   where available). Isolation is **crash isolation, not a security sandbox**: `:gfx` shares
   Rusty's UID and SELinux domain, so it is not a security boundary.
 
-- [x] **3.2 Device verification matrix.** *(matrix started; see `docs/device-test-matrix.md`)*
-  Every feature is recorded as PASS / FAIL / NOT TESTED with the date and release build.
-  Stdin, duration and autocomplete are device-verified; the matrix lists what is still
-  NOT TESTED (v0.2.10 items and long-session/low-memory behavior).
+- [ ] **3.2 Device verification matrix.**
+  Every feature is recorded as PASS / FAIL / NOT TESTED with the date and release build in
+  `docs/device-test-matrix.md`. Stdin, duration, autocomplete and the other v0.2.10 items
+  are device-verified; **long-session / low-memory recovery remains NOT TESTED** (the
+  matrix records the background-kill observation and its expected recovery), so this item
+  stays open until that is tested.
 
-- [x] **3.3 Settings and storage management.** *(implemented in v0.2.10; device pending)*
+- [x] **3.3 Settings and storage management.** *(device-verified 2026-12-19, v0.2.10)*
   Home → **Settings**: toolchain rustc/version and size, build-cache size, free space with
   a low-storage warning, and **Clear build cache / Reinstall toolchain / Remove toolchain**
   (all confirmed and off the UI thread). Reinstall/remove download ~470 MB on the next
