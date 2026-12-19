@@ -1,8 +1,8 @@
 # Rusty — Product Requirements Document (PRD)
 
-**Version:** 1.1  
-**Status:** Implemented MVP — device-verified through v0.2.10 (arm64-v8a, Android 12). See §9 and `docs/device-test-matrix.md` for the per-feature status; unverified items are marked NOT TESTED.  
-**Last updated:** 2026-12-19  
+**Version:** 1.2  
+**Status:** Implemented MVP — device-verified through v0.2.11 (arm64-v8a, Android 12). See §9 and `docs/device-test-matrix.md` for the per-feature status; the performance benchmark is **PENDING** (on hold, not cancelled) and x86_64 device behavior is **NOT TESTED** by decision.  
+**Last updated:** 2026-12-20  
 **Platform:** Android  
 **Primary language:** Rust  
 **Project name:** Rusty
@@ -405,15 +405,18 @@ Full rationale and trade-offs are recorded in
 - **ABI scope:** user code targets `arm64-v8a` only; `x86_64` is built solely for
   emulator testing (CI). On-device testing so far is **arm64-v8a, Android 12 (API 31)**.
 
-**Current status (v0.2.10, device-verified on arm64-v8a, Android 12; x86_64 in CI only; see
+**Current status (v0.2.11, device-verified on arm64-v8a, Android 12; x86_64 in CI only; see
 `docs/device-test-matrix.md`):** the release APK provisions and SHA-256-verifies the
 toolchain unattended, compiles/links/loads/runs terminal and wgpu projects on-device (with
 stdin, Stop, durations, structured diagnostics), renders an animated triangle with
 Run/Stop/Restart and resize/orientation handling, runs graphics in the separate `:gfx`
 process with panic/signal diagnosis and a watchdog, keeps the build cache across in-place
 updates, and supports the 2.4 file explorer/multi-file/`Cargo.toml` editing with the
-canonical dependency lock preserved. **Not tested:** long-session/low-memory recovery;
-Android versions other than 12; x86_64 device behavior by decision (emulator/CI only).
+canonical dependency lock preserved. v0.2.11 adds off-main size/wrapper-hash calculation,
+Recent Projects, import as a copy, Settings CPU/RAM stats and bounded `onTrimMemory`
+handling; long-session/low-memory recovery is device-verified. **Not tested:** Android
+versions other than 12; x86_64 device behavior by decision (emulator/CI only). The formal
+performance benchmark is **PENDING** (on hold, not cancelled).
 
 ---
 
@@ -492,28 +495,33 @@ Initial requirements:
   fingerprint and trims the warm-up log. It deliberately does **not** cancel a pending
   warm-up or wipe the disk cache; there is no explicit disk-cache eviction policy.
 
-### Baseline targets (v0.2.11) — Xiaomi 220333QAG, Android 12
+### Proposed baseline targets (v0.2.11) — Xiaomi 220333QAG, Android 12
 
-These are **baselines for this one device/OS**, not general claims. Measured with the
-release APK, 3 runs each, median (procedure in `docs/device-test-v0.2.11.md`; the measured
-numbers go into §12).
+These are **proposed baselines for this one device/OS**, not general claims, and they are
+**not verified measurements**. The formal benchmark is **PENDING** (on hold, not cancelled;
+3 runs each, median, procedure in `docs/device-test-v0.2.11.md` §3) and formal targets are
+post-MVP.
 
-| Metric | Target (baseline) | Process covered |
-|---|---|---|
-| Cold start (launcher tap → home usable) | < 2.0 s | main process |
-| Warm-up, cold (Clear cache → auto warm-up) | < 120 s | main process / cargo |
-| First graphics build from a cleared cache | < 120 s | main process / cargo |
-| Warm project build (deps cached, small edit) | < 5 s | main process / cargo |
-| Warm-up, warm (Retry with warm cache) | < 2 s | main process / cargo |
-| App memory PSS, idle on home | < 150 MB | **main process only** |
-| App memory PSS | reported separately, no target yet | **`:gfx` process** when present |
-| Main-process CPU, idle home/Settings | < 5% (100% = one core) | main process only |
+Only the v0.2.11 3.6 check is verified: main-process PSS and idle CPU were **within target,
+value not recorded** (< 150 MB / < 5%). No medians or other measurements are on record; do
+not treat the target numbers below as results.
+
+| Metric | Proposed target (benchmark PENDING) | Status | Process covered |
+|---|---|---|---|
+| Cold start (launcher tap → home usable) | < 2.0 s | PENDING | main process |
+| Warm-up, cold (Clear cache → auto warm-up) | < 120 s | PENDING | main process / cargo |
+| First graphics build from a cleared cache | < 120 s | PENDING | main process / cargo |
+| Warm project build (deps cached, small edit) | < 5 s | PENDING | main process / cargo |
+| Warm-up, warm (Retry with warm cache) | < 2 s | PENDING | main process / cargo |
+| App memory PSS, idle on home | < 150 MB | **within target, value not recorded** | **main process only** |
+| App memory PSS | reported separately, no target yet | PENDING | **`:gfx` process** when present |
+| Main-process CPU, idle home/Settings | < 5% (100% = one core) | **within target, value not recorded** | main process only |
 
 **PSS target scope:** the 150 MB target covers the **main process** (idle on home). The
 `:gfx` process is reported separately when it exists (Settings shows “not running”
 otherwise); cargo/rustc child processes during a build are not included in either number.
 The CPU target covers main-process idle only; build CPU is spent in cargo/rustc children.
-Long-session/low-memory recovery is **NOT TESTED** in v0.2.11.
+Long-session/low-memory recovery is device-verified in v0.2.11 (matrix §3.2 rows).
 
 ---
 
@@ -571,17 +579,23 @@ The MVP focuses on two essential capabilities: standard Rust execution and Rust 
 - [x] Build-cache optimization.
 - [x] Improved error presentation.
 - [x] Project files (2.4: file explorer, multi-file, `Cargo.toml` editing).
-- [ ] Stability testing (3.2: long-session/low-memory recovery remains).
-- [ ] Performance optimization.
+- [x] Stability testing (3.2: long-session/low-memory recovery device-verified 2026-12-20, v0.2.11).
+- [ ] Performance optimization. — **PENDING** (benchmark on hold, not cancelled; neither done
+  nor dropped). The measurement plan is `docs/device-test-v0.2.11.md` §3; formal targets are
+  post-MVP.
 
-**Status (2026-12-19, verified on a physical ARM64 device, v0.2.10):** Phases 1–4 are
+**Status (2026-12-20, verified on a physical ARM64 device, v0.2.11):** Phases 1–4 are
 complete, plus 2.4 (file explorer, multi-file projects, `Cargo.toml` editing with the
-canonical dependency lock preserved), 3.1 (graphics process isolation), 3.3 (Settings) and
-the 3.2 device test matrix (`docs/device-test-matrix.md`). Stdin, duration, autocomplete,
-update-keeps-cache, terminal panic UX, friendly SIGSEGV, foreground builds and
-background-kill labels are device-verified; adding a dependency to a graphics project now
-keeps the shared wgpu cache (compiled=1, fresh=60). **Still NOT TESTED:** long-session /
-low-memory recovery; x86_64 device behavior by decision (emulator-only).
+canonical dependency lock preserved), 3.1 (graphics process isolation), 3.2 (device test
+matrix incl. long-session/low-memory recovery), and 3.3 (Settings). v0.2.11 adds off-main
+cache/toolchain sizes and wrapper hashing, Recent Projects, project import as a copy, live
+CPU/RAM stats in Settings, and bounded `onTrimMemory` handling — all device-verified
+(`docs/device-test-matrix.md`). Stdin, duration, autocomplete, update-keeps-cache, terminal
+panic UX, friendly SIGSEGV, foreground builds and background-kill labels are device-verified;
+adding a dependency to a graphics project keeps the shared wgpu cache (compiled=1, fresh=60).
+**PENDING:** the formal performance benchmark (on hold, not cancelled; only the 3.6 main
+PSS/idle CPU check is verified as “within target, value not recorded”). **NOT TESTED:**
+x86_64 device behavior by decision (emulator-only).
 
 ---
 
@@ -591,7 +605,7 @@ The Rusty MVP is considered successful when the following criteria are met:
 
 | ID | Requirement | Expected result | Status | Evidence (device; matrix rows in `docs/device-test-matrix.md`) |
 |---|---|---|---|---|
-| AC-01 | Create project | A Cargo project can be created | PASS | "Home / Project list + templates" (v0.2.4); 2.4 create/rename/delete (v0.2.9) |
+| AC-01 | Create project | A Cargo project can be created | PASS | "Home / Project list + templates" (v0.2.4); 2.4 create/rename/delete (v0.2.9); "v0.2.11 / Import project (SAF copy)" (v0.2.11) |
 | AC-02 | Edit code | Rust files can be edited and saved | PASS | "Editor" rows (v0.2.4–v0.2.9); "Files (2.4)" rows (v0.2.9–v0.2.10) |
 | AC-03 | Compile | A Rust program compiles successfully | PASS | "Builds / Offline build" (v0.2.4); graphics build (v0.2.5); "Cargo.toml / graphics" (v0.2.10) |
 | AC-04 | Run | A program executes locally | PASS | Terminal run (v0.2.4); "Graphics / Triangle renders" (v0.2.5) |
@@ -600,9 +614,22 @@ The Rusty MVP is considered successful when the following criteria are met:
 | AC-07 | Stop | A running process can be stopped | PASS | "Terminal / Stop a loop{}" (v0.2.10); "Graphics / loop{} waits for Stop" (v0.2.10) |
 | AC-08 | wgpu | A wgpu program initializes successfully | PASS | "Graphics / Triangle renders/animates" (v0.2.5, arm64-v8a) |
 | AC-09 | Rendering | A triangle can be rendered on screen | PASS | "Graphics / Triangle renders/animates" (v0.2.5, arm64-v8a) |
-| AC-10 | Stability | A program failure does not crash the main application | PASS | "Graphics / panic" (v0.2.5), "abort" (v0.2.5), "stack overflow" (v0.2.10); "Terminal / panic" (v0.2.10). **Long-session / low-memory recovery: NOT TESTED** |
+| AC-10 | Stability | A program failure does not crash the main application | PASS | "Graphics / panic" (v0.2.5), "abort" (v0.2.5), "stack overflow" (v0.2.10); "Terminal / panic" (v0.2.10); "3.2 / 2.1–2.5 Long-session / low-memory recovery" (v0.2.11) |
 
-All evidence is from the physical **arm64-v8a, Android 12** device (release APK). **x86_64
+**v0.2.11 status (device-verified 2026-12-20):** these are implemented and device-verified,
+with evidence in `docs/device-test-matrix.md`:
+
+- **Open Project (import as copy):** "v0.2.11 / Import project (SAF copy; validation; type
+  detection)" row.
+- **Recent Projects:** "v0.2.11 / Recent Projects (+ rename/delete sync)" row.
+- **CPU/RAM monitoring:** "v0.2.11 / Settings CPU/RAM (main + `:gfx` PSS, main CPU)" row;
+  "Performance 3.6 / Main-process PSS / idle CPU" row (within target, value not recorded).
+- **Memory-pressure handling:** "v0.2.11 / `onTrimMemory` (memo/log trim only)" row
+  (no-regression check; the trim itself is not observable).
+- **Stability / long-session / low-memory recovery:** "3.2 / 2.1–2.5" rows (all PASS).
+
+All evidence is from the physical **arm64-v8a, Android 12** device (release APK). The formal
+performance benchmark (3.1–3.5, 3.7) is **PENDING** (on hold, not cancelled). **x86_64
 device behavior is NOT TESTED by decision** (emulator/CI only).
 
 ---
@@ -637,10 +664,10 @@ Rusty's success will be evaluated through:
 5. RAM and storage consumption.
 6. Ease of creating and running a new project.
 
-**v0.2.11 baselines:** targets are in §8 (baselines for Xiaomi 220333QAG, Android 12, not
-general claims); the 3-run median measurements (cold start, cold/warm warm-up, cold/warm
-project build, main-process PSS/CPU, `:gfx` PSS when present) are collected with
-`docs/device-test-v0.2.11.md` and recorded here once measured.
+**v0.2.11:** the numeric targets in §8 are **proposed baselines for this device, benchmark
+PENDING** (on hold, not cancelled); the 3-run procedure is `docs/device-test-v0.2.11.md`
+§3. Only the 3.6 main-process PSS/idle CPU check passed: **within target, value not
+recorded**. Formal targets are post-MVP; no other measurements are on record.
 
 ---
 
@@ -656,4 +683,4 @@ Do not prioritize complex editor features before standard Rust execution and wgp
 
 ---
 
-**End of document — Rusty PRD v1.0**
+**End of document — Rusty PRD v1.2**
