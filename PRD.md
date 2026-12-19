@@ -407,7 +407,10 @@ Android versions other than 12; x86_64 device behavior by decision (emulator/CI 
 
 Because Rusty executes user-provided code, process isolation and failure handling are important requirements.
 
-- User programs must not automatically receive unrestricted access to application data.
+- **MVP limitation (explicit):** user programs are **not** sandboxed — they run with
+  Rusty's UID and SELinux domain and can access Rusty's app-private data (projects,
+  toolchain, cache). Rusty is for code the user trusts. Process isolation below is
+  crash isolation only, not a security boundary.
 - Rust code must not be assumed safe merely because it is compiled.
 - User program execution should be separated from the main application process where technically feasible.
 - Stuck processes must be stoppable.
