@@ -54,9 +54,8 @@ overflow ends as a `:gfx` native-crash (signal 11); unique-crate counting is fix
 confirmation, path-traversal guard), multi-file projects (`mod util;`, prints 42),
 diagnostic file jump (opens `src/util.rs` and selects the span), path-safety notice, and
 **update-keeps-cache** (in-place from v0.2.8: "warm-up not needed", no new Slow builds
-entry, cache reused). **Pending:** adding a dependency to a *graphics* project currently
-recompiles the wgpu graph on device (lock re-resolution) — fixed in v0.2.10 with canonical
-lock seeding/reset; device confirmation pending.
+entry, cache reused). **v0.2.10:** adding a dependency to a graphics project now keeps the
+wgpu cache (device: `cfg-if` compiled=1, fresh=60, ~1.6 s; v0.2.9 had 67 s / compiled=9).
 
 **Known gaps:**
 
@@ -139,8 +138,8 @@ Goal: builds feel predictable and errors are easy to act on.
   *Verified 2026-12-13 on device:* the error list shows `src/main.rs:3:8` and tapping
   jumps the cursor to Ln 3, Col 8; raw JSON is behind the Raw log toggle.
 
-- [x] **2.4 Project files.** *(file explorer / multi-file / diagnostic jump device-verified
-  2026-12-19; the Cargo.toml dependency part awaits v0.2.10 device confirmation)*
+- [x] **2.4 Project files.** *(device-verified 2026-12-19, v0.2.10; all parts incl.
+  graphics Cargo.toml dependencies)*
   File explorer, multiple source files, and editing `Cargo.toml` (adding dependencies),
   as required by PRD sections 4.3 and 5.2.
   File picker as a dropdown above the editor; `src/main.rs` stays the required entry and
@@ -148,7 +147,8 @@ Goal: builds feel predictable and errors are easy to act on.
   guarded, delete confirmed). Tapping a diagnostic opens its file and selects the span.
   Adding dependencies keeps the canonical `graphics.lock` (and the shared wgpu cache)
   unchanged — a project with extra crates starts from and preserves the canonical locked
-  versions and keeps its own lock.
+  versions and keeps its own lock. *Device (v0.2.10): adding `cfg-if` to a graphics project
+  compiled only the project (compiled=1, fresh=60, ~1.6 s); v0.2.9 recompiled wgpu (67 s).*
 
 ## Phase 3: Stability (target `v0.4.0`)
 

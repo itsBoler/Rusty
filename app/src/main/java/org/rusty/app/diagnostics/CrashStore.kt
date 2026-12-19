@@ -154,6 +154,7 @@ object CrashStore {
         }
         appendLine("  (importance >= 400 means Android killed a background/cached process for")
         appendLine("   memory; that is not a crash.)")
+        appendLine()
         appendLine("uncaught exceptions:")
         val crashes = readCrashes(context).trim()
         if (crashes.isEmpty()) {

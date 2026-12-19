@@ -559,18 +559,18 @@ The MVP focuses on two essential capabilities: standard Rust execution and Rust 
 - [x] Project templates.
 - [x] Build-cache optimization.
 - [x] Improved error presentation.
-- [ ] Stability testing.
+- [x] Project files (2.4: file explorer, multi-file, `Cargo.toml` editing).
+- [ ] Stability testing (3.2: long-session/low-memory recovery remains).
 - [ ] Performance optimization.
 
-**Status (2026-12-13, verified on a physical ARM64 device):** Phases 1–4 are complete.
-On-device wgpu build: ~90 s cold (76 crates; fetch ~2.5–5 s, compile ~89 s), then ~5–7 s
-for a subsequent project from the shared `CARGO_TARGET_DIR` (fresh=75). First-run
-onboarding downloads + SHA-256-verifies + installs the toolchain unattended, then a
-background warm-up primes the wgpu cache. Phase 5: the editor (highlighting, line-number
-gutter, auto-indent, Ln/Col, snippets), structured diagnostics (2.3), project templates
-and build-cache optimization (shared target dir, trimmed dependency debug info, warm-up)
-are in. **CI-verified, device pending:** stdin forwarding, compile/run duration,
-as-you-type autocomplete. A formal stability/performance pass remains.
+**Status (2026-12-19, verified on a physical ARM64 device, v0.2.10):** Phases 1–4 are
+complete, plus 2.4 (file explorer, multi-file projects, `Cargo.toml` editing with the
+canonical dependency lock preserved), 3.1 (graphics process isolation), 3.3 (Settings) and
+the 3.2 device test matrix (`docs/device-test-matrix.md`). Stdin, duration, autocomplete,
+update-keeps-cache, terminal panic UX, friendly SIGSEGV, foreground builds and
+background-kill labels are device-verified; adding a dependency to a graphics project now
+keeps the shared wgpu cache (compiled=1, fresh=60). **Still NOT TESTED:** long-session /
+low-memory recovery; x86_64 device behavior by decision (emulator-only).
 
 ---
 
