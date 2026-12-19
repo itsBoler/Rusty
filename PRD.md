@@ -1,7 +1,8 @@
 # Rusty — Product Requirements Document (PRD)
 
-**Version:** 1.0  
-**Status:** Initial Draft  
+**Version:** 1.1  
+**Status:** Implemented MVP — device-verified through v0.2.10 (arm64-v8a, Android 12). See §9 and `docs/device-test-matrix.md` for the per-feature status; unverified items are marked NOT TESTED.  
+**Last updated:** 2026-12-19  
 **Platform:** Android  
 **Primary language:** Rust  
 **Project name:** Rusty
