@@ -58,15 +58,19 @@ diagnostic file jump (opens `src/util.rs` and selects the span), path-safety not
 entry, cache reused). **v0.2.10:** adding a dependency to a graphics project now keeps the
 wgpu cache (device: `cfg-if` compiled=1, fresh=60, ~1.6 s; v0.2.9 had 67 s / compiled=9).
 
-**v0.2.11 (CI-verified until device-confirmed):** off-main Diagnostics/Settings size and
+**v0.2.11 (device-verified 2026-12-20):** off-main Diagnostics/Settings size and
 wrapper-hash calculation (“calculating…”), Recent Projects (kept in sync on rename/delete),
-project import (SAF copy with validation), CPU/RAM stats, and `onTrimMemory` memo/log
-trimming.
+project import (SAF copy with validation), CPU/RAM stats, `onTrimMemory` memo/log trimming,
+and long-session/low-memory recovery (background build, killed build, killed `:gfx`, ~20
+build/run cycles, optional low storage). In-place update kept the cache. **Performance
+benchmark PENDING** (on hold, not cancelled; plan in `docs/device-test-v0.2.11.md` §3).
 
 **Known gaps:**
 
 - The normal build log hides cargo's JSON (available behind the Raw toggle).
 - The first wgpu build compiles wgpu from source (~125 s); later builds reuse the cache.
+- The formal performance benchmark (cold start, warm-up, builds, main/`:gfx` PSS, CPU) is
+  pending; only main PSS/idle CPU was checked as "within target, value not recorded".
 
 ## Working rules
 
@@ -174,12 +178,13 @@ Goal: a broken user program can never take Rusty down, and long sessions stay he
   where available). Isolation is **crash isolation, not a security sandbox**: `:gfx` shares
   Rusty's UID and SELinux domain, so it is not a security boundary.
 
-- [ ] **3.2 Device verification matrix.**
-  Every feature is recorded as PASS / FAIL / NOT TESTED with the date and release build in
-  `docs/device-test-matrix.md`. Stdin, duration, autocomplete and the other v0.2.10 items
-  are device-verified; **long-session / low-memory recovery remains NOT TESTED** (the
-  matrix records the background-kill observation and its expected recovery), so this item
-  stays open until that is tested.
+- [x] **3.2 Device verification matrix.** *(device-verified 2026-12-20, v0.2.11)*
+  Every feature is recorded as PASS / FAIL / PENDING / NOT TESTED with the date and release
+  build in `docs/device-test-matrix.md`. Stdin, duration, autocomplete, the v0.2.10 items
+  and the v0.2.11 features are device-verified; **long-session / low-memory recovery passed
+  on v0.2.11** (background build, killed build, killed `:gfx`, ~20 build/run cycles,
+  optional low storage). The formal performance benchmark (3.1–3.5, 3.7) is **PENDING**
+  (benchmark on hold, not cancelled); 3.6 passed within target with the value not recorded.
 
 - [x] **3.3 Settings and storage management.** *(device-verified 2026-12-19, v0.2.10)*
   Home → **Settings**: toolchain rustc/version and size, build-cache size, free space with

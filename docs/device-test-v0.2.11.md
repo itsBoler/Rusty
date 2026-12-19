@@ -2,9 +2,13 @@
 
 **Build:** release-signed `rusty-v0.2.11-arm64.apk` (in-place over v0.2.10).
 **Device:** Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a. **All steps are
-release-build compatible.** Record PASS / FAIL / NOT TESTED in
+release-build compatible.** Record PASS / FAIL / PENDING / NOT TESTED in
 `docs/device-test-matrix.md`; performance numbers go into `docs/device-test-matrix.md` and
 PRD §12.
+
+**Execution status (2026-12-20):** §0–§2 were run on the device and all PASS (2.5 optional;
+all as reported by the tester). **§3 is PENDING** (benchmark on hold, not cancelled) and is
+kept as the plan to run later; only 3.6 passed, **within target, value not recorded**.
 
 ---
 
