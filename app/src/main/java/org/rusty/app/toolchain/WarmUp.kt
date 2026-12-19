@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.rusty.app.BuildConfig
+import org.rusty.app.BuildForeground
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.diagnostics.SlowBuild
@@ -116,6 +117,7 @@ object WarmUp {
         WarmUpState.setFailed(false)
         WarmUpState.setCompiled(0)
         WarmUpState.append("warm-up start")
+        BuildForeground.start(context, "Preparing graphics…")
         return try {
             val result = ProjectBuilder.build(
                 context,
@@ -151,6 +153,8 @@ object WarmUp {
                         timestampMs = System.currentTimeMillis(),
                         appVersion = BuildConfig.VERSION_NAME,
                         project = "warmup",
+                        projectKind = "graphics",
+                        lockNote = ProjectBuilder.lockNote(context, project),
                         compiled = result.compiled,
                         fresh = result.fresh,
                         durationMs = wall,
@@ -160,7 +164,7 @@ object WarmUp {
                             cache.changed -> "warm-up after cache change"
                             else -> "warm-up rebuild"
                         },
-                        crates = result.compiledCrates,
+                        crates = result.compiledCrateIds.ifEmpty { result.compiledCrates },
                         dirty = result.fingerprintDirty,
                         sdkTimes = sdkTimes,
                     ),
@@ -177,6 +181,8 @@ object WarmUp {
             WarmUpState.append("warm-up error: ${e.message}")
             WarmUpState.setFailed(true)
             false
+        } finally {
+            BuildForeground.stop(context)
         }
     }
 

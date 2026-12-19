@@ -25,8 +25,8 @@ the product and the MVP acceptance criteria.
   wgpu triangle, wgpu clear color); the run mode follows the project type; developer
   tooling is debug-only.
 
-**Implemented and CI-green, on-device confirmation still pending:**
-as-you-type word autocomplete.
+**Implemented and device-verified:** stdin forwarding, compile/run duration, as-you-type
+word autocomplete (verified on device 2026-12-19).
 
 **v0.2.6 cache correctness (device-verified 2026-12-16):** the graphics cache key is derived
 from real inputs (SHA-256 of the vendored SDK crates + rustc/profile/format) and a canonical
@@ -49,6 +49,14 @@ update did one final full rebuild (verified: 94 s, compiled=61, fresh=0), then *
 warm-up reused the cache (801 ms, compiled=0, fresh=61)**; `loop {}` waits for Stop; a stack
 overflow ends as a `:gfx` native-crash (signal 11); unique-crate counting is fixed.
 **"Update keeps the cache" is pending device proof on the next in-place update** (v0.2.9).
+
+**v0.2.9 (device-verified 2026-12-19):** 2.4 file explorer (dropdown, New/Rename/Delete with
+confirmation, path-traversal guard), multi-file projects (`mod util;`, prints 42),
+diagnostic file jump (opens `src/util.rs` and selects the span), path-safety notice, and
+**update-keeps-cache** (in-place from v0.2.8: "warm-up not needed", no new Slow builds
+entry, cache reused). **Pending:** adding a dependency to a *graphics* project currently
+recompiles the wgpu graph on device (lock re-resolution) — fixed in v0.2.10 with canonical
+lock seeding/reset; device confirmation pending.
 
 **Known gaps:**
 
@@ -131,14 +139,16 @@ Goal: builds feel predictable and errors are easy to act on.
   *Verified 2026-12-13 on device:* the error list shows `src/main.rs:3:8` and tapping
   jumps the cursor to Ln 3, Col 8; raw JSON is behind the Raw log toggle.
 
-- [ ] **2.4 Project files.** *(implemented in v0.2.9, device verification pending)*
+- [x] **2.4 Project files.** *(file explorer / multi-file / diagnostic jump device-verified
+  2026-12-19; the Cargo.toml dependency part awaits v0.2.10 device confirmation)*
   File explorer, multiple source files, and editing `Cargo.toml` (adding dependencies),
   as required by PRD sections 4.3 and 5.2.
   File picker as a dropdown above the editor; `src/main.rs` stays the required entry and
   the generated `src/lib.rs` stays hidden. Path-safe create/rename/delete (traversal
   guarded, delete confirmed). Tapping a diagnostic opens its file and selects the span.
   Adding dependencies keeps the canonical `graphics.lock` (and the shared wgpu cache)
-  unchanged — a project with extra crates keeps its own lock.
+  unchanged — a project with extra crates starts from and preserves the canonical locked
+  versions and keeps its own lock.
 
 ## Phase 3: Stability (target `v0.4.0`)
 
@@ -158,14 +168,16 @@ Goal: a broken user program can never take Rusty down, and long sessions stay he
   where available). Isolation is **crash isolation, not a security sandbox**: `:gfx` shares
   Rusty's UID and SELinux domain, so it is not a security boundary.
 
-- [ ] **3.2 Device verification matrix.**
-  Confirm the pending items on device (stdin, duration, autocomplete) and test rotation,
-  pause/resume, low-memory behavior, long builds, and app update without losing the toolchain.
-  Record results per item as PASS / FAIL / NOT TESTED.
+- [x] **3.2 Device verification matrix.** *(matrix started; see `docs/device-test-matrix.md`)*
+  Every feature is recorded as PASS / FAIL / NOT TESTED with the date and release build.
+  Stdin, duration and autocomplete are device-verified; the matrix lists what is still
+  NOT TESTED (v0.2.10 items and long-session/low-memory behavior).
 
-- [ ] **3.3 Settings and storage management.**
-  Show toolchain and cache sizes, reinstall or remove the toolchain, clear the build
-  cache, and surface free-space warnings.
+- [x] **3.3 Settings and storage management.** *(implemented in v0.2.10; device pending)*
+  Home → **Settings**: toolchain rustc/version and size, build-cache size, free space with
+  a low-storage warning, and **Clear build cache / Reinstall toolchain / Remove toolchain**
+  (all confirmed and off the UI thread). Reinstall/remove download ~470 MB on the next
+  install; clearing the cache keeps the pinned dependency lock.
 
 ## Later (post-MVP, not committed)
 

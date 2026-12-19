@@ -220,20 +220,35 @@ fun DiagnosticsScreen(
             Text("Slow builds (compiled > 5, most recent last)", style = MaterialTheme.typography.titleSmall)
             Hint(
                 "Builds that compiled more than 5 crates (or any Rusty SDK crate): what was " +
-                    "rebuilt, how long it took and why. A normal reuse build has no entry here.",
+                    "rebuilt, how long it took and why. A normal reuse build has no entry here. " +
+                    "A project with extra Cargo.toml crates shows its lock relation to graphics.lock — " +
+                    "if it diverges, remove the extra crate or expect those crates to recompile.",
             )
             if (slowBuilds.isEmpty()) {
                 Text("(none yet)", style = MaterialTheme.typography.bodySmall)
             } else {
                 slowBuilds.forEach { s ->
                     Text(
-                        "${DiagnosticsStore.formatTime(s.timestampMs)} [${s.appVersion}] ${s.project}: " +
+                        "${DiagnosticsStore.formatTime(s.timestampMs)} [${s.appVersion}] " +
+                            "${s.project}${if (s.projectKind.isNotEmpty()) " (${s.projectKind})" else ""}: " +
                             "compiled=${s.compiled} fresh=${s.fresh} wall=${s.durationMs}ms " +
                             "cargo=${s.cargoMs}ms (${s.reason})",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = if (s.compiled > 20) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (s.lockNote.isNotEmpty()) {
+                        Text(
+                            "  ${s.lockNote}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (s.lockNote.contains("diverges")) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
                     if (s.crates.isNotEmpty()) {
                         Text(
                             "  crates: ${s.crates.joinToString(", ")}",
@@ -269,13 +284,15 @@ fun DiagnosticsScreen(
                 Text("(no exits recorded)", style = MaterialTheme.typography.bodySmall)
             } else {
                 exits.takeLast(6).forEach { e ->
+                    val isCrash = e.importance < 400 &&
+                        (e.reason.contains("crash") || e.reason == "anr")
                     Text(
                         "${DiagnosticsStore.formatTime(e.timestampMs)} ${e.processName} " +
-                            "reason=${e.reason} status=${e.status} importance=${e.importance}" +
+                            "reason=${CrashStore.exitLabel(e)} status=${e.status} importance=${e.importance}" +
                             if (e.description.isNotEmpty()) " — ${e.description}" else "",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
-                        color = if (e.reason.contains("crash") || e.reason == "anr") {
+                        color = if (isCrash) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant

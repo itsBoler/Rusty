@@ -137,11 +137,25 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   current buffer.
 - **`Cargo.toml` is editable.** Adding a dependency needs network on the next build (the
   build log says when it falls back from offline).
-- A project with **extra dependencies keeps its own `Cargo.lock`**; the canonical
-  `graphics.lock` (and therefore the shared wgpu cache) is not changed, so one project's
-  crates never slow down the warm-up or other projects.
+- A project with **extra dependencies always starts from the canonical `graphics.lock`**:
+  if it has no lock it is seeded from the canonical; if its lock diverged (resolved against
+  a newer index) it is reset to the canonical. Cargo then only adds the new crates and
+  keeps every locked version, so the shared wgpu cache is not invalidated. The project
+  keeps its own lock and never changes the canonical one. If a new crate really needs a
+  different version of a locked crate, the build log/Diagnostics shows
+  `project lock diverges from graphics.lock: N packages` with the changed versions.
 - Tapping a **diagnostic** opens the file it refers to (not just `main.rs`) and selects the
   span.
+
+### Settings and long builds
+
+- Home → **Settings**: toolchain version and size, build-cache size, free space (with a
+  low-storage warning), and **Clear build cache / Reinstall toolchain / Remove toolchain**
+  (confirmed, off the UI thread).
+- Compiles and warm-ups run under a **foreground service** with an ongoing notification, so
+  Android is much less likely to kill a long build when you switch apps.
+- Diagnostics labels a process killed in the background (importance ≥ 400) as
+  **"killed in background"**, not as a crash.
 
 ### Build performance
 
@@ -197,6 +211,10 @@ same release), and installs atomically. Debug builds don't embed the URL; use
   error span is selected). The raw JSON log is hidden behind a **Raw log** toggle
   (still selectable/copyable/shareable), and the `cache:`/`phase timing` header stays at
   the top of the normal view.
+- **Honest outcomes:** a terminal panic shows `program panicked at src/main.rs:L:C
+  (exit code N)`, and stdout/stderr are merged so the log is in write order. A graphics
+  crash shows a signal explanation, e.g. `program crashed (SIGSEGV, e.g. stack overflow or
+  invalid memory access)`.
 - **Feedback:** while a graphics build runs, the status shows elapsed time ("the first
   wgpu build can take a few minutes") and stays responsive. The log starts with
   `phase timing: fetch X ms, compile Y ms (crates compiled=N, fresh=M)` so cache hits

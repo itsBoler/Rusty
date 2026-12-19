@@ -83,11 +83,11 @@ fun EditorScreen(
         val fromFile = runCatching {
             File(project.dir, RESULT_FILE).readText().trim().lines().lastOrNull()
         }.getOrNull()
-        val outcome = fromActivity
+        val raw = fromActivity
             ?: fromFile
             ?: GraphicsExit.describe(context, graphicsStartedAt)
             ?: "graphics program crashed (no result)"
-        runner.reportGraphicsOutcome(outcome)
+        runner.reportGraphicsOutcome(GraphicsExit.humanize(raw))
     }
     LaunchedEffect(graphicsLaunch) {
         val so = graphicsLaunch ?: return@LaunchedEffect

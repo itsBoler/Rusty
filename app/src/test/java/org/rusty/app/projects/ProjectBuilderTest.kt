@@ -111,4 +111,123 @@ class ProjectBuilderTest {
         // A changed key is pending again.
         assertTrue(ProjectBuilder.needsWarmUp(filesDir, triple, "$key;extra"))
     }
+
+    private fun lockWith(vararg pkgs: Triple<String, String, String>): String = buildString {
+        append("version = 4\n")
+        for ((name, version, source) in pkgs) {
+            append("\n[[package]]\nname = \"$name\"\nversion = \"$version\"\n")
+            append("source = \"$source\"\nchecksum = \"$name-$version\"\n")
+        }
+    }
+
+    private fun projectDir(name: String, extraDeps: Boolean, lockText: String?): ProjectManager.Project {
+        val dir = File(tmp.root, name).apply { mkdirs() }
+        File(dir, "src").mkdirs()
+        val deps = buildString {
+            append("[package]\nname = \"$name\"\n\n[dependencies]\n")
+            append("rusty-wrapper = { path = \"/sdk/rusty-wrapper\" }\n")
+            append("rusty = { path = \"/sdk/rusty\", features = [\"wgpu\"] }\n")
+            if (extraDeps) append("cfg-if = \"1\"\n")
+        }
+        File(dir, "Cargo.toml").writeText(deps)
+        if (lockText != null) File(dir, "Cargo.lock").writeText(lockText)
+        return ProjectManager.Project(name, dir)
+    }
+
+    @Test
+    fun lockDiffReportsAddedAndChangedPackages() {
+        val reg = "registry+https://github.com/rust-lang/crates.io-index"
+        val canonical = lockWith(
+            Triple("autocfg", "1.1.0", reg),
+            Triple("num-traits", "0.2.19", reg),
+        )
+        val project = lockWith(
+            Triple("autocfg", "1.1.1", reg),
+            Triple("num-traits", "0.2.19", reg),
+            Triple("cfg-if", "1.0.0", reg),
+        )
+        val diff = ProjectBuilder.lockDiff(canonical, project)
+        assertEquals(listOf("cfg-if 1.0.0"), diff.added)
+        assertEquals(listOf("autocfg 1.1.0->1.1.1"), diff.changed)
+        assertTrue(diff.diverges)
+    }
+
+    @Test
+    fun ensureGraphicsLockSeedsCanonicalEvenWhenTheProjectHasExtraDeps() {
+        val filesDir = tmp.newFolder("files")
+        val reg = "registry+https://github.com/rust-lang/crates.io-index"
+        val canonical = lockWith(
+            Triple("autocfg", "1.1.0", reg),
+            Triple("num-traits", "0.2.19", reg),
+        )
+        val lockFile = ProjectBuilder.graphicsLock(filesDir)
+        lockFile.parentFile?.mkdirs()
+        lockFile.writeText(canonical)
+
+        // A project edited to add a crate BEFORE its first build has no Cargo.lock.
+        val p = projectDir("o", extraDeps = true, lockText = null)
+        ProjectBuilder.ensureGraphicsLock(filesDir, p)
+        assertEquals(
+            "the project must start from the canonical lock, not re-resolve",
+            canonical,
+            File(p.dir, "Cargo.lock").readText(),
+        )
+    }
+
+    @Test
+    fun ensureGraphicsLockResetsADivergedProjectLockWithExtras() {
+        val filesDir = tmp.newFolder("files2")
+        val reg = "registry+https://github.com/rust-lang/crates.io-index"
+        val canonical = lockWith(
+            Triple("autocfg", "1.1.0", reg),
+            Triple("num-traits", "0.2.19", reg),
+        )
+        ProjectBuilder.graphicsLock(filesDir).apply { parentFile?.mkdirs(); writeText(canonical) }
+
+        val diverged = lockWith(
+            Triple("autocfg", "1.1.1", reg),
+            Triple("num-traits", "0.2.19", reg),
+            Triple("cfg-if", "1.0.0", reg),
+        )
+        val p = projectDir("o2", extraDeps = true, lockText = diverged)
+        ProjectBuilder.ensureGraphicsLock(filesDir, p)
+        assertEquals(canonical, File(p.dir, "Cargo.lock").readText())
+    }
+
+    @Test
+    fun ensureGraphicsLockKeepsACanonicalBasedProjectLockWithExtras() {
+        val filesDir = tmp.newFolder("files3")
+        val reg = "registry+https://github.com/rust-lang/crates.io-index"
+        val canonical = lockWith(
+            Triple("autocfg", "1.1.0", reg),
+            Triple("num-traits", "0.2.19", reg),
+        )
+        ProjectBuilder.graphicsLock(filesDir).apply { parentFile?.mkdirs(); writeText(canonical) }
+
+        // Canonical versions + the extra crate: this is the desired state and must be kept.
+        val withExtra = lockWith(
+            Triple("autocfg", "1.1.0", reg),
+            Triple("num-traits", "0.2.19", reg),
+            Triple("cfg-if", "1.0.0", reg),
+        )
+        val p = projectDir("o3", extraDeps = true, lockText = withExtra)
+        ProjectBuilder.ensureGraphicsLock(filesDir, p)
+        assertEquals(withExtra, File(p.dir, "Cargo.lock").readText())
+    }
+
+    @Test
+    fun promoteGraphicsLockNeverPromotesAProjectWithExtras() {
+        val filesDir = tmp.newFolder("files4")
+        val reg = "registry+https://github.com/rust-lang/crates.io-index"
+        val canonical = lockWith(Triple("autocfg", "1.1.0", reg))
+        ProjectBuilder.graphicsLock(filesDir).apply { parentFile?.mkdirs(); writeText(canonical) }
+
+        val withExtra = lockWith(
+            Triple("autocfg", "1.1.0", reg),
+            Triple("cfg-if", "1.0.0", reg),
+        )
+        val p = projectDir("o4", extraDeps = true, lockText = withExtra)
+        ProjectBuilder.promoteGraphicsLock(filesDir, p)
+        assertEquals("extra deps must not change graphics.lock", canonical, ProjectBuilder.graphicsLock(filesDir).readText())
+    }
 }

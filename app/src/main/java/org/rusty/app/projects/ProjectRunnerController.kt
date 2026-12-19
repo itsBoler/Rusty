@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.rusty.app.BuildConfig
+import org.rusty.app.BuildForeground
 import org.rusty.app.compilation.BuildResult
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.diagnostics.DiagnosticsStore
@@ -89,7 +90,12 @@ class ProjectRunnerController(private val context: Context) {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-                val result = ProjectBuilder.build(context, toolchain, project, manageCache = false)
+                BuildForeground.start(context, "Compiling…")
+                val result = try {
+                    ProjectBuilder.build(context, toolchain, project, manageCache = false)
+                } finally {
+                    BuildForeground.stop(context)
+                }
                 record(result)
                 recordSlowBuild(project, result, startedAt, "terminal build")
                 val compileMs = System.currentTimeMillis() - startedAt
@@ -115,9 +121,9 @@ class ProjectRunnerController(private val context: Context) {
                 val state = controller.state.first {
                     it is ExecutionState.Finished || it is ExecutionState.Failed
                 }
+                val program = controller.output.value
                 _output.value = buildString {
                     append(result.output)
-                    val program = controller.output.value
                     if (program.isNotEmpty()) {
                         append('\n')
                         append(program)
@@ -129,7 +135,12 @@ class ProjectRunnerController(private val context: Context) {
                     _status.value = "stopped by user (compile ${compileMs}ms)"
                     return@launch
                 }
+                val panicLoc = PANIC_LOCATION.find(program)?.groupValues?.get(1)
+                val exitCode = (state as? ExecutionState.Finished)?.exitCode
                 val outcome = when {
+                    panicLoc != null ->
+                        "program panicked at $panicLoc" +
+                            if (exitCode != null) " (exit code $exitCode)" else ""
                     state is ExecutionState.Finished && state.isSuccess -> "Finished"
                     state is ExecutionState.Finished -> "Exited with code ${state.exitCode}"
                     else -> "Failed"
@@ -173,12 +184,18 @@ class ProjectRunnerController(private val context: Context) {
                 timestampMs = System.currentTimeMillis(),
                 appVersion = BuildConfig.VERSION_NAME,
                 project = project.name,
+                projectKind = project.kind.name.lowercase(),
+                lockNote = if (project.kind == ProjectManager.Kind.Graphics) {
+                    ProjectBuilder.lockNote(context, project)
+                } else {
+                    ""
+                },
                 compiled = result.compiled,
                 fresh = result.fresh,
                 durationMs = System.currentTimeMillis() - startedAt,
                 cargoMs = result.cargoMs,
                 reason = reason,
-                crates = result.compiledCrates,
+                crates = result.compiledCrateIds.ifEmpty { result.compiledCrates },
                 dirty = result.fingerprintDirty,
                 sdkTimes = sdkTimes,
             ),
@@ -248,6 +265,7 @@ class ProjectRunnerController(private val context: Context) {
                     }
                 }
                 var reason = "graphics build"
+                BuildForeground.start(context, "Preparing graphics…")
                 val result = try {
                     ProjectBuilder.prepareGraphics(context, toolchain, project)
                     val needed = ProjectBuilder.needsWarmUp(context, toolchain)
@@ -266,6 +284,7 @@ class ProjectRunnerController(private val context: Context) {
                     ProjectBuilder.build(context, toolchain, project)
                 } finally {
                     ticker.cancel()
+                    BuildForeground.stop(context)
                 }
                 record(result)
                 recordSlowBuild(project, result, startedAt, reason)
@@ -288,5 +307,10 @@ class ProjectRunnerController(private val context: Context) {
                 _status.value = "Error: ${t.message}"
             }
         }
+    }
+
+    private companion object {
+        /** Rust's `thread 'main' panicked at <file>:<line>:<col>:` message. */
+        val PANIC_LOCATION = Regex("panicked at ([^:\\n]+:\\d+:\\d+)")
     }
 }

@@ -29,7 +29,9 @@ fun interface ProcessLauncher {
 /** Launches real OS processes. */
 object SystemProcessLauncher : ProcessLauncher {
     override fun launch(command: List<String>): LaunchedProcess {
-        val process = ProcessBuilder(command).start()
+        // Merge stderr into stdout so the program's output is shown in true write order
+        // (separate pipes race and can put a panic before earlier stdout lines).
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
         return object : LaunchedProcess {
             override val stdout: InputStream get() = process.inputStream
             override val stderr: InputStream get() = process.errorStream
