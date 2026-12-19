@@ -48,7 +48,8 @@ recompiled the whole graph; the wrapper content hash is now part of the key. The
 update did one final full rebuild (verified: 94 s, compiled=61, fresh=0), then **Retry
 warm-up reused the cache (801 ms, compiled=0, fresh=61)**; `loop {}` waits for Stop; a stack
 overflow ends as a `:gfx` native-crash (signal 11); unique-crate counting is fixed.
-**"Update keeps the cache" is pending device proof on the next in-place update** (v0.2.9).
+**"Update keeps the cache" was verified on the next in-place updates** (v0.2.9 device: "warm-up
+not needed", no new Slow builds entry; v0.2.10 too).
 
 **v0.2.9 (device-verified 2026-12-19):** 2.4 file explorer (dropdown, New/Rename/Delete with
 confirmation, path-traversal guard), multi-file projects (`mod util;`, prints 42),
