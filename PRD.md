@@ -57,6 +57,10 @@ Make running Rust programs on Android as simple as writing code and pressing **R
   cannot be published on Google Play (which requires a recent `targetSdk`); Rusty ships
   via sideload anyway (see §7).
 - Primary native ABI: `arm64-v8a` (`aarch64`).
+- **Tested Android range (so far):** **Android 12 (API 31)** only, on an `arm64-v8a`
+  device (Xiaomi 220333QAG). Android 9–11 and 13+ are declared supported (`minSdk 28` /
+  `targetSdk 28`) but are **NOT TESTED**.
+- **x86_64:** emulator-only by decision (CI emulator tests); no x86_64 device testing.
 - Application format: native Android APK.
 - User interface: native Android UI.
 
