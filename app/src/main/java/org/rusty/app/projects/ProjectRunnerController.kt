@@ -29,7 +29,10 @@ import org.rusty.app.toolchain.WarmUpState
  * Reuses the toolchain installed by the Phase-2.5 validation if the production
  * location is empty, so a user who already installed it does not re-download.
  */
-class ProjectRunnerController(private val context: Context) {
+class ProjectRunnerController(
+    private val context: Context,
+    private val busy: ProjectBusyRegistry = ProjectBusyRegistry(),
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _status = MutableStateFlow("Idle")
@@ -49,6 +52,8 @@ class ProjectRunnerController(private val context: Context) {
 
     @Volatile
     private var run: ExecutionController? = null
+    private var activeTerminalBusy: ProjectBusyRegistry.Handle? = null
+    private var activeGraphicsBusy: ProjectBusyRegistry.Handle? = null
 
     /** True when the user stopped the running terminal program (for the status line). */
     @Volatile
@@ -80,6 +85,12 @@ class ProjectRunnerController(private val context: Context) {
             _status.value = "Toolchain not installed (open Developer: Phase 2.5 validation to install it)"
             return
         }
+        val busyHandle = busy.acquire(project.name, "build")
+        if (busyHandle == null) {
+            _status.value = "Project busy (${busy.kindOf(project.name) ?: "active"}); stop it first"
+            return
+        }
+        activeTerminalBusy = busyHandle
         prepare(project)
         _output.value = ""
         _diagnostics.value = emptyList()
@@ -111,6 +122,7 @@ class ProjectRunnerController(private val context: Context) {
                     return@launch
                 }
 
+                busy.setKind(busyHandle, "terminal")
                 _status.value = "Running"
                 _output.value = result.output
                 val controller = ExecutionController(File(nativeDir, "librusty_runtime.so"), so)
@@ -148,6 +160,9 @@ class ProjectRunnerController(private val context: Context) {
                 _status.value = "$outcome (compile ${compileMs}ms, run ${runMs}ms)"
             } catch (t: Throwable) {
                 _status.value = "Error: ${t.message}"
+            } finally {
+                busy.release(busyHandle)
+                if (activeTerminalBusy === busyHandle) activeTerminalBusy = null
             }
         }
     }
@@ -214,6 +229,8 @@ class ProjectRunnerController(private val context: Context) {
 
     /** Record the graphics program's outcome (finished / panicked / crashed / stopped). */
     fun reportGraphicsOutcome(outcome: String) {
+        activeGraphicsBusy?.let { busy.release(it) }
+        activeGraphicsBusy = null
         _output.value = buildString {
             if (_output.value.isNotEmpty()) {
                 append(_output.value)
@@ -242,11 +259,18 @@ class ProjectRunnerController(private val context: Context) {
             _status.value = "Toolchain not installed (open Developer: Phase 2.5 validation to install it)"
             return
         }
+        val busyHandle = busy.acquire(project.name, "build")
+        if (busyHandle == null) {
+            _status.value = "Project busy (${busy.kindOf(project.name) ?: "active"}); stop it first"
+            return
+        }
+        activeGraphicsBusy = busyHandle
         prepare(project)
         _output.value = ""
         _diagnostics.value = emptyList()
         _phaseTiming.value = null
         scope.launch {
+            var keepBusy = false
             try {
                 _status.value = "Preparing graphics…"
                 val startedAt = System.currentTimeMillis()
@@ -302,11 +326,24 @@ class ProjectRunnerController(private val context: Context) {
                 }
                 _status.value = "Launching (compile ${compileMs}ms)"
                 _output.value = result.output
+                busy.setKind(busyHandle, "graphics")
+                keepBusy = true
                 _graphicsLaunch.value = so
             } catch (t: Throwable) {
                 _status.value = "Error: ${t.message}"
+            } finally {
+                if (!keepBusy) {
+                    busy.release(busyHandle)
+                    if (activeGraphicsBusy === busyHandle) activeGraphicsBusy = null
+                }
             }
         }
+    }
+
+    /** Release graphics busy state when the editor result/exit is known or the editor closes. */
+    fun onEditorClosed() {
+        activeGraphicsBusy?.let { busy.release(it) }
+        activeGraphicsBusy = null
     }
 
     private companion object {

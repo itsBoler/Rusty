@@ -40,6 +40,8 @@ class McpHttpServer(
     private val status: McpStatusStore,
     private val fixedPort: Int = DEFAULT_PORT,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val tools: McpToolHandler? = null,
+    private val testFixture: McpTestFixture? = null,
 ) {
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -171,6 +173,9 @@ class McpHttpServer(
     }
 
     private fun handleHttp(input: InputStream, output: OutputStream) {
+        var logMethod = "?"
+        var logPath = "?"
+        try {
         val requestLine = readLine(input, MAX_LINE_BYTES)
             ?: throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Empty request"))
         if (requestLine.isBlank()) {
@@ -182,6 +187,8 @@ class McpHttpServer(
         }
         val method = parts[0].uppercase()
         val target = parts[1]
+        logMethod = method
+        logPath = target.substringBefore('?')
 
         val headers = LinkedHashMap<String, String>()
         var headerBytes = requestLine.length
@@ -212,6 +219,41 @@ class McpHttpServer(
         }
 
         val path = target.substringBefore('?')
+        if (path == "/test/status" && testFixture != null) {
+            if (method != "POST") {
+                throw HttpError(405, "Method Not Allowed", jsonPlain("method_not_allowed", "Use POST /test/status"))
+            }
+            authorize(headers)
+            val a = status.auth.value
+            val arr = JSONArray()
+            status.non2xx.value.forEach { r ->
+                arr.put(
+                    JSONObject()
+                        .put("timestampMs", r.timestampMs)
+                        .put("method", r.method)
+                        .put("path", r.path)
+                        .put("status", r.status)
+                        .put("code", r.code ?: JSONObject.NULL)
+                        .put("message", r.message ?: JSONObject.NULL),
+                )
+            }
+            val authObj = JSONObject()
+                .put("missing", a.missing)
+                .put("invalid", a.invalid)
+                .put("malformed", a.malformed)
+                .put("lastMissingMs", a.lastMissingMs ?: JSONObject.NULL)
+                .put("lastInvalidMs", a.lastInvalidMs ?: JSONObject.NULL)
+                .put("lastMalformedMs", a.lastMalformedMs ?: JSONObject.NULL)
+            sendJson(output, 200, JSONObject().put("auth", authObj).put("non2xx", arr))
+            return
+        }
+        if (path == "/test/fixture" && testFixture != null) {
+            if (method != "POST") {
+                throw HttpError(405, "Method Not Allowed", jsonPlain("method_not_allowed", "Use POST /test/fixture"))
+            }
+            handleFixture(input, headers, output)
+            return
+        }
         if (path != "/mcp") {
             throw HttpError(404, "Not Found", jsonPlain("not_found", "Unknown path $path; MCP endpoint is POST /mcp"))
         }
@@ -232,6 +274,57 @@ class McpHttpServer(
                 listOf("Allow" to "POST, DELETE"),
             )
         }
+        } catch (e: HttpError) {
+            val code = runCatching { JSONObject(e.body).optJSONObject("error")?.optInt("code") }.getOrNull()
+            val msg = runCatching {
+                val o = JSONObject(e.body)
+                o.optJSONObject("error")?.optString("message")?.takeIf { it.isNotEmpty() }
+                    ?: o.optString("message").takeIf { it.isNotEmpty() }
+                    ?: o.optString("error").takeIf { it.isNotEmpty() }
+            }.getOrNull()
+            status.recordNon2xx(logMethod, logPath, e.status, code, msg)
+            throw e
+        }
+    }
+
+    private fun handleFixture(input: InputStream, headers: Map<String, String>, output: OutputStream) {
+        val length = parseContentLength(headers["content-length"])
+        if (length > MAX_BODY_BYTES) {
+            if (length <= MAX_DRAIN_BYTES) runCatching { drain(input, length) }
+            throw HttpError(413, "Payload Too Large", jsonPlain("payload_too_large", "Request body exceeds 1 MiB"))
+        }
+        val body = readExactly(input, length)
+        authorize(headers)
+        val obj = try {
+            JSONObject(String(body, Charsets.UTF_8))
+        } catch (e: Exception) {
+            throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Invalid JSON"))
+        }
+        val fixture = testFixture!!
+        val action = obj.optString("action")
+        val project = obj.optString("project")
+        if (action == "busy_query") {
+            val active = fixture.busyKind(project)
+            sendJson(
+                output,
+                200,
+                JSONObject().put("ok", true).put("action", action).put("active", active ?: JSONObject.NULL),
+            )
+            return
+        }
+        val ok = when (action) {
+            "busy_acquire" -> fixture.busyAcquire(project, obj.optString("kind", "build"))
+            "busy_release" -> fixture.busyRelease(project)
+            "symlink_create" -> fixture.createSymlink(project, obj.optString("path"), obj.optString("target"))
+            "write_raw" -> fixture.writeRaw(project, obj.optString("path"), obj.optString("base64"))
+            "write_sized" -> fixture.writeSized(project, obj.optString("path"), obj.optInt("size", -1))
+            else -> false
+        }
+        if (!ok) {
+            throw HttpError(400, "Bad Request", jsonPlain("fixture_failed", "Fixture action failed: $action"))
+        }
+        val resp = JSONObject().put("ok", true).put("action", action)
+        sendJson(output, 200, resp)
     }
 
     private fun handleDelete(headers: Map<String, String>, output: OutputStream) {
@@ -362,15 +455,22 @@ class McpHttpServer(
     }
 
     private fun handleToolsList(id: Any?, output: OutputStream) {
-        val schema = JSONObject()
-            .put("type", "object")
-            .put("properties", JSONObject())
-            .put("additionalProperties", false)
-        val tool = JSONObject()
-            .put("name", "list_projects")
-            .put("description", "List Rusty projects stored on this device.")
-            .put("inputSchema", schema)
-        val result = JSONObject().put("tools", JSONArray().put(tool))
+        val toolArray = JSONArray()
+        if (tools != null) {
+            tools.definitions().forEach { toolArray.put(it) }
+        } else {
+            val schema = JSONObject()
+                .put("type", "object")
+                .put("properties", JSONObject())
+                .put("additionalProperties", false)
+            toolArray.put(
+                JSONObject()
+                    .put("name", "list_projects")
+                    .put("description", "List Rusty projects stored on this device.")
+                    .put("inputSchema", schema),
+            )
+        }
+        val result = JSONObject().put("tools", toolArray)
         sendJson(
             output,
             200,
@@ -381,7 +481,12 @@ class McpHttpServer(
     private fun handleToolsCall(obj: JSONObject, id: Any?, output: OutputStream) {
         val params = obj.optJSONObject("params")
         val name = params?.optString("name").orEmpty()
-        val argsSummary = params?.optJSONObject("arguments")?.toString() ?: "{}"
+        val arguments = params?.optJSONObject("arguments") ?: JSONObject()
+        val argsSummary = arguments.toString()
+        if (tools != null) {
+            handleToolCallWithHandler(name, arguments, argsSummary, id, output)
+            return
+        }
         if (name != "list_projects") {
             val message = if (name.isEmpty()) {
                 "Missing tool name; M1 exposes only list_projects."
@@ -433,10 +538,64 @@ class McpHttpServer(
         }
     }
 
+    private fun handleToolCallWithHandler(
+        name: String,
+        arguments: JSONObject,
+        argsSummary: String,
+        id: Any?,
+        output: OutputStream,
+    ) {
+        val known = tools!!.definitions().any { it.optString("name") == name }
+        if (!known) {
+            val message = if (name.isEmpty()) "Missing tool name." else "Unknown tool: $name"
+            status.recordCall(name.ifEmpty { "(missing)" }, argsSummary, ok = false, durationMs = 0, error = message)
+            sendJson(output, 200, rpcError(id, -32602, message))
+            return
+        }
+        val started = System.nanoTime()
+        val result = tools.callTool(name, arguments)
+        val durationMs = (System.nanoTime() - started) / 1_000_000
+        status.recordCall(
+            name,
+            argsSummary,
+            ok = !result.isError,
+            durationMs = durationMs,
+            error = if (result.isError) result.structured.optJSONObject("error")?.optString("message") else null,
+        )
+        val resultObj = JSONObject()
+            .put(
+                "content",
+                JSONArray().put(JSONObject().put("type", "text").put("text", result.text)),
+            )
+            .put("structuredContent", result.structured)
+            .put("isError", result.isError)
+        sendJson(
+            output,
+            200,
+            JSONObject().put("jsonrpc", "2.0").put("id", idOrNull(id)).put("result", resultObj),
+        )
+    }
+
     private fun authorize(headers: Map<String, String>) {
-        val provided = McpAuth.bearerToken(headers["authorization"])
-        if (provided == null || !McpAuth.tokensEqual(token, provided)) {
-            status.recordProtocolError("401 unauthorized (missing or invalid Bearer token)")
+        val raw = headers["authorization"]
+        val provided = McpAuth.bearerToken(raw)
+        val failure = when {
+            raw.isNullOrBlank() -> {
+                status.recordAuthMissing()
+                "missing"
+            }
+            provided == null -> {
+                status.recordAuthMalformed()
+                "malformed"
+            }
+            !McpAuth.tokensEqual(token, provided) -> {
+                status.recordAuthInvalid()
+                "invalid"
+            }
+            else -> null
+        }
+        if (failure != null) {
+            status.recordProtocolError("401 unauthorized ($failure Bearer token)")
             throw HttpError(
                 401,
                 "Unauthorized",

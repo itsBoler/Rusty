@@ -4,8 +4,11 @@
 checks PASS on the physical device (see `docs/device-test-mcp-m1.md`). `v0.3.1-m1` is
 the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, two slices
 **M2a** (tag `v0.3.2-m2a`, no editor UI behavior changes) and **M2b** (tag
-`v0.3.3-m2b`, UI behavior); see `docs/specs/2026-12-20-mcp-server-m2-design.md`; no M2
-production code yet.
+`v0.3.3-m2b`, UI behavior); see `docs/specs/2026-12-20-mcp-server-m2-design.md`.
+**M2a implemented, awaiting device verification on `v0.3.2-m2a`** (project/file tools,
+shared domain, busy consistency, status/auth logging, config writer, disk check,
+cumulative `run.sh m2a` + `manual-m2a.sh`; see `docs/device-test-mcp-m2a.md`); **M2b not
+started**.
 
 ## 1. Goal
 
@@ -160,8 +163,14 @@ Do not start M2 until M1 is `PASS`.
 consistency check `project_busy` during build/run). Implementation split: **M2a**
 (project/file tools, status/auth logging, config writer, disk check; tag
 `v0.3.2-m2a`) then **M2b** (Save/Run split, watcher/reload, AI-active indicator; tag
-`v0.3.3-m2b`), each with its own gate/APK and a stop after each. No M2 production code
-yet; no M3 work.
+`v0.3.3-m2b`), each with its own gate/APK and a stop after each.
+
+**M2a implementation status (2026-12-20):** code + `run.sh m2a` + `manual-m2a.sh` +
+checklist complete; awaiting device verification on `v0.3.2-m2a`
+(`docs/device-test-mcp-m2a.md`). M2a has no editor UI behavior changes; SAF importer
+behavior unchanged (`ProjectImporterTest` 10 tests before/after). The unreproduced M1 404
+observation remains open; non-2xx method/path logging will capture it if it recurs.
+**M2b not started**; no M3 work.
 
 Tools:
 

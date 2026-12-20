@@ -1,6 +1,7 @@
 package org.rusty.app.projects
 
 import java.io.File
+import java.nio.file.Files
 
 /**
  * Manages user Cargo projects under `filesDir/projects/<name>/`.
@@ -74,7 +75,7 @@ class ProjectManager(private val baseDir: File) {
 
     fun writeMain(project: Project, source: String) {
         project.mainRs.parentFile?.mkdirs()
-        project.mainRs.writeText(source)
+        AtomicFiles.writeText(project.mainRs, source)
     }
 
     fun delete(project: Project) {
@@ -189,6 +190,24 @@ class ProjectManager(private val baseDir: File) {
         return target
     }
 
+    /**
+     * Path safety for MCP tools: same as [safeResolve], additionally refusing any
+     * symlink component (never follow symlinks inside the project).
+     */
+    fun safeResolveNoSymlink(project: Project, relPath: String): File? {
+        val rel = normalizeRel(relPath) ?: return null
+        val base = runCatching { project.dir.canonicalFile }.getOrNull() ?: return null
+        var current = project.dir
+        for (part in rel.split('/')) {
+            current = File(current, part)
+            if (Files.isSymbolicLink(current.toPath())) return null
+        }
+        val target = File(project.dir, rel)
+        val canonical = runCatching { target.canonicalFile }.getOrNull() ?: return null
+        if (!canonical.toPath().startsWith(base.toPath())) return null
+        return target
+    }
+
     fun readFile(project: Project, relPath: String): String {
         val rel = requireEditable(relPath)
         val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
@@ -199,7 +218,7 @@ class ProjectManager(private val baseDir: File) {
         val rel = requireEditable(relPath)
         val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
         file.parentFile?.mkdirs()
-        file.writeText(text)
+        AtomicFiles.writeText(file, text)
     }
 
     /** Create an empty editable file and return its relative path. */
@@ -208,7 +227,7 @@ class ProjectManager(private val baseDir: File) {
         val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
         require(!file.exists()) { "File already exists: $rel" }
         file.parentFile?.mkdirs()
-        file.writeText("")
+        AtomicFiles.writeText(file, "")
         return rel
     }
 

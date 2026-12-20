@@ -29,7 +29,7 @@ import java.nio.file.attribute.BasicFileAttributes
  */
 object ProjectImporter {
 
-    const val MAX_IMPORT_BYTES = 50L * 1024 * 1024
+    const val MAX_IMPORT_BYTES = ProjectImportRules.MAX_IMPORT_BYTES
 
     class ImportException(message: String) : Exception(message)
 
@@ -50,107 +50,27 @@ object ProjectImporter {
      * (`rusty = { …, features = ["wgpu"] }`) or in a `[dependencies.rusty]` table with a
      * `features` list containing `wgpu`. Everything else is a terminal project.
      */
-    fun detectKind(cargoToml: String): ProjectManager.Kind {
-        var section = ""
-        var inRustyTable = false
-        for (raw in cargoToml.lines()) {
-            val line = raw.trim()
-            if (line.startsWith("[") && line.endsWith("]")) {
-                section = line
-                inRustyTable = line == "[dependencies.rusty]"
-                continue
-            }
-            if (line.isEmpty() || line.startsWith("#")) continue
-            if (section == "[dependencies]") {
-                val key = line.substringBefore('=').trim().trim('"', '\'')
-                if (key == "rusty" && line.contains("wgpu")) {
-                    val features = Regex("features\\s*=\\s*\\[([^\\]]*)\\]")
-                        .find(line)?.groupValues?.get(1).orEmpty()
-                    if (features.contains("wgpu")) return ProjectManager.Kind.Graphics
-                }
-            } else if (inRustyTable && line.startsWith("features")) {
-                val features = Regex("\\[([^\\]]*)\\]").find(line)?.groupValues?.get(1).orEmpty()
-                if (features.contains("wgpu")) return ProjectManager.Kind.Graphics
-            }
-        }
-        return ProjectManager.Kind.Terminal
-    }
+    fun detectKind(cargoToml: String): ProjectManager.Kind =
+        ProjectImportRules.detectKind(cargoToml)
 
     /** True when a relative path is absolute or climbs out of the project root. */
-    fun pathEscapes(relative: String): Boolean {
-        val p = relative.replace('\\', '/')
-        if (p.startsWith("/")) return true
-        var depth = 0
-        for (segment in p.split('/')) {
-            when (segment) {
-                "", "." -> Unit
-                ".." -> {
-                    depth--
-                    if (depth < 0) return true
-                }
-                else -> depth++
-            }
-        }
-        return false
-    }
+    fun pathEscapes(relative: String): Boolean =
+        ProjectImportRules.pathEscapes(relative)
 
     /** Validate the manifest/tree; throws [ImportException] on a fatal problem. */
     fun validateManifest(
         cargoToml: String,
         files: Set<String>,
         hasCargoConfig: Boolean = false,
-    ): List<String> {
-        if ("Cargo.toml" !in files) throw ImportException("Cargo.toml is required at the project root.")
-        if ("src/main.rs" !in files) throw ImportException("src/main.rs is required at the project root.")
-        val hasPackage = Regex("(?m)^\\s*\\[package\\]").containsMatchIn(cargoToml)
-        val hasWorkspace = Regex("(?m)^\\s*\\[workspace\\]").containsMatchIn(cargoToml)
-        if (hasWorkspace && !hasPackage) {
-            throw ImportException(
-                "Workspace roots aren't supported; import a member package (the folder with " +
-                    "the [package] Cargo.toml) instead.",
-            )
-        }
-        val warnings = mutableListOf<String>()
-        if (hasWorkspace) {
-            warnings.add("The manifest also defines [workspace]; only this package was imported.")
-        }
-        for (raw in cargoToml.lines()) {
-            val line = raw.trim()
-            if (line.startsWith("#")) continue
-            val match = Regex("path\\s*=\\s*\"([^\"]+)\"").find(line) ?: continue
-            val path = match.groupValues[1]
-            if (path.startsWith("/") || pathEscapes(path)) {
-                throw ImportException(
-                    "Path dependency outside the project: $path. Move it inside the project " +
-                        "folder before importing.",
-                )
-            }
-        }
-        if (hasCargoConfig) {
-            warnings.add("Ignored .cargo/ (it can override cargo's target/linker configuration).")
-        }
-        return warnings
+    ): List<String> = try {
+        ProjectImportRules.validateManifest(cargoToml, files, hasCargoConfig)
+    } catch (e: ProjectImportRules.ImportFailure) {
+        throw ImportException(e.message ?: "Invalid project")
     }
 
     /** Ensure the Rusty `cdylib` layout without rewriting the user's dependencies. */
-    fun ensureRustyLayout(cargoToml: String): String {
-        val lines = cargoToml.lines().toMutableList()
-        val pkgIdx = lines.indexOfFirst { it.trim() == "[package]" }
-        if (pkgIdx >= 0) {
-            val nextHeader = ((pkgIdx + 1) until lines.size).firstOrNull { lines[it].trim().startsWith("[") }
-                ?: lines.size
-            val hasAutobins = (pkgIdx + 1 until nextHeader).any {
-                lines[it].trim().startsWith("autobins")
-            }
-            if (!hasAutobins) lines.add(pkgIdx + 1, "autobins = false")
-        }
-        var text = lines.joinToString("\n")
-        if (!Regex("(?m)^\\s*\\[lib\\]").containsMatchIn(text)) {
-            if (!text.endsWith("\n")) text += "\n"
-            text += "\n[lib]\ncrate-type = [\"cdylib\"]\npath = \"src/lib.rs\"\n"
-        }
-        return text
-    }
+    fun ensureRustyLayout(cargoToml: String): String =
+        ProjectImportRules.ensureRustyLayout(cargoToml)
 
     // ---------------------------------------------------------------------------------
     // Filesystem copy (used by tests / future folder import). SAF has no symlinks.

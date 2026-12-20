@@ -484,4 +484,33 @@ class McpHttpServerTest {
     companion object {
         private const val TOKEN = "test-token-0123456789abcdef"
     }
+    @Test
+    fun non2xxAndAuthClassificationsAreRecorded() {
+        val store = McpStatusStore(fixedPort = 8765)
+        val s = McpHttpServer(
+            token = TOKEN,
+            appVersion = "0.3.2-m2a",
+            abi = "arm64-v8a",
+            projects = { emptyList() },
+            status = store,
+            fixedPort = 0,
+        )
+        val port = s.start()
+        server = s
+        assertEquals(401, post(port, "{}", token = null).code)
+        assertEquals(401, post(port, "{}", token = "wrong").code)
+        assertEquals(405, get(port).code)
+        assertEquals(404, post(port, "{}", path = "/nope").code)
+        val auth = store.auth.value
+        assertEquals(1, auth.missing)
+        assertEquals(1, auth.invalid)
+        val records = store.non2xx.value
+        assertTrue(records.any { it.method == "GET" && it.path == "/mcp" && it.status == 405 })
+        assertTrue(records.any { it.method == "POST" && it.path == "/nope" && it.status == 404 })
+        assertTrue(records.any { it.method == "POST" && it.path == "/mcp" && it.status == 401 })
+        val report = store.reportText("0.3.2-m2a", "arm64-v8a")
+        assertTrue(report.contains("POST /nope"))
+        assertFalse(report.contains(TOKEN))
+    }
+
 }
