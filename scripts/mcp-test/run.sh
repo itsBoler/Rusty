@@ -38,6 +38,8 @@ if [ -z "$TOKEN" ]; then
     echo "BLOCKED: RUSTY_MCP_TOKEN is not set/exported. Source ~/.rusty-mcp.env first." >&2
     exit 2
 fi
+export RUSTY_MCP_URL="$URL"
+export RUSTY_MCP_TOKEN="$TOKEN"
 if ! command -v curl >/dev/null 2>&1; then
     echo "BLOCKED: curl is missing. In Alpine run: apk add curl" >&2
     exit 2
