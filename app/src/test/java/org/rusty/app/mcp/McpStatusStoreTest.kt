@@ -1,0 +1,80 @@
+package org.rusty.app.mcp
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class McpStatusStoreTest {
+
+    @Test
+    fun serverStateTransitionsAndPort() {
+        val store = McpStatusStore(fixedPort = 8765)
+        assertEquals(8765, store.state.value.fixedPort)
+        assertFalse(store.state.value.running)
+
+        store.serverStarting()
+        assertTrue(store.state.value.starting)
+        store.serverStarted(port = 8765, reselected = false)
+        assertTrue(store.state.value.running)
+        assertEquals(8765, store.state.value.port)
+        assertFalse(store.state.value.reselected)
+
+        store.serverStarted(port = 41234, reselected = true)
+        assertEquals(41234, store.state.value.port)
+        assertTrue(store.state.value.reselected)
+
+        store.serverStopped()
+        assertFalse(store.state.value.running)
+        assertEquals(null, store.state.value.port)
+    }
+
+    @Test
+    fun recordsSessionsAndCallsWithBoundedHistory() {
+        var now = 1000L
+        val store = McpStatusStore(clock = { now })
+        store.serverStarted(8765, false)
+        store.sessionOpened("session-1234567890", "OpenCode", "2.5.1")
+        store.sessionTouched("session-1234567890")
+        now = 2000L
+        store.recordCall("list_projects", "{}", ok = true, durationMs = 12, error = null)
+        store.recordCall("bad_tool", "{}", ok = false, durationMs = 3, error = "unknown tool")
+
+        val report = store.reportText(appVersion = "0.3.0-m1", abi = "arm64-v8a")
+        assertTrue(report.contains("0.3.0-m1"))
+        assertTrue(report.contains("arm64-v8a"))
+        assertTrue(report.contains("OpenCode"))
+        assertTrue(report.contains("list_projects"))
+        assertTrue(report.contains("bad_tool"))
+        assertTrue(report.contains("unknown tool"))
+        assertTrue(report.contains("port: 8765"))
+        // Report must never contain token material.
+        assertFalse(report.contains("tok_"))
+    }
+
+    @Test
+    fun callsAreCappedAtFifty() {
+        val store = McpStatusStore()
+        repeat(60) { store.recordCall("list_projects", "{}", ok = true, durationMs = 1, error = null) }
+        assertEquals(50, store.calls.value.size)
+    }
+
+    @Test
+    fun sessionsExpireFromActiveView() {
+        var now = 0L
+        val store = McpStatusStore(clock = { now })
+        store.sessionOpened("s1", "OpenCode", "2.5.1")
+        now = 61_000L
+        val report = store.reportText("v", "abi")
+        assertTrue(report.contains("active=false") || report.contains("idle"))
+    }
+
+    @Test
+    fun errorIsShownInReportAndClearedOnSuccessfulStart() {
+        val store = McpStatusStore()
+        store.serverError("port in use")
+        assertTrue(store.reportText("v", "abi").contains("port in use"))
+        store.serverStarted(8765, false)
+        assertFalse(store.state.value.error != null)
+    }
+}

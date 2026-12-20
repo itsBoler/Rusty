@@ -1,0 +1,426 @@
+#!/bin/sh
+# Rusty MCP test kit — Phase M1 skeleton.
+# Client environment: OpenCode 2.5.1 inside Acode's Alpine terminal.
+# POSIX sh / busybox ash compatible; requires curl (present in Acode Alpine); jq NOT required.
+#
+# Usage: scripts/mcp-test/run.sh m1
+# Reads env from ~/.rusty-mcp.env (or RUSTY_MCP_ENV_FILE):
+#   export RUSTY_MCP_URL="http://127.0.0.1:8765/mcp"
+#   export RUSTY_MCP_TOKEN="..."
+# Report: mcp-report-m1-<app-version>-<abi>-<timestamp>.md
+# Exit code: non-zero if any required check is FAIL / BLOCKED / NOT TESTED.
+#
+# The 10-minute background timer runs at the end (M1-15). Set
+# RUSTY_MCP_BG_MINUTES=0 to skip it for a quick local check (it will be NOT TESTED).
+set -u
+
+PHASE="${1:-m1}"
+if [ "$PHASE" != "m1" ]; then
+    echo "This M1 test-kit skeleton supports only: m1" >&2
+    exit 2
+fi
+
+ROOT=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd || pwd)
+ENV_FILE="${RUSTY_MCP_ENV_FILE:-${HOME}/.rusty-mcp.env}"
+if [ -f "$ENV_FILE" ]; then
+    if command -v stat >/dev/null 2>&1; then
+        MODE=$(stat -c '%a' "$ENV_FILE" 2>/dev/null || echo "")
+        if [ -n "$MODE" ] && [ "$MODE" != "600" ] && [ "$MODE" != "400" ]; then
+            echo "WARNING: $ENV_FILE mode is $MODE; run chmod 600 $ENV_FILE" >&2
+        fi
+    fi
+    # shellcheck disable=SC1090
+    . "$ENV_FILE"
+fi
+URL="${RUSTY_MCP_URL:-http://127.0.0.1:8765/mcp}"
+TOKEN="${RUSTY_MCP_TOKEN:-}"
+if [ -z "$TOKEN" ]; then
+    echo "BLOCKED: RUSTY_MCP_TOKEN is not set/exported. Source ~/.rusty-mcp.env first." >&2
+    exit 2
+fi
+export RUSTY_MCP_URL="$URL"
+export RUSTY_MCP_TOKEN="$TOKEN"
+if ! command -v curl >/dev/null 2>&1; then
+    echo "BLOCKED: curl is missing. In Alpine run: apk add curl" >&2
+    exit 2
+fi
+
+TMP=$(mktemp -d 2>/dev/null || { d=".mcp-test.$$"; mkdir -p "$d" && echo "$d"; })
+ROWS="$TMP/rows.md"
+RAW="$TMP/raw.md"
+: > "$ROWS"
+: > "$RAW"
+PASS_N=0
+FAIL_N=0
+BLOCKED_N=0
+NOTTESTED_N=0
+APP_VERSION="unknown"
+APP_ABI="unknown"
+SESSION=""
+BODY_FILE="$TMP/body"
+HDR_FILE="$TMP/hdr"
+BASE="${URL%/mcp}"
+if [ "$BASE" = "$URL" ]; then
+    BASE=$(printf '%s' "$URL" | sed 's#\(/[^/]*\)$##')
+fi
+
+cleanup() {
+    rm -rf "$TMP"
+}
+trap cleanup 0 2 15
+
+record() {
+    # id, description, status, evidence
+    ID="$1"
+    DESC="$2"
+    STATUS="$3"
+    EV="$4"
+    printf '[%s] %s: %s (%s)\n' "$STATUS" "$ID" "$DESC" "$EV"
+    printf '| %s | must | %s | %s | %s |\n' "$ID" "$STATUS" "$DESC" "$EV" >> "$ROWS"
+    case "$STATUS" in
+        PASS) PASS_N=$((PASS_N + 1)) ;;
+        FAIL) FAIL_N=$((FAIL_N + 1)) ;;
+        BLOCKED) BLOCKED_N=$((BLOCKED_N + 1)) ;;
+        *) NOTTESTED_N=$((NOTTESTED_N + 1)) ;;
+    esac
+}
+
+raw_failure() {
+    # label, request description, body/headers summary (token redacted by construction)
+    {
+        printf '\n### %s\n' "$1"
+        printf '```\n%s\n```\n' "$2"
+    } >> "$RAW"
+}
+
+http() {
+    # method, path, body-file-or-empty, auth(- for none), accept(- default), origin(- none)
+    METHOD="$1"
+    PATH_="$2"
+    BODY="$3"
+    AUTH="$4"
+    ACCEPT="$5"
+    ORIGIN="$6"
+    set -- -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code} %{time_total}' -X "$METHOD"
+    if [ "$BODY" != "-" ] && [ -n "$BODY" ]; then
+        set -- "$@" -H 'Content-Type: application/json' --data-binary "@$BODY"
+    fi
+    if [ "$AUTH" != "-" ]; then
+        set -- "$@" -H "Authorization: Bearer $AUTH"
+    fi
+    if [ "$ACCEPT" = "-" ]; then
+        set -- "$@" -H 'Accept:'
+    elif [ -n "$ACCEPT" ]; then
+        set -- "$@" -H "Accept: $ACCEPT"
+    fi
+    if [ "$ORIGIN" != "-" ] && [ -n "$ORIGIN" ]; then
+        set -- "$@" -H "Origin: $ORIGIN"
+    fi
+    RES=$(curl "$@" "$BASE$PATH_" 2>/dev/null || true)
+    HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+    HTTP_TIME=$(printf '%s' "$RES" | awk '{print $2}')
+    [ -n "$HTTP_CODE" ] || HTTP_CODE="000"
+    HTTP_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+}
+
+post_json() {
+    # path, json string, auth, accept, origin
+    printf '%s' "$2" > "$TMP/req.json"
+    http POST "$1" "$TMP/req.json" "$3" "$4" "$5"
+}
+
+session_header() {
+    grep -i '^Mcp-Session-Id:' "$HDR_FILE" 2>/dev/null | tr -d '\r' | sed 's/^[^:]*:[[:space:]]*//' | head -n1
+}
+
+has_header() {
+    grep -qi "^$1:" "$HDR_FILE" 2>/dev/null
+}
+
+# --- M1-01 initialize ---------------------------------------------------------------
+post_json "/mcp" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"OpenCode","version":"2.5.1"}}}' "$TOKEN" "application/json, text/event-stream" "-"
+SESSION=$(session_header)
+APP_VERSION=$(printf '%s' "$HTTP_BODY" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+APP_ABI=$(printf '%s' "$HTTP_BODY" | sed -n 's/.*"org\.rusty\/abi"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+[ -n "$APP_VERSION" ] || APP_VERSION="unknown"
+[ -n "$APP_ABI" ] || APP_ABI="unknown"
+if [ "$HTTP_CODE" = "200" ] && printf '%s' "$HTTP_BODY" | grep -q '"protocolVersion"' && printf '%s' "$HTTP_BODY" | grep -q '"serverInfo"' && [ -n "$SESSION" ]; then
+    FAST=$(awk -v t="${HTTP_TIME:-99}" 'BEGIN { print (t < 5.0) ? "yes" : "no" }')
+    if [ "$FAST" = "yes" ]; then
+        record "M1-01" "initialize + serverInfo + session" "PASS" "http=$HTTP_CODE time=${HTTP_TIME}s session=present"
+    else
+        record "M1-01" "initialize + serverInfo + session" "FAIL" "http=$HTTP_CODE time=${HTTP_TIME}s (must be <5s)"
+        raw_failure "M1-01" "POST /mcp initialize" "$HTTP_BODY"
+    fi
+else
+    record "M1-01" "initialize + serverInfo + session" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-01" "POST /mcp initialize" "code=$HTTP_CODE body=$HTTP_BODY"
+fi
+
+# --- M1-02 tools/list ---------------------------------------------------------------
+HTTP_CODE="000"
+HTTP_TIME="99"
+HTTP_BODY=""
+if [ -n "$SESSION" ]; then
+    printf '%s' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' > "$TMP/req.json"
+    RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code} %{time_total}' \
+        -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+        -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $SESSION" \
+        -H 'Accept: application/json, text/event-stream' "$URL" 2>/dev/null || true)
+    HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+    HTTP_TIME=$(printf '%s' "$RES" | awk '{print $2}')
+    HTTP_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+fi
+if [ "$HTTP_CODE" = "200" ] && printf '%s' "$HTTP_BODY" | grep -q '"list_projects"' && awk -v t="${HTTP_TIME:-99}" 'BEGIN { exit !(t < 5.0) }'; then
+    record "M1-02" "tools/list contains list_projects" "PASS" "http=$HTTP_CODE time=${HTTP_TIME}s"
+else
+    record "M1-02" "tools/list contains list_projects" "FAIL" "http=$HTTP_CODE time=${HTTP_TIME:-?}s"
+    raw_failure "M1-02" "POST /mcp tools/list" "$HTTP_BODY"
+fi
+
+# --- M1-03 tools/call list_projects --------------------------------------------------
+if [ -n "$SESSION" ]; then
+    printf '%s' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}' > "$TMP/req.json"
+    RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code} %{time_total}' \
+        -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+        -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $SESSION" \
+        -H 'Accept: application/json, text/event-stream' "$URL" 2>/dev/null || true)
+    HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+    HTTP_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+fi
+if [ "$HTTP_CODE" = "200" ] && printf '%s' "$HTTP_BODY" | grep -q '"structuredContent"' && printf '%s' "$HTTP_BODY" | grep -q '"projects"'; then
+    record "M1-03" "tools/call list_projects returns projects" "PASS" "http=$HTTP_CODE projects-field=present"
+else
+    record "M1-03" "tools/call list_projects returns projects" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-03" "POST /mcp tools/call" "$HTTP_BODY"
+fi
+
+# --- M1-04 missing token ------------------------------------------------------------
+post_json "/mcp" '{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}' "-" "application/json" "-"
+if [ "$HTTP_CODE" = "401" ] && printf '%s' "$HTTP_BODY" | grep -qi 'unauthorized'; then
+    record "M1-04" "missing token -> 401" "PASS" "http=$HTTP_CODE"
+else
+    record "M1-04" "missing token -> 401" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-04" "POST /mcp without Authorization" "$HTTP_BODY"
+fi
+
+# --- M1-05 wrong token -> clear 401, no OAuth --------------------------------------
+printf '%s' '{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{}}' > "$TMP/req.json"
+RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' \
+    -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+    -H "Authorization: Bearer wrong-token-$$" -H 'Accept: application/json' "$URL" 2>/dev/null || true)
+HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+HTTP_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+if [ "$HTTP_CODE" = "401" ] && printf '%s' "$HTTP_BODY" | grep -qi 'RUSTY_MCP_TOKEN' && ! has_header 'www-authenticate' && ! printf '%s' "$HTTP_BODY" | grep -qi 'oauth'; then
+    record "M1-05" "wrong token -> clear 401 without OAuth challenge" "PASS" "http=401 no-WWW-Authenticate no-oauth-body"
+else
+    record "M1-05" "wrong token -> clear 401 without OAuth challenge" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-05" "POST /mcp wrong token" "code=$HTTP_CODE body=$HTTP_BODY headers=$(tr '\r\n' ' ' < "$HDR_FILE" 2>/dev/null)"
+fi
+
+# --- M1-06 bad Origin ---------------------------------------------------------------
+post_json "/mcp" '{"jsonrpc":"2.0","id":6,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}' "$TOKEN" "application/json" "http://evil.example"
+if [ "$HTTP_CODE" = "403" ]; then
+    record "M1-06" "bad Origin -> 403" "PASS" "http=403"
+else
+    record "M1-06" "bad Origin -> 403" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-06" "POST /mcp bad Origin" "$HTTP_BODY"
+fi
+
+# --- M1-07 GET /mcp -> 405 ----------------------------------------------------------
+RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' -X GET "$URL" 2>/dev/null || true)
+HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+if [ "$HTTP_CODE" = "405" ]; then
+    record "M1-07" "GET /mcp -> 405" "PASS" "http=405"
+else
+    record "M1-07" "GET /mcp -> 405" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-07" "GET /mcp" "body=$(cat "$BODY_FILE" 2>/dev/null || true)"
+fi
+
+# --- M1-08 notification -> 202 empty -------------------------------------------------
+HTTP_CODE="000"
+if [ -n "$SESSION" ]; then
+    printf '%s' '{"jsonrpc":"2.0","method":"notifications/initialized"}' > "$TMP/req.json"
+    RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' \
+        -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+        -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $SESSION" "$URL" 2>/dev/null || true)
+    HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+fi
+if [ "$HTTP_CODE" = "202" ] && [ ! -s "$BODY_FILE" ]; then
+    record "M1-08" "notification -> 202 empty body" "PASS" "http=202 empty=yes"
+else
+    record "M1-08" "notification -> 202 empty body" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-08" "POST notifications/initialized" "$(cat "$BODY_FILE" 2>/dev/null || true)"
+fi
+
+# --- M1-09 oversized request -> 413 --------------------------------------------------
+dd if=/dev/zero bs=1024 count=1100 2>/dev/null | tr '\0' 'x' > "$TMP/big.json" 2>/dev/null || {
+    # fallback if tr/dd unavailable: awk makes 1.1MiB
+    awk 'BEGIN { for (i = 0; i < 1126400; i++) printf "x" }' > "$TMP/big.json"
+}
+HTTP_CODE="000"
+RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' \
+    -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/big.json" \
+    -H "Authorization: Bearer $TOKEN" "$URL" 2>/dev/null || true)
+HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+if [ "$HTTP_CODE" = "413" ]; then
+    record "M1-09" "oversized request -> 413" "PASS" "http=413"
+else
+    record "M1-09" "oversized request -> 413" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-09" "POST 1.1MiB body" "code=$HTTP_CODE"
+fi
+
+# --- M1-10 unknown method probe (server/discover) fast clean error -------------------
+HTTP_CODE="000"
+HTTP_TIME="99"
+if [ -n "$SESSION" ]; then
+    printf '%s' '{"jsonrpc":"2.0","id":10,"method":"server/discover","params":{}}' > "$TMP/req.json"
+    RES=$(curl -sS --max-time 5 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code} %{time_total}' \
+        -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+        -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $SESSION" \
+        -H 'Accept: application/json' "$URL" 2>/dev/null || true)
+    HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+    HTTP_TIME=$(printf '%s' "$RES" | awk '{print $2}')
+    HTTP_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+fi
+if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "404" ]; then
+    if printf '%s' "$HTTP_BODY" | grep -q '"error"' && (printf '%s' "$HTTP_BODY" | grep -q -- '-32601' || printf '%s' "$HTTP_BODY" | grep -q 'Method not found') && awk -v t="${HTTP_TIME:-99}" 'BEGIN { exit !(t < 5.0) }'; then
+        record "M1-10" "unknown method server/discover -> fast clean error" "PASS" "http=$HTTP_CODE time=${HTTP_TIME}s"
+    else
+        record "M1-10" "unknown method server/discover -> fast clean error" "FAIL" "http=$HTTP_CODE bad-body"
+        raw_failure "M1-10" "POST server/discover" "$HTTP_BODY"
+    fi
+else
+    record "M1-10" "unknown method server/discover -> fast clean error" "FAIL" "http=$HTTP_CODE time=${HTTP_TIME:-?}s"
+    raw_failure "M1-10" "POST server/discover" "code=$HTTP_CODE body=$HTTP_BODY"
+fi
+
+# --- M1-11 unknown path fast 404 -----------------------------------------------------
+RES=$(curl -sS --max-time 5 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code} %{time_total}' \
+    -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" \
+    --data-binary '{}' "$BASE/nope" 2>/dev/null || true)
+HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+HTTP_TIME=$(printf '%s' "$RES" | awk '{print $2}')
+if [ "$HTTP_CODE" = "404" ] && awk -v t="${HTTP_TIME:-99}" 'BEGIN { exit !(t < 5.0) }'; then
+    record "M1-11" "unknown path -> fast clean 404" "PASS" "http=404 time=${HTTP_TIME}s"
+else
+    record "M1-11" "unknown path -> fast clean 404" "FAIL" "http=$HTTP_CODE time=${HTTP_TIME:-?}s"
+    raw_failure "M1-11" "POST $BASE/nope" "code=$HTTP_CODE"
+fi
+
+# --- M1-12 missing/partial Accept tolerated -----------------------------------------
+post_json "/mcp" '{"jsonrpc":"2.0","id":12,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"rusty-mcp-test","version":"0.1"}}}' "$TOKEN" "application/json" "-"
+if [ "$HTTP_CODE" = "200" ] && printf '%s' "$HTTP_BODY" | grep -q '"protocolVersion"'; then
+    PARTIAL_SESSION=$(session_header)
+    if [ -n "$PARTIAL_SESSION" ]; then
+        printf '%s' '{"jsonrpc":"2.0","id":13,"method":"tools/list","params":{}}' > "$TMP/req.json"
+        RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' \
+            -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+            -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $PARTIAL_SESSION" \
+            -H 'Accept: application/json' "$URL" 2>/dev/null || true)
+        HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+        HTTP_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+        HTTP_TIME=$(printf '%s' "$RES" | awk '{print $2}')
+    fi
+fi
+if [ "$HTTP_CODE" = "200" ] && printf '%s' "$HTTP_BODY" | grep -q 'list_projects'; then
+    record "M1-12" "missing/partial Accept tolerated" "PASS" "http=200 partial-Accept=ok"
+else
+    record "M1-12" "missing/partial Accept tolerated" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-12" "initialize/tools-list with partial Accept" "$HTTP_BODY"
+fi
+
+# --- M1-13 OpenCode connects and lists tools ----------------------------------------
+if command -v opencode >/dev/null 2>&1; then
+    OC_VER=$(opencode --version 2>/dev/null | head -n1)
+    OC_LIST=$(opencode mcp list 2>&1 || true)
+    # Strip ANSI escapes if any, then look for a connected rusty line.
+    OC_CLEAN=$(printf '%s' "$OC_LIST" | sed 's/\x1b\[[0-9;]*m//g')
+    if printf '%s' "$OC_CLEAN" | grep -q 'rusty' && printf '%s' "$OC_CLEAN" | grep -q 'connected'; then
+        record "M1-13" "OpenCode 2.5.1 connects and lists tools" "PASS" "version=$OC_VER rusty-connected=yes"
+    else
+        record "M1-13" "OpenCode 2.5.1 connects and lists tools" "FAIL" "version=${OC_VER:-unknown} rusty-connected=no"
+        raw_failure "M1-13" "opencode mcp list" "$OC_CLEAN"
+    fi
+else
+    record "M1-13" "OpenCode 2.5.1 connects and lists tools" "BLOCKED" "opencode-not-found"
+fi
+
+# --- M1-14 localhost reachable from Acode Alpine ------------------------------------
+RES=$(curl -sS --max-time 5 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code} %{time_total}' \
+    -X POST -H 'Content-Type: application/json' --data-binary '{}' "$URL" 2>/dev/null || true)
+HTTP_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+HTTP_TIME=$(printf '%s' "$RES" | awk '{print $2}')
+if [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "400" ]; then
+    record "M1-14" "localhost reachable from Acode Alpine" "PASS" "http=$HTTP_CODE time=${HTTP_TIME:-?}s"
+else
+    record "M1-14" "localhost reachable from Acode Alpine" "FAIL" "http=$HTTP_CODE"
+    raw_failure "M1-14" "curl to $URL from Alpine" "code=$HTTP_CODE"
+fi
+
+# --- M1-15 10-minute background timer -----------------------------------------------
+BG_MIN="${RUSTY_MCP_BG_MINUTES:-10}"
+if [ "$BG_MIN" = "0" ]; then
+    record "M1-15" "10-minute background timer" "NOT TESTED" "skipped via RUSTY_MCP_BG_MINUTES=0"
+else
+    echo "M1-15: background Rusty (and optionally turn the screen off) now; polling for ${BG_MIN} min..."
+    sleep 3
+    BG_LOG="$TMP/bg.log"
+    export RUSTY_MCP_URL RUSTY_MCP_TOKEN
+    if sh "$ROOT/docs/mcp/spikes/background-timer.sh" "$BG_MIN" 10 background > "$BG_LOG" 2>&1; then
+        BG_SUM=$(tail -n1 "$BG_LOG")
+        record "M1-15" "10-minute background timer" "PASS" "${BG_SUM:-exit=0}"
+    else
+        BG_SUM=$(tail -n1 "$BG_LOG")
+        record "M1-15" "10-minute background timer" "FAIL" "${BG_SUM:-exit=1}"
+        raw_failure "M1-15" "background-timer.sh ${BG_MIN} 10 background" "$(cat "$BG_LOG" 2>/dev/null || true)"
+    fi
+fi
+
+# --- report --------------------------------------------------------------------------
+REPORT_DIR="${RUSTY_MCP_REPORT_DIR:-$PWD}"
+mkdir -p "$REPORT_DIR" 2>/dev/null || REPORT_DIR="$PWD"
+TS=$(date -u +%Y%m%d-%H%M%S 2>/dev/null || echo "unknown")
+SAFE_VER=$(printf '%s' "$APP_VERSION" | sed 's#[^A-Za-z0-9._-]#_#g')
+SAFE_ABI=$(printf '%s' "$APP_ABI" | sed 's#[^A-Za-z0-9._-]#_#g')
+REPORT="$REPORT_DIR/mcp-report-m1-${SAFE_VER}-${SAFE_ABI}-${TS}.md"
+{
+    printf '# Rusty MCP report — M1\n\n'
+    printf -- '- phase: m1\n'
+    printf -- '- app version: %s\n' "$APP_VERSION"
+    printf -- '- abi: %s\n' "$APP_ABI"
+    printf -- '- url: %s\n' "$URL"
+    printf -- '- timestamp: %s\n' "$TS"
+    printf -- '- client env: OpenCode (Acode Alpine)\n'
+    printf -- '- script: scripts/mcp-test/run.sh\n\n'
+    printf '| check | required | status | description | evidence |\n'
+    printf '|---|---|---|---|---|\n'
+    cat "$ROWS"
+    printf '\n## Summary\n\n'
+    printf 'PASS=%s FAIL=%s BLOCKED=%s NOT_TESTED=%s\n' "$PASS_N" "$FAIL_N" "$BLOCKED_N" "$NOTTESTED_N"
+    if [ "$FAIL_N" -eq 0 ] && [ "$BLOCKED_N" -eq 0 ] && [ "$NOTTESTED_N" -eq 0 ] && [ "$PASS_N" -gt 0 ]; then
+        printf '\nRESULT: PASS (all required checks)\n'
+    else
+        printf '\nRESULT: FAIL/BLOCKED (required checks not all PASS)\n'
+    fi
+    if [ -s "$RAW" ]; then
+        printf '\n## Raw failure evidence\n%s\n' "$(cat "$RAW")"
+    fi
+    printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m1.md)\n'
+    printf -- '- M1-16 in-app status screen shows last call/error; Copy report redacts token\n'
+    printf -- '- M1-17 toggle off closes the port; toggle on restarts on the same fixed port\n'
+    printf -- '- M1-18 agent keeps running while Rusty is in the foreground\n'
+    printf -- '- M1-19 screen-off 10-minute timer\n'
+    printf -- '- M1-20 app swiped away behavior documented\n'
+    printf -- '- M1-21 fixed port busy -> reselects and settings shows active port\n'
+    printf -- '- M1-22 env file mode 600 + token exported; no token in report/log\n'
+    printf -- '- M1-23 two clients concurrently (should)\n'
+} > "$REPORT"
+
+echo "report=$REPORT"
+echo "PASS=$PASS_N FAIL=$FAIL_N BLOCKED=$BLOCKED_N NOT_TESTED=$NOTTESTED_N"
+if [ "$FAIL_N" -eq 0 ] && [ "$BLOCKED_N" -eq 0 ] && [ "$NOTTESTED_N" -eq 0 ] && [ "$PASS_N" -gt 0 ]; then
+    exit 0
+else
+    exit 1
+fi

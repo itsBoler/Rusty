@@ -1,0 +1,202 @@
+package org.rusty.app.mcp
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class McpServerState(
+    val starting: Boolean = false,
+    val running: Boolean = false,
+    val port: Int? = null,
+    val reselected: Boolean = false,
+    val fixedPort: Int = McpHttpServer.DEFAULT_PORT,
+    val error: String? = null,
+    val lastError: String? = null,
+)
+
+data class McpSessionRecord(
+    val id: String,
+    val clientName: String,
+    val clientVersion: String,
+    val lastSeenMs: Long,
+)
+
+data class McpCallRecord(
+    val id: Long,
+    val timestampMs: Long,
+    val tool: String,
+    val argsSummary: String,
+    val ok: Boolean,
+    val durationMs: Long,
+    val error: String?,
+)
+
+/**
+ * In-memory view of the MCP server for Settings/status and the Copy report. Never holds the
+ * token; call records contain only the tool name, redacted argument summary, duration and
+ * error text.
+ */
+class McpStatusStore(
+    fixedPort: Int = McpHttpServer.DEFAULT_PORT,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+    private val _state = MutableStateFlow(McpServerState(fixedPort = fixedPort))
+    val state: StateFlow<McpServerState> = _state.asStateFlow()
+
+    private val _sessions = MutableStateFlow<List<McpSessionRecord>>(emptyList())
+    val sessions: StateFlow<List<McpSessionRecord>> = _sessions.asStateFlow()
+
+    private val _calls = MutableStateFlow<List<McpCallRecord>>(emptyList())
+    val calls: StateFlow<List<McpCallRecord>> = _calls.asStateFlow()
+
+    private var nextCallId = 1L
+
+    @Synchronized
+    fun serverStarting() {
+        _state.value = _state.value.copy(
+            starting = true,
+            running = false,
+            port = null,
+            reselected = false,
+            error = null,
+        )
+    }
+
+    @Synchronized
+    fun serverStarted(port: Int, reselected: Boolean) {
+        _state.value = _state.value.copy(
+            starting = false,
+            running = true,
+            port = port,
+            reselected = reselected,
+            error = null,
+        )
+    }
+
+    @Synchronized
+    fun serverStopped() {
+        _state.value = _state.value.copy(
+            starting = false,
+            running = false,
+            port = null,
+            reselected = false,
+        )
+        _sessions.value = emptyList()
+    }
+
+    @Synchronized
+    fun serverError(message: String) {
+        _state.value = _state.value.copy(
+            starting = false,
+            running = false,
+            port = null,
+            reselected = false,
+            error = message,
+            lastError = message,
+        )
+    }
+
+    @Synchronized
+    fun recordProtocolError(message: String) {
+        _state.value = _state.value.copy(lastError = message)
+    }
+
+    @Synchronized
+    fun sessionOpened(id: String, clientName: String, clientVersion: String) {
+        val now = clock()
+        val current = _sessions.value.filter { it.id != id } + McpSessionRecord(
+            id = id,
+            clientName = clientName.ifBlank { "unknown" },
+            clientVersion = clientVersion.ifBlank { "unknown" },
+            lastSeenMs = now,
+        )
+        _sessions.value = current.takeLast(MAX_SESSIONS)
+    }
+
+    @Synchronized
+    fun sessionTouched(id: String) {
+        val now = clock()
+        _sessions.value = _sessions.value.map {
+            if (it.id == id) it.copy(lastSeenMs = now) else it
+        }
+    }
+
+    @Synchronized
+    fun sessionClosed(id: String) {
+        _sessions.value = _sessions.value.filter { it.id != id }
+    }
+
+    @Synchronized
+    fun recordCall(
+        tool: String,
+        argsSummary: String,
+        ok: Boolean,
+        durationMs: Long,
+        error: String?,
+    ) {
+        val record = McpCallRecord(
+            id = nextCallId++,
+            timestampMs = clock(),
+            tool = tool,
+            argsSummary = sanitize(argsSummary).take(200),
+            ok = ok,
+            durationMs = durationMs.coerceAtLeast(0),
+            error = error?.let { sanitize(it).take(300) },
+        )
+        _calls.value = (_calls.value + record).takeLast(MAX_CALLS)
+        if (!ok && error != null) {
+            _state.value = _state.value.copy(lastError = record.error)
+        }
+    }
+
+    /** Plain-text report for the in-app Copy report button; never contains the token. */
+    fun reportText(appVersion: String, abi: String): String {
+        val s = _state.value
+        val now = clock()
+        return buildString {
+            appendLine("Rusty MCP status report")
+            appendLine("app: $appVersion ($abi)")
+            val status = when {
+                s.running -> "running"
+                s.starting -> "starting"
+                else -> "stopped"
+            }
+            appendLine("server: $status")
+            appendLine("bind: 127.0.0.1")
+            val portText = if (s.port != null) s.port.toString() else "none"
+            val fixedNote = if (s.reselected) {
+                "fixed ${s.fixedPort} busy; reselected"
+            } else {
+                "fixed ${s.fixedPort}"
+            }
+            appendLine("port: $portText ($fixedNote)")
+            appendLine("last error: ${s.error ?: s.lastError ?: "none"}")
+            appendLine("sessions: ${sessions.value.size}")
+            sessions.value.forEach { session ->
+                val active = now - session.lastSeenMs <= ACTIVE_SESSION_MS
+                appendLine(
+                    "  - id=${session.id.take(8)}… client=${session.clientName} " +
+                        "${session.clientVersion} lastSeenMs=${session.lastSeenMs} " +
+                        "active=$active",
+                )
+            }
+            appendLine("tool calls: ${calls.value.size}")
+            calls.value.forEach { call ->
+                appendLine(
+                    "  - #${call.id} ${call.tool} ${if (call.ok) "ok" else "error"} " +
+                        "${call.durationMs}ms args=${call.argsSummary}" +
+                        if (call.error != null) " error=${call.error}" else "",
+                )
+            }
+        }
+    }
+
+    private fun sanitize(text: String): String =
+        text.replace('\n', ' ').replace('\r', ' ').trim()
+
+    companion object {
+        const val MAX_CALLS = 50
+        const val MAX_SESSIONS = 20
+        const val ACTIVE_SESSION_MS = 60_000L
+    }
+}

@@ -1,0 +1,639 @@
+package org.rusty.app.mcp
+
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class McpProject(val name: String, val kind: String)
+
+/**
+ * Minimal localhost-only MCP server for Phase M1.
+ *
+ * Transport: HTTP/1.1 on 127.0.0.1, single endpoint `/mcp`, JSON responses only (no SSE),
+ * legacy MCP `initialize` handshake (2025-11-25) + in-memory `Mcp-Session-Id`, JSON-RPC 2.0.
+ * One tool: `list_projects`.
+ *
+ * The pure JVM implementation is unit-tested with real sockets; Android supplies the token,
+ * project list and foreground service.
+ */
+class McpHttpServer(
+    private val token: String,
+    private val appVersion: String,
+    private val abi: String,
+    private val projects: () -> List<McpProject>,
+    private val status: McpStatusStore,
+    private val fixedPort: Int = DEFAULT_PORT,
+) {
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var boundPort: Int = -1
+
+    @Volatile
+    private var closed = false
+
+    private var executor: ExecutorService? = null
+    private val clientSockets = ConcurrentHashMap.newKeySet<Socket>()
+    private val sessions = ConcurrentHashMap<String, Session>()
+
+    val isRunning: Boolean get() = serverSocket != null && !closed
+    val port: Int get() = boundPort
+
+    @Synchronized
+    fun start(): Int {
+        if (isRunning) return boundPort
+        var reselected = false
+        val socket: ServerSocket = try {
+            bind(fixedPort)
+        } catch (first: IOException) {
+            if (fixedPort == 0) {
+                status.serverError("Could not bind 127.0.0.1: ${first.message}")
+                throw first
+            }
+            try {
+                bind(0).also { reselected = true }
+            } catch (second: IOException) {
+                status.serverError("Could not bind 127.0.0.1: ${second.message}")
+                throw second
+            }
+        }
+        serverSocket = socket
+        boundPort = socket.localPort
+        closed = false
+        val pool = Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "rusty-mcp-client-${THREAD_ID.incrementAndGet()}").apply { isDaemon = true }
+        }
+        executor = pool
+        status.serverStarted(boundPort, reselected)
+        Thread({ acceptLoop(socket, pool) }, "rusty-mcp-accept").apply {
+            isDaemon = true
+            start()
+        }
+        return boundPort
+    }
+
+    @Synchronized
+    fun stop() {
+        closed = true
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        clientSockets.forEach { runCatching { it.close() } }
+        clientSockets.clear()
+        executor?.shutdownNow()
+        executor = null
+        sessions.clear()
+        boundPort = -1
+        status.serverStopped()
+    }
+
+    private fun bind(port: Int): ServerSocket {
+        val socket = ServerSocket()
+        try {
+            socket.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port))
+            return socket
+        } catch (e: IOException) {
+            runCatching { socket.close() }
+            throw e
+        }
+    }
+
+    private fun acceptLoop(server: ServerSocket, pool: ExecutorService) {
+        while (!closed) {
+            val socket = try {
+                server.accept()
+            } catch (e: SocketException) {
+                break
+            } catch (e: IOException) {
+                if (closed) break
+                continue
+            }
+            clientSockets.add(socket)
+            try {
+                pool.execute { handleConnection(socket) }
+            } catch (e: RejectedExecutionException) {
+                clientSockets.remove(socket)
+                runCatching { socket.close() }
+            }
+        }
+    }
+
+    private fun handleConnection(socket: Socket) {
+        try {
+            socket.soTimeout = READ_TIMEOUT_MS
+            socket.tcpNoDelay = true
+            val input = BufferedInputStream(socket.getInputStream())
+            val output = BufferedOutputStream(socket.getOutputStream())
+            try {
+                handleHttp(input, output)
+            } catch (e: HttpError) {
+                sendResponse(output, e.status, e.reason, e.body, e.headers)
+            } catch (e: SocketTimeoutException) {
+                // No partial response; the client timed out.
+            } catch (e: IOException) {
+                // Client disconnected; nothing to send.
+            } catch (e: Throwable) {
+                status.recordProtocolError("server error: ${e.message ?: e.javaClass.simpleName}")
+                runCatching {
+                    sendResponse(
+                        output,
+                        500,
+                        "Internal Server Error",
+                        jsonPlain("internal_error", "Internal server error"),
+                    )
+                }
+            }
+        } catch (e: IOException) {
+            // Socket setup/read failed.
+        } finally {
+            clientSockets.remove(socket)
+            runCatching { socket.close() }
+        }
+    }
+
+    private fun handleHttp(input: InputStream, output: OutputStream) {
+        val requestLine = readLine(input, MAX_LINE_BYTES)
+            ?: throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Empty request"))
+        if (requestLine.isBlank()) {
+            throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Empty request line"))
+        }
+        val parts = requestLine.split(' ')
+        if (parts.size != 3 || !parts[2].startsWith("HTTP/")) {
+            throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Malformed request line"))
+        }
+        val method = parts[0].uppercase()
+        val target = parts[1]
+
+        val headers = LinkedHashMap<String, String>()
+        var headerBytes = requestLine.length
+        while (true) {
+            val line = readLine(input, MAX_LINE_BYTES) ?: break
+            if (line.isEmpty()) break
+            headerBytes += line.length + 2
+            if (headerBytes > MAX_HEADER_BYTES) {
+                throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Headers too large"))
+            }
+            val colon = line.indexOf(':')
+            if (colon <= 0) {
+                throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Malformed header"))
+            }
+            val name = line.substring(0, colon).trim().lowercase()
+            val value = line.substring(colon + 1).trim()
+            headers[name] = headers[name]?.let { "$it, $value" } ?: value
+        }
+
+        val port = boundPort
+        val host = headers["host"]
+        if (host != null && !isAllowedHost(host, port)) {
+            throw HttpError(403, "Forbidden", jsonPlain("forbidden", "Invalid Host header"))
+        }
+        val origin = headers["origin"]
+        if (origin != null && !isAllowedOrigin(origin, port)) {
+            throw HttpError(403, "Forbidden", rpcError(null, -32600, "Invalid Origin header"))
+        }
+
+        val path = target.substringBefore('?')
+        if (path != "/mcp") {
+            throw HttpError(404, "Not Found", jsonPlain("not_found", "Unknown path $path; MCP endpoint is POST /mcp"))
+        }
+
+        when (method) {
+            "GET", "HEAD", "OPTIONS" -> throw HttpError(
+                405,
+                "Method Not Allowed",
+                jsonPlain("method_not_allowed", "Use POST /mcp (JSON responses only; no SSE GET stream)"),
+                listOf("Allow" to "POST, DELETE"),
+            )
+            "DELETE" -> handleDelete(headers, output)
+            "POST" -> handlePost(input, headers, output)
+            else -> throw HttpError(
+                405,
+                "Method Not Allowed",
+                jsonPlain("method_not_allowed", "Method $method is not allowed on /mcp"),
+                listOf("Allow" to "POST, DELETE"),
+            )
+        }
+    }
+
+    private fun handleDelete(headers: Map<String, String>, output: OutputStream) {
+        authorize(headers)
+        val sessionId = headers["mcp-session-id"]
+            ?: throw HttpError(400, "Bad Request", rpcError(null, -32600, "Missing or invalid Mcp-Session-Id"))
+        val session = sessions.remove(sessionId)
+            ?: throw HttpError(404, "Not Found", rpcError(null, -32600, "Unknown Mcp-Session-Id"))
+        status.sessionClosed(session.id)
+        sendResponse(output, 204, "No Content", "")
+    }
+
+    private fun handlePost(input: InputStream, headers: Map<String, String>, output: OutputStream) {
+        val length = parseContentLength(headers["content-length"])
+        if (length > MAX_BODY_BYTES) {
+            // Drain a moderately oversized body so the client reliably receives the 413.
+            if (length <= MAX_DRAIN_BYTES) runCatching { drain(input, length) }
+            throw HttpError(
+                413,
+                "Payload Too Large",
+                jsonPlain("payload_too_large", "Request body exceeds 1 MiB"),
+            )
+        }
+        val body = readExactly(input, length)
+        if (headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true) {
+            throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Chunked bodies are not supported"))
+        }
+
+        authorize(headers)
+
+        val text = String(body, Charsets.UTF_8).trim()
+        if (text.isEmpty()) {
+            throw HttpError(400, "Bad Request", rpcError(null, -32700, "Parse error: empty body"))
+        }
+        val obj = try {
+            JSONObject(text)
+        } catch (e: Exception) {
+            throw HttpError(400, "Bad Request", rpcError(null, -32700, "Parse error"))
+        }
+        if (!obj.has("method") || obj.isNull("method")) {
+            throw HttpError(400, "Bad Request", rpcError(obj.opt("id"), -32600, "Invalid Request: missing method"))
+        }
+        val method = obj.optString("method")
+        val hasId = obj.has("id")
+        val id: Any? = if (hasId) obj.opt("id") else null
+        val knownMethod = method in KNOWN_METHODS
+
+        // Unknown methods (e.g. the modern server/discover probe) are answered immediately,
+        // without requiring a session, so probes never hang or look like a broken transport.
+        if (hasId && !knownMethod) {
+            status.recordProtocolError("unknown method: $method")
+            sendJson(output, 200, rpcError(id, -32601, "Method not found: $method"))
+            return
+        }
+
+        if (method != "initialize") {
+            val sessionId = headers["mcp-session-id"]
+            val session = sessionId?.let { sessions[it] }
+            if (sessionId == null || session == null) {
+                throw HttpError(
+                    400,
+                    "Bad Request",
+                    rpcError(id, -32600, "Missing or invalid Mcp-Session-Id; call initialize first"),
+                )
+            }
+            touchSession(session)
+        }
+
+        if (!hasId) {
+            // JSON-RPC notification (e.g. notifications/initialized): accept with 202.
+            sendResponse(output, 202, "Accepted", "")
+            return
+        }
+
+        when (method) {
+            "initialize" -> handleInitialize(obj, id, output)
+            "ping" -> sendJson(output, 200, JSONObject().put("jsonrpc", "2.0").put("id", idOrNull(id)).put("result", JSONObject()))
+            "tools/list" -> handleToolsList(id, output)
+            "tools/call" -> handleToolsCall(obj, id, output)
+            else -> {
+                status.recordProtocolError("unknown method: $method")
+                sendJson(output, 200, rpcError(id, -32601, "Method not found: $method"))
+            }
+        }
+    }
+
+    private fun handleInitialize(obj: JSONObject, id: Any?, output: OutputStream) {
+        val params = obj.optJSONObject("params") ?: JSONObject()
+        val requested = params.optString("protocolVersion")
+        val protocol = if (requested in SUPPORTED_PROTOCOLS) requested else LATEST_PROTOCOL
+        val clientInfo = params.optJSONObject("clientInfo")
+        val clientName = clientInfo?.optString("name").orEmpty()
+        val clientVersion = clientInfo?.optString("version").orEmpty()
+        val sessionId = newSessionId()
+        sessions[sessionId] = Session(sessionId, System.currentTimeMillis(), clientName, clientVersion)
+        status.sessionOpened(sessionId, clientName, clientVersion)
+        val serverInfo = JSONObject()
+            .put("name", "Rusty")
+            .put("version", appVersion)
+        val meta = JSONObject().put("org.rusty/abi", abi)
+        val result = JSONObject()
+            .put("protocolVersion", protocol)
+            .put("capabilities", JSONObject().put("tools", JSONObject()))
+            .put("serverInfo", serverInfo)
+            .put("_meta", meta)
+            .put(
+                "instructions",
+                "Local Rusty projects on this Android device. Files on disk are the source of truth.",
+            )
+        val response = JSONObject()
+            .put("jsonrpc", "2.0")
+            .put("id", idOrNull(id))
+            .put("result", result)
+        sendJson(output, 200, response, listOf("Mcp-Session-Id" to sessionId))
+    }
+
+    private fun handleToolsList(id: Any?, output: OutputStream) {
+        val schema = JSONObject()
+            .put("type", "object")
+            .put("properties", JSONObject())
+            .put("additionalProperties", false)
+        val tool = JSONObject()
+            .put("name", "list_projects")
+            .put("description", "List Rusty projects stored on this device.")
+            .put("inputSchema", schema)
+        val result = JSONObject().put("tools", JSONArray().put(tool))
+        sendJson(
+            output,
+            200,
+            JSONObject().put("jsonrpc", "2.0").put("id", idOrNull(id)).put("result", result),
+        )
+    }
+
+    private fun handleToolsCall(obj: JSONObject, id: Any?, output: OutputStream) {
+        val params = obj.optJSONObject("params")
+        val name = params?.optString("name").orEmpty()
+        val argsSummary = params?.optJSONObject("arguments")?.toString() ?: "{}"
+        if (name != "list_projects") {
+            val message = if (name.isEmpty()) {
+                "Missing tool name; M1 exposes only list_projects."
+            } else {
+                "Unknown tool: $name; M1 exposes only list_projects."
+            }
+            status.recordCall(name.ifEmpty { "(missing)" }, argsSummary, ok = false, durationMs = 0, error = message)
+            sendJson(output, 200, rpcError(id, -32602, message))
+            return
+        }
+        val started = System.nanoTime()
+        try {
+            val list = projects()
+            val array = JSONArray()
+            list.forEach { project ->
+                array.put(JSONObject().put("name", project.name).put("kind", project.kind))
+            }
+            val structured = JSONObject().put("projects", array)
+            val text = structured.toString()
+            val result = JSONObject()
+                .put(
+                    "content",
+                    JSONArray().put(JSONObject().put("type", "text").put("text", text)),
+                )
+                .put("structuredContent", structured)
+                .put("isError", false)
+            val durationMs = (System.nanoTime() - started) / 1_000_000
+            status.recordCall("list_projects", argsSummary, ok = true, durationMs = durationMs, error = null)
+            sendJson(
+                output,
+                200,
+                JSONObject().put("jsonrpc", "2.0").put("id", idOrNull(id)).put("result", result),
+            )
+        } catch (e: Throwable) {
+            val durationMs = (System.nanoTime() - started) / 1_000_000
+            val message = "list_projects failed: ${e.message ?: e.javaClass.simpleName}"
+            status.recordCall("list_projects", argsSummary, ok = false, durationMs = durationMs, error = message)
+            val result = JSONObject()
+                .put(
+                    "content",
+                    JSONArray().put(JSONObject().put("type", "text").put("text", message)),
+                )
+                .put("isError", true)
+            sendJson(
+                output,
+                200,
+                JSONObject().put("jsonrpc", "2.0").put("id", idOrNull(id)).put("result", result),
+            )
+        }
+    }
+
+    private fun authorize(headers: Map<String, String>) {
+        val provided = McpAuth.bearerToken(headers["authorization"])
+        if (provided == null || !McpAuth.tokensEqual(token, provided)) {
+            status.recordProtocolError("401 unauthorized (missing or invalid Bearer token)")
+            throw HttpError(
+                401,
+                "Unauthorized",
+                jsonPlain(
+                    "unauthorized",
+                    "Missing or invalid Bearer token. Update RUSTY_MCP_TOKEN in ~/.rusty-mcp.env and restart OpenCode.",
+                ),
+            )
+        }
+    }
+
+    private fun newSessionId(): String {
+        while (true) {
+            val id = McpAuth.newSessionId()
+            if (!sessions.containsKey(id)) return id
+        }
+    }
+
+    private fun touchSession(session: Session) {
+        val now = System.currentTimeMillis()
+        session.lastSeenMs = now
+        status.sessionTouched(session.id)
+        val iterator = sessions.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (now - entry.value.lastSeenMs > SESSION_IDLE_MS) {
+                iterator.remove()
+                status.sessionClosed(entry.key)
+            }
+        }
+    }
+
+    private fun parseContentLength(raw: String?): Long {
+        if (raw == null) return 0L
+        val value = raw.trim().toLongOrNull()
+            ?: throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Invalid Content-Length"))
+        if (value < 0) {
+            throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Invalid Content-Length"))
+        }
+        return value
+    }
+
+    private fun isAllowedHost(host: String, port: Int): Boolean {
+        val h = host.trim().lowercase()
+        return h in setOf(
+            "127.0.0.1",
+            "127.0.0.1:$port",
+            "localhost",
+            "localhost:$port",
+            "[::1]",
+            "[::1]:$port",
+        )
+    }
+
+    private fun isAllowedOrigin(origin: String, port: Int): Boolean {
+        val o = origin.trim().lowercase().trimEnd('/')
+        return o in setOf(
+            "http://127.0.0.1",
+            "http://127.0.0.1:$port",
+            "http://localhost",
+            "http://localhost:$port",
+        )
+    }
+
+    private fun readLine(input: InputStream, maxBytes: Int): String? {
+        val sb = StringBuilder()
+        var sawAny = false
+        while (true) {
+            val b = input.read()
+            if (b == -1) {
+                if (!sawAny) return null
+                break
+            }
+            sawAny = true
+            if (b == '\n'.code) break
+            if (b == '\r'.code) {
+                if (input is BufferedInputStream) {
+                    input.mark(1)
+                    val next = input.read()
+                    if (next != '\n'.code && next != -1) input.reset()
+                }
+                break
+            }
+            if (sb.length >= maxBytes) {
+                throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Request line/header too long"))
+            }
+            sb.append(b.toChar())
+        }
+        return sb.toString()
+    }
+
+    private fun readExactly(input: InputStream, length: Long): ByteArray {
+        if (length == 0L) return ByteArray(0)
+        val size = length.toInt()
+        val bytes = ByteArray(size)
+        var offset = 0
+        while (offset < size) {
+            val read = input.read(bytes, offset, size - offset)
+            if (read < 0) {
+                throw HttpError(400, "Bad Request", jsonPlain("bad_request", "Incomplete request body"))
+            }
+            offset += read
+        }
+        return bytes
+    }
+
+    private fun drain(input: InputStream, length: Long) {
+        val buffer = ByteArray(8192)
+        var remaining = length
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read < 0) break
+            remaining -= read
+        }
+    }
+
+    private fun idOrNull(id: Any?): Any = if (id == null) JSONObject.NULL else id
+
+    private fun rpcError(id: Any?, code: Int, message: String): String {
+        val error = JSONObject().put("code", code).put("message", message)
+        return JSONObject()
+            .put("jsonrpc", "2.0")
+            .put("id", idOrNull(id))
+            .put("error", error)
+            .toString()
+    }
+
+    private fun jsonPlain(code: String, message: String): String =
+        JSONObject().put("error", code).put("message", message).toString()
+
+    private fun sendJson(
+        output: OutputStream,
+        statusCode: Int,
+        json: JSONObject,
+        extraHeaders: List<Pair<String, String>> = emptyList(),
+    ) = sendJson(output, statusCode, json.toString(), extraHeaders)
+
+    private fun sendJson(
+        output: OutputStream,
+        statusCode: Int,
+        body: String,
+        extraHeaders: List<Pair<String, String>> = emptyList(),
+    ) = sendResponse(output, statusCode, reasonPhrase(statusCode), body, extraHeaders)
+
+    private fun sendResponse(
+        output: OutputStream,
+        statusCode: Int,
+        reason: String,
+        body: String,
+        extraHeaders: List<Pair<String, String>> = emptyList(),
+    ) {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val header = StringBuilder()
+        header.append("HTTP/1.1 ").append(statusCode).append(' ').append(reason).append("\r\n")
+        if (bytes.isNotEmpty()) {
+            header.append("Content-Type: application/json; charset=utf-8\r\n")
+        }
+        header.append("Content-Length: ").append(bytes.size).append("\r\n")
+        header.append("Cache-Control: no-store\r\n")
+        header.append("Connection: close\r\n")
+        extraHeaders.forEach { (name, value) ->
+            header.append(name).append(": ").append(value).append("\r\n")
+        }
+        header.append("\r\n")
+        output.write(header.toString().toByteArray(Charsets.US_ASCII))
+        if (bytes.isNotEmpty()) output.write(bytes)
+        output.flush()
+    }
+
+    private fun reasonPhrase(code: Int): String = when (code) {
+        200 -> "OK"
+        202 -> "Accepted"
+        204 -> "No Content"
+        400 -> "Bad Request"
+        401 -> "Unauthorized"
+        403 -> "Forbidden"
+        404 -> "Not Found"
+        405 -> "Method Not Allowed"
+        413 -> "Payload Too Large"
+        500 -> "Internal Server Error"
+        else -> "Error"
+    }
+
+    private class Session(
+        val id: String,
+        var lastSeenMs: Long,
+        val clientName: String,
+        val clientVersion: String,
+    )
+
+    private class HttpError(
+        val status: Int,
+        val reason: String,
+        val body: String,
+        val headers: List<Pair<String, String>> = emptyList(),
+    ) : Exception("$status $reason")
+
+    companion object {
+        const val DEFAULT_PORT = 8765
+        const val MAX_BODY_BYTES = 1024 * 1024L
+        private const val MAX_DRAIN_BYTES = 4L * 1024 * 1024
+        private const val MAX_HEADER_BYTES = 16 * 1024
+        private const val MAX_LINE_BYTES = 8 * 1024
+        private const val READ_TIMEOUT_MS = 15_000
+        private const val SESSION_IDLE_MS = 5 * 60 * 1000L
+        const val LATEST_PROTOCOL = "2025-11-25"
+        val SUPPORTED_PROTOCOLS = setOf("2025-11-25", "2025-06-18", "2025-03-26")
+        private val KNOWN_METHODS = setOf(
+            "initialize",
+            "ping",
+            "tools/list",
+            "tools/call",
+            "notifications/initialized",
+        )
+        private val THREAD_ID = AtomicInteger()
+    }
+}
