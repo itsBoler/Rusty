@@ -1,0 +1,79 @@
+package org.rusty.app.mcp
+
+import java.io.File
+import java.nio.file.Files
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import org.rusty.app.projects.ProjectBusyRegistry
+
+/** Token-protected deterministic test fixtures for run.sh m2a (not MCP tools). */
+interface McpTestFixture {
+    fun busyAcquire(project: String, kind: String): Boolean
+    fun busyRelease(project: String): Boolean
+    fun busyKind(project: String): String?
+    fun createSymlink(project: String, path: String, target: String): Boolean
+    fun writeRaw(project: String, path: String, base64: String): Boolean
+    fun writeSized(project: String, path: String, size: Int): Boolean
+}
+
+class McpTestFixtureImpl(
+    private val projectsDir: File,
+    private val busy: ProjectBusyRegistry,
+) : McpTestFixture {
+    private val handles = ConcurrentHashMap<String, ProjectBusyRegistry.Handle>()
+
+    override fun busyAcquire(project: String, kind: String): Boolean {
+        if (handles.containsKey(project)) return false
+        val h = busy.acquire(project, kind) ?: return false
+        handles[project] = h
+        return true
+    }
+
+    override fun busyRelease(project: String): Boolean {
+        val h = handles.remove(project) ?: return false
+        busy.release(h)
+        return true
+    }
+
+    override fun busyKind(project: String): String? = busy.kindOf(project)
+
+    private fun targetFile(project: String, path: String): File? {
+        val dir = File(projectsDir, project)
+        if (!dir.isDirectory) return null
+        val rel = path.replace('\\', '/')
+        if (rel.isEmpty() || rel.startsWith("/") || rel.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+        val file = File(dir, rel)
+        file.parentFile?.mkdirs()
+        return file
+    }
+
+    override fun writeRaw(project: String, path: String, base64: String): Boolean {
+        val file = targetFile(project, path) ?: return false
+        return runCatching {
+            file.writeBytes(Base64.getDecoder().decode(base64))
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun writeSized(project: String, path: String, size: Int): Boolean {
+        val file = targetFile(project, path) ?: return false
+        if (size < 0 || size > 4 * 1024 * 1024) return false
+        return runCatching {
+            file.writeBytes(ByteArray(size) { 'x'.code.toByte() })
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun createSymlink(project: String, path: String, target: String): Boolean {
+        val dir = File(projectsDir, project)
+        if (!dir.isDirectory) return false
+        val rel = path.replace('\\', '/')
+        if (rel.isEmpty() || rel.startsWith("/") || rel.split('/').any { it.isEmpty() || it == "." || it == ".." }) {
+            return false
+        }
+        val file = File(dir, rel)
+        if (file.exists() || Files.isSymbolicLink(file.toPath())) return false
+        file.parentFile?.mkdirs()
+        return runCatching { Files.createSymbolicLink(file.toPath(), File(target).toPath()) }.isSuccess
+    }
+}

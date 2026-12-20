@@ -12,7 +12,8 @@ import androidx.core.app.NotificationCompat
 import java.io.File
 import org.rusty.app.BuildConfig
 import org.rusty.app.R
-import org.rusty.app.projects.ProjectManager
+import org.rusty.app.RustyApp
+import org.rusty.app.toolchain.ToolchainManager
 
 /**
  * Foreground service hosting the loopback-only MCP endpoint while AI access is enabled in
@@ -63,7 +64,17 @@ class McpService : Service() {
         Thread({
             try {
                 val token = McpTokenStore.getOrCreate(appContext)
-                val manager = ProjectManager(File(appContext.filesDir, "projects"))
+                val domain = (appContext as RustyApp).domain
+                val manager = domain.projects
+                val sdkDir = {
+                    val abi = ToolchainManager.abiFor(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
+                    val tc = abi?.let {
+                        ToolchainManager(appContext.filesDir, it).installedOrNull()
+                            ?: ToolchainManager(File(appContext.filesDir, "validation"), it).installedOrNull()
+                    }
+                    tc?.let { File(it.prefix, "sdk") }
+                }
+                val tools = McpTools(manager = manager, busy = domain.busy, sdkDir = sdkDir)
                 val srv = McpHttpServer(
                     token = token,
                     appVersion = BuildConfig.VERSION_NAME,
@@ -75,6 +86,8 @@ class McpService : Service() {
                     },
                     status = McpRuntime.status,
                     fixedPort = McpHttpServer.DEFAULT_PORT,
+                    tools = tools,
+                    testFixture = McpTestFixtureImpl(manager.projectsDir, domain.busy),
                 )
                 srv.start()
                 synchronized(this) {

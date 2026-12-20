@@ -1,13 +1,15 @@
 #!/bin/sh
-# Rusty MCP test kit — Phase M1 skeleton.
+# Rusty MCP test kit — cumulative M1 / M2a checks.
 # Client environment: OpenCode 2.5.1 inside Acode's Alpine terminal.
-# POSIX sh / busybox ash compatible; requires curl (present in Acode Alpine); jq NOT required.
+# POSIX sh / busybox ash compatible; requires curl (present in Acode Alpine) and
+# python3 for M2a; jq NOT required.
 #
 # Usage: scripts/mcp-test/run.sh m1
+#        scripts/mcp-test/run.sh m2a   (cumulative: runs M1 checks + M2a checks)
 # Reads env from ~/.rusty-mcp.env (or RUSTY_MCP_ENV_FILE):
 #   export RUSTY_MCP_URL="http://127.0.0.1:8765/mcp"
 #   export RUSTY_MCP_TOKEN="..."
-# Report: mcp-report-m1-<app-version>-<abi>-<timestamp>.md
+# Report: mcp-report-<phase>-<app-version>-<abi>-<timestamp>.md
 # Exit code: non-zero if any required check is FAIL / BLOCKED / NOT TESTED.
 #
 # The 10-minute background timer runs at the end (M1-15). Set
@@ -15,10 +17,13 @@
 set -u
 
 PHASE="${1:-m1}"
-if [ "$PHASE" != "m1" ]; then
-    echo "This M1 test-kit skeleton supports only: m1" >&2
-    exit 2
-fi
+case "$PHASE" in
+    m1|m2a) ;;
+    *)
+        echo "Usage: scripts/mcp-test/run.sh [m1|m2a]" >&2
+        exit 2
+        ;;
+esac
 
 ROOT=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd || pwd)
 ENV_FILE="${RUSTY_MCP_ENV_FILE:-${HOME}/.rusty-mcp.env}"
@@ -491,18 +496,45 @@ else
     record "M1-26" "automated OpenCode tool call list_projects" "BLOCKED" "opencode-not-found"
 fi
 
+# --- M2a cumulative checks ----------------------------------------------------------
+if [ "$PHASE" = "m2a" ]; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        record "M2-00" "M2a automated checks" "BLOCKED" "python3-missing (in Alpine: apk add python3)"
+    else
+        M2A_OUT="$TMP/m2a.out"
+        M2A_ERR="$TMP/m2a.err"
+        python3 "$ROOT/scripts/mcp-test/m2a_checks.py" > "$M2A_OUT" 2> "$M2A_ERR" || true
+        TAB=$(printf '\t')
+        while IFS="$TAB" read -r KIND CID STATUS DESC EV; do
+            case "$KIND" in
+                RESULT) record "$CID" "$DESC" "$STATUS" "$EV" ;;
+                RAW) raw_failure "$CID" "$EV" ;;
+            esac
+        done < "$M2A_OUT"
+        if ! grep -q "^RESULT${TAB}M2-01${TAB}" "$M2A_OUT" 2>/dev/null; then
+            M2A_ERR_TEXT=$(tr '\n' ' ' < "$M2A_ERR" 2>/dev/null | cut -c1-300)
+            record "M2-00" "M2a checks produced results" "FAIL" "${M2A_ERR_TEXT:-no-results}"
+            raw_failure "M2-00" "m2a_checks.py failure" "${M2A_ERR_TEXT:-no output}"
+        fi
+    fi
+fi
+
 # --- report --------------------------------------------------------------------------
 REPORT_DIR="${RUSTY_MCP_REPORT_DIR:-$PWD}"
 mkdir -p "$REPORT_DIR" 2>/dev/null || REPORT_DIR="$PWD"
 TS=$(date -u +%Y%m%d-%H%M%S 2>/dev/null || echo "unknown")
 SAFE_VER=$(printf '%s' "$APP_VERSION" | sed 's#[^A-Za-z0-9._-]#_#g')
 SAFE_ABI=$(printf '%s' "$APP_ABI" | sed 's#[^A-Za-z0-9._-]#_#g')
-REPORT="$REPORT_DIR/mcp-report-m1-${SAFE_VER}-${SAFE_ABI}-${TS}.md"
+REPORT="$REPORT_DIR/mcp-report-${PHASE}-${SAFE_VER}-${SAFE_ABI}-${TS}.md"
 
 write_report() {
     {
-        printf '# Rusty MCP report — M1.1\n\n'
-        printf -- '- phase: m1\n'
+        if [ "$PHASE" = "m2a" ]; then
+            printf '# Rusty MCP report — M2a (cumulative M1 + M2a)\n\n'
+        else
+            printf '# Rusty MCP report — M1.1\n\n'
+        fi
+        printf -- '- phase: %s\n' "$PHASE"
         printf -- '- app version: %s\n' "$APP_VERSION"
         printf -- '- abi: %s\n' "$APP_ABI"
         printf -- '- url: %s\n' "$URL"
@@ -523,21 +555,35 @@ write_report() {
         if [ -s "$RAW" ]; then
             printf '\n## Raw failure evidence\n%s\n' "$(cat "$RAW")"
         fi
-        printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m1.md)\n'
-        printf -- '- M1-16 in-app status screen shows last call/error; Copy report redacts token\n'
-        printf -- '- M1-17 toggle off closes the port; toggle on restarts on the same fixed port\n'
-        printf -- '- M1-18 agent keeps running while Rusty is in the foreground\n'
-        printf -- '- M1-20 app swiped away behavior documented\n'
-        printf -- '- M1-21 fixed port busy -> reselects and settings shows active port\n'
-        printf -- '- M1-22 env file mode 600 + exported token/token-only file; no token in report/log\n'
-        printf -- '- M1-23 two clients concurrently (should)\n'
+        if [ "$PHASE" = "m2a" ]; then
+            printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m2a.md)\n'
+            printf -- '- M2-31 guided status screen check (scripts/mcp-test/manual-m2a.sh): non-2xx method/path rows + missing/invalid token counts; Copy report redacts token\n'
+            printf -- '- M2-29L live busy check (scripts/mcp-test/manual-m2a.sh): throwaway project running infinite loop -> delete/rename project_busy with no disk/list change; Stop then idle delete succeeds; cleanup asserted\n'
+            printf -- '- M1 manual checks remain covered by the approved v0.3.1-m1 baseline (see docs/device-test-mcp-m1.md)\n'
+        else
+            printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m1.md)\n'
+            printf -- '- M1-16 in-app status screen shows last call/error; Copy report redacts token\n'
+            printf -- '- M1-17 toggle off closes the port; toggle on restarts on the same fixed port\n'
+            printf -- '- M1-18 agent keeps running while Rusty is in the foreground\n'
+            printf -- '- M1-20 app swiped away behavior documented\n'
+            printf -- '- M1-21 fixed port busy -> reselects and settings shows active port\n'
+            printf -- '- M1-22 env file mode 600 + exported token/token-only file; no token in report/log\n'
+            printf -- '- M1-23 two clients concurrently (should)\n'
+        fi
     } > "$REPORT"
 }
 
 write_report
-# --- M1-27 token-redaction self-check on the generated report ------------------------
+# --- token-redaction self-checks on the generated report -----------------------------
 TOKEN_HITS=$(grep -F -c -- "$TOKEN" "$REPORT" 2>/dev/null || true)
 [ -n "$TOKEN_HITS" ] || TOKEN_HITS="0"
+if [ "$PHASE" = "m2a" ]; then
+    if [ "$TOKEN_HITS" = "0" ]; then
+        record "M2-28" "token-redaction self-check on generated M2 report" "PASS" "token occurrences=0"
+    else
+        record "M2-28" "token-redaction self-check on generated M2 report" "FAIL" "token occurrences=$TOKEN_HITS"
+    fi
+fi
 if [ "$TOKEN_HITS" = "0" ]; then
     record "M1-27" "token-redaction self-check on generated report" "PASS" "token occurrences=0"
 else

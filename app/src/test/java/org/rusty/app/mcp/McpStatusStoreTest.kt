@@ -77,4 +77,24 @@ class McpStatusStoreTest {
         store.serverStarted(8765, false)
         assertFalse(store.state.value.error != null)
     }
+    @Test
+    fun non2xxAndAuthStatsAppearInReportWithoutToken() {
+        var now = 1000L
+        val store = McpStatusStore(clock = { now })
+        store.recordAuthMissing()
+        now = 2000L
+        store.recordAuthInvalid()
+        store.recordAuthMalformed()
+        now = 3000L
+        store.recordNon2xx("POST", "/nope", 404, -32600, "Unknown path /nope")
+        store.recordNon2xx("GET", "/mcp", 405, null, "Use POST /mcp")
+        val report = store.reportText("0.3.2-m2a", "arm64-v8a")
+        assertTrue(report.contains("auth: missing=1"))
+        assertTrue(report.contains("invalid=1"))
+        assertTrue(report.contains("malformed=1"))
+        assertTrue(report.contains("POST /nope status=404"))
+        assertTrue(report.contains("GET /mcp status=405"))
+        assertFalse(report.contains("tok_"))
+    }
+
 }

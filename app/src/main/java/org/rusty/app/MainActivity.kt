@@ -40,8 +40,9 @@ class MainActivity : ComponentActivity() {
         org.rusty.app.diagnostics.CrashStore.capturePreviousExits(applicationContext)
         McpRuntime.ensureStartedIfEnabled(applicationContext)
         val validation = ValidationController(applicationContext)
-        val projectManager = ProjectManager(File(applicationContext.filesDir, "projects"))
-        val runner = ProjectRunnerController(applicationContext)
+        val domain = (application as RustyApp).domain
+        val projectManager = domain.projects
+        val runner = ProjectRunnerController(applicationContext, domain.busy)
         val provisioner = ToolchainProvisioner(applicationContext)
 
         setContent {
@@ -84,7 +85,10 @@ class MainActivity : ComponentActivity() {
                                     manager = projectManager,
                                     runner = runner,
                                     project = project,
-                                    onBack = { screen = "projects" },
+                                    onBack = {
+                                        runner.onEditorClosed()
+                                        screen = "projects"
+                                    },
                                 )
                             }
                         }

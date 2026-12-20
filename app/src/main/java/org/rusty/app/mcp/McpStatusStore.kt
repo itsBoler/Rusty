@@ -31,6 +31,25 @@ data class McpCallRecord(
     val error: String?,
 )
 
+
+data class McpNon2xxRecord(
+    val timestampMs: Long,
+    val method: String,
+    val path: String,
+    val status: Int,
+    val code: Int?,
+    val message: String?,
+)
+
+data class McpAuthStats(
+    val missing: Int = 0,
+    val invalid: Int = 0,
+    val malformed: Int = 0,
+    val lastMissingMs: Long? = null,
+    val lastInvalidMs: Long? = null,
+    val lastMalformedMs: Long? = null,
+)
+
 /**
  * In-memory view of the MCP server for Settings/status and the Copy report. Never holds the
  * token; call records contain only the tool name, redacted argument summary, duration and
@@ -48,6 +67,12 @@ class McpStatusStore(
 
     private val _calls = MutableStateFlow<List<McpCallRecord>>(emptyList())
     val calls: StateFlow<List<McpCallRecord>> = _calls.asStateFlow()
+
+    private val _non2xx = MutableStateFlow<List<McpNon2xxRecord>>(emptyList())
+    val non2xx: StateFlow<List<McpNon2xxRecord>> = _non2xx.asStateFlow()
+
+    private val _auth = MutableStateFlow(McpAuthStats())
+    val auth: StateFlow<McpAuthStats> = _auth.asStateFlow()
 
     private var nextCallId = 1L
 
@@ -149,6 +174,37 @@ class McpStatusStore(
         }
     }
 
+    @Synchronized
+    fun recordNon2xx(method: String, path: String, status: Int, code: Int?, message: String?) {
+        val record = McpNon2xxRecord(
+            timestampMs = clock(),
+            method = sanitize(method).take(16).ifBlank { "?" },
+            path = sanitize(path).take(200).ifBlank { "/" },
+            status = status,
+            code = code,
+            message = message?.let { sanitize(it).take(300) },
+        )
+        _non2xx.value = (_non2xx.value + record).takeLast(MAX_NON2XX)
+    }
+
+    @Synchronized
+    fun recordAuthMissing() {
+        val a = _auth.value
+        _auth.value = a.copy(missing = a.missing + 1, lastMissingMs = clock())
+    }
+
+    @Synchronized
+    fun recordAuthInvalid() {
+        val a = _auth.value
+        _auth.value = a.copy(invalid = a.invalid + 1, lastInvalidMs = clock())
+    }
+
+    @Synchronized
+    fun recordAuthMalformed() {
+        val a = _auth.value
+        _auth.value = a.copy(malformed = a.malformed + 1, lastMalformedMs = clock())
+    }
+
     /** Plain-text report for the in-app Copy report button; never contains the token. */
     fun reportText(appVersion: String, abi: String): String {
         val s = _state.value
@@ -180,12 +236,26 @@ class McpStatusStore(
                         "active=$active",
                 )
             }
+            val a = auth.value
+            appendLine(
+                "auth: missing=${a.missing} (last=${a.lastMissingMs ?: "never"}) " +
+                    "invalid=${a.invalid} (last=${a.lastInvalidMs ?: "never"}) " +
+                    "malformed=${a.malformed} (last=${a.lastMalformedMs ?: "never"})",
+            )
+            appendLine("non-2xx responses: ${non2xx.value.size}")
+            non2xx.value.forEach { r ->
+                appendLine(
+                    "  - ${r.timestampMs} ${r.method} ${r.path} status=${r.status}" +
+                        (if (r.code != null) " code=${r.code}" else "") +
+                        (if (r.message != null) " message=${r.message}" else ""),
+                )
+            }
             appendLine("tool calls: ${calls.value.size}")
             calls.value.forEach { call ->
                 appendLine(
                     "  - #${call.id} ${call.tool} ${if (call.ok) "ok" else "error"} " +
                         "${call.durationMs}ms args=${call.argsSummary}" +
-                        if (call.error != null) " error=${call.error}" else "",
+                        (if (call.error != null) " error=${call.error}" else ""),
                 )
             }
         }
@@ -198,5 +268,6 @@ class McpStatusStore(
         const val MAX_CALLS = 50
         const val MAX_SESSIONS = 20
         const val ACTIVE_SESSION_MS = 60_000L
+        const val MAX_NON2XX = 50
     }
 }
