@@ -94,6 +94,34 @@ The script runs the 10-minute background timer at the end (`M1-15`); background 
 | M1-26 | automated OpenCode tool call `list_projects` (non-interactive `opencode run`) | |
 | M1-27 | token-redaction self-check on generated report (0 occurrences) | |
 
+## 1b. Guided manual run (M1-17, M1-21, M1-20)
+
+Run ONE command in Acode Alpine:
+
+```sh
+sh scripts/mcp-test/manual-m1.sh
+```
+
+The script manages helper processes and prints short `TAP NOW:` prompts; you only tap
+Rusty's toggle, swipe Rusty from recents, and type the active port number shown in
+Settings once (for the busy-port cross-check). Expected prompts in order:
+
+1. `TAP NOW: open Rusty → Settings → AI access (MCP) and make sure it is ON (port 8765).`
+2. `TAP NOW: tap Disable AI access (MCP) in Rusty Settings.` (script polls for port closed / curl exit=7)
+3. `TAP NOW: tap Enable AI access (MCP) in Rusty Settings.` (script polls for 401 on 8765)
+4. `TAP NOW: tap Disable AI access (MCP) in Rusty Settings (needed before the busy-port test).`
+5. Script starts a throwaway listener on 127.0.0.1:8765 and verifies exit=28 (listening, not answering).
+6. `TAP NOW: tap Enable AI access (MCP) in Rusty Settings (port 8765 is busy).`
+7. Script reports the reselected loopback port and prompts:
+   `Type the port number shown in Rusty Settings → AI access (MCP):`
+8. Script kills the holder; asserts no holder remains; `TAP NOW: tap Disable AI access (MCP) in Rusty Settings.`
+9. `TAP NOW: tap Enable AI access (MCP) in Rusty Settings.` (polls for 401 back on 8765)
+10. `TAP NOW: swipe Rusty away from recents now (do not reopen yet).` (polls 15 s for 401=survived or exit=7=stopped)
+11. `TAP NOW: open Rusty from the launcher to relaunch it.` (polls for 401 on 8765)
+
+The script writes `mcp-manual-m1-<timestamp>.md` (no token) with PASS/FAIL per row and raw
+evidence, and prints a summary. No app changes are involved.
+
 ## 2. Manual checks (not scriptable)
 
 | ID | Step | Expected | Result |
