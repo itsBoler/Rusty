@@ -68,9 +68,11 @@ Run in the Acode Alpine terminal:
 sh scripts/mcp-test/run.sh m1
 ```
 
-The script runs the 10-minute background timer at the end (`M1-15`); background Rusty
-(and optionally turn the screen off) when prompted. Paste the generated
-`mcp-report-m1-*.md`. Required automated checks:
+The script runs the 10-minute background timer at the end (`M1-15`). At that point it
+prints **`turn the screen OFF now and leave it for 10 minutes`**: turn the screen off and
+leave it off for the whole poll. After the poll ends it asks one typed question:
+**`Was the screen off for the whole 10 minutes? y/n`**. `M1-19` is PASS only if the poll is
+clean AND the answer is `y`. Paste the generated `mcp-report-m1-*.md`. Required checks:
 
 | ID | Check | Result |
 |---|---|---|
@@ -89,6 +91,7 @@ The script runs the 10-minute background timer at the end (`M1-15`); background 
 | M1-13 | OpenCode 2.5.1 connects and lists tools | |
 | M1-14 | localhost reachable from Acode Alpine | |
 | M1-15 | 10-minute background **tool-call** timer passes | |
+| M1-19 | screen off for the whole 10 minutes (poll clean + user confirms `y`) | |
 | M1-24 | missing session header → 400; unknown/expired session → 404; re-initialize tool call works | |
 | M1-25 | same session after >6 min idle while another client polls: tool call works | |
 | M1-26 | automated OpenCode tool call `list_projects` (non-interactive `opencode run`) | |
@@ -121,6 +124,31 @@ Settings once (for the busy-port cross-check). Expected prompts in order:
 
 The script writes `mcp-manual-m1-<timestamp>.md` (no token) with PASS/FAIL per row and raw
 evidence, and prints a summary. No app changes are involved.
+
+**Observed behavior on v0.3.1-m1 (M1-20):** swiping Rusty away from recents does **not**
+stop the MCP server (the server survived the swipe; 14 consecutive probes returned
+`http=401 exit=0`, 0 refused). Stopping the MCP server is done via the Settings toggle
+(Disable AI access) or the service notification, not by swiping the task away.
+
+## 1c. Guided manual run B (M1-18, M1-16)
+
+Run ONE command in Acode Alpine (after the `run.sh m1` run):
+
+```sh
+sh scripts/mcp-test/manual-m1b.sh
+```
+
+- **M1-18:** starts a background poller calling `tools/call list_projects` every 2 s with
+  monotonic timestamps. Prompt:
+  `TAP NOW: open Rusty and use it in the foreground for about 3 minutes (open a project, scroll, open Settings). Leave this Acode terminal running in the background; polling tools/call every 2 s...`
+  PASS only if there is no gap >10 s, no failure, and the expected number of calls
+  (if Acode was frozen, the report shows the gaps honestly).
+- **M1-16:** prompt:
+  `TAP NOW: in Rusty open Settings → MCP status / report; check that the last call and last error areas show recent entries; tap Copy report; return here, paste the copied report, then type a line containing only END.`
+  Then the script verifies the required sections, `tool calls > 0`, token value
+  occurrences = 0 and token-file-content occurrences = 0, and asks:
+  `Do the last call and last error on screen look correct? y/n`
+- Writes `mcp-manual-m1b-<timestamp>.md` (no token) and prints `M1-18=... M1-16=...`.
 
 ## 2. Manual checks (not scriptable)
 
