@@ -1,5 +1,11 @@
 # Device test checklist — MCP Phase M1.1
 
+**Status (2026-12-20): M1 APPROVED on `v0.3.1-m1`** — all 27 M1 checks PASS on the
+physical device (M1-01..M1-27; run A `PASS=20 FAIL=0 BLOCKED=0 NOT_TESTED=0`, manual
+M1-17/20/21 PASS, manual B M1-16/M1-18 PASS). `v0.3.1-m1` remains the M1 baseline.
+Evidence reports: `mcp-report-m1-0.3.1-m1-arm64-v8a-20261220-123006.md`,
+`mcp-manual-m1-20261220-113738.md`, `mcp-manual-m1b-20261220-123103.md`.
+
 **Build:** release-signed `rusty-v0.3.1-m1-arm64.apk` (patch over M1; same M1 scope).
 **Device:** Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a.
 **Client environment:** OpenCode 2.5.1 inside the Alpine terminal of the Acode app (not

@@ -1,5 +1,12 @@
 # Rusty MCP Server — Phased Plan
 
+**Status (2026-12-20):** M0 approved; **M1 APPROVED on `v0.3.1-m1`** — all 27 M1
+checks PASS on the physical device (see `docs/device-test-mcp-m1.md`). `v0.3.1-m1` is
+the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, two slices
+**M2a** (tag `v0.3.2-m2a`, no editor UI behavior changes) and **M2b** (tag
+`v0.3.3-m2b`, UI behavior); see `docs/specs/2026-12-20-mcp-server-m2-design.md`; no M2
+production code yet.
+
 ## 1. Goal
 
 Let a local AI agent (running in Termux or any local agent on the same phone) use Rusty through MCP tools.
@@ -143,7 +150,18 @@ Deliver a standalone engineering document covering:
 
 Do not start M2 until M1 is `PASS`.
 
+**M1 status (2026-12-20): APPROVED — all 27 checks PASS on `v0.3.1-m1`.** M1 is done;
+`v0.3.1-m1` is the baseline. M2 starts with design only.
+
 ### Phase M2 — Core Project and File Tools, Save/Run Split
+
+**Status:** **design APPROVED with amendments (2026-12-20)** —
+`docs/specs/2026-12-20-mcp-server-m2-design.md`. Policy A deletion (no extra guard; busy
+consistency check `project_busy` during build/run). Implementation split: **M2a**
+(project/file tools, status/auth logging, config writer, disk check; tag
+`v0.3.2-m2a`) then **M2b** (Save/Run split, watcher/reload, AI-active indicator; tag
+`v0.3.3-m2b`), each with its own gate/APK and a stop after each. No M2 production code
+yet; no M3 work.
 
 Tools:
 
