@@ -122,6 +122,11 @@ Settings once (for the busy-port cross-check). Expected prompts in order:
 The script writes `mcp-manual-m1-<timestamp>.md` (no token) with PASS/FAIL per row and raw
 evidence, and prints a summary. No app changes are involved.
 
+**Observed behavior on v0.3.1-m1 (M1-20):** swiping Rusty away from recents does **not**
+stop the MCP server (the server survived the swipe; 14 consecutive probes returned
+`http=401 exit=0`, 0 refused). Stopping the MCP server is done via the Settings toggle
+(Disable AI access) or the service notification, not by swiping the task away.
+
 ## 2. Manual checks (not scriptable)
 
 | ID | Step | Expected | Result |
