@@ -40,7 +40,8 @@ class McpAuthTest {
     @Test
     fun setupCommandIsReadyToPaste() {
         assertEquals(
-            "echo 'export RUSTY_MCP_TOKEN=tok_123' > ~/.rusty-mcp.env && chmod 600 ~/.rusty-mcp.env",
+            "echo 'export RUSTY_MCP_TOKEN=tok_123' > ~/.rusty-mcp.env && chmod 600 ~/.rusty-mcp.env" +
+                " && printf '%s' 'tok_123' > ~/.rusty-mcp-token && chmod 600 ~/.rusty-mcp-token",
             McpAuth.setupCommand("tok_123"),
         )
     }

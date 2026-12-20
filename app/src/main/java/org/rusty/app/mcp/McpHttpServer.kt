@@ -11,6 +11,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -38,6 +39,7 @@ class McpHttpServer(
     private val projects: () -> List<McpProject>,
     private val status: McpStatusStore,
     private val fixedPort: Int = DEFAULT_PORT,
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -50,7 +52,9 @@ class McpHttpServer(
 
     private var executor: ExecutorService? = null
     private val clientSockets = ConcurrentHashMap.newKeySet<Socket>()
-    private val sessions = ConcurrentHashMap<String, Session>()
+    private val sessionLock = Any()
+    // Access-order LRU; every lookup moves the session to most-recently-used.
+    private val sessions = object : LinkedHashMap<String, Session>(16, 0.75f, true) {}
 
     val isRunning: Boolean get() = serverSocket != null && !closed
     val port: Int get() = boundPort
@@ -97,7 +101,7 @@ class McpHttpServer(
         clientSockets.clear()
         executor?.shutdownNow()
         executor = null
-        sessions.clear()
+        synchronized(sessionLock) { sessions.clear() }
         boundPort = -1
         status.serverStopped()
     }
@@ -233,10 +237,18 @@ class McpHttpServer(
     private fun handleDelete(headers: Map<String, String>, output: OutputStream) {
         authorize(headers)
         val sessionId = headers["mcp-session-id"]
-            ?: throw HttpError(400, "Bad Request", rpcError(null, -32600, "Missing or invalid Mcp-Session-Id"))
-        val session = sessions.remove(sessionId)
-            ?: throw HttpError(404, "Not Found", rpcError(null, -32600, "Unknown Mcp-Session-Id"))
-        status.sessionClosed(session.id)
+            ?: throw HttpError(
+                400,
+                "Bad Request",
+                rpcError(null, -32600, "Missing Mcp-Session-Id header; call initialize first"),
+            )
+        if (!removeSession(sessionId)) {
+            throw HttpError(
+                404,
+                "Not Found",
+                rpcError(null, -32600, "Unknown or expired Mcp-Session-Id; call initialize again"),
+            )
+        }
         sendResponse(output, 204, "No Content", "")
     }
 
@@ -285,15 +297,22 @@ class McpHttpServer(
 
         if (method != "initialize") {
             val sessionId = headers["mcp-session-id"]
-            val session = sessionId?.let { sessions[it] }
-            if (sessionId == null || session == null) {
+            if (sessionId == null) {
                 throw HttpError(
                     400,
                     "Bad Request",
-                    rpcError(id, -32600, "Missing or invalid Mcp-Session-Id; call initialize first"),
+                    rpcError(id, -32600, "Missing Mcp-Session-Id header; call initialize first"),
                 )
             }
-            touchSession(session)
+            if (!touchSession(sessionId)) {
+                // Streamable HTTP (2025-11-25): an unknown/terminated session MUST get 404
+                // so the client starts a new session with initialize.
+                throw HttpError(
+                    404,
+                    "Not Found",
+                    rpcError(id, -32600, "Unknown or expired Mcp-Session-Id; call initialize again"),
+                )
+            }
         }
 
         if (!hasId) {
@@ -321,9 +340,7 @@ class McpHttpServer(
         val clientInfo = params.optJSONObject("clientInfo")
         val clientName = clientInfo?.optString("name").orEmpty()
         val clientVersion = clientInfo?.optString("version").orEmpty()
-        val sessionId = newSessionId()
-        sessions[sessionId] = Session(sessionId, System.currentTimeMillis(), clientName, clientVersion)
-        status.sessionOpened(sessionId, clientName, clientVersion)
+        val sessionId = createSession(clientName, clientVersion)
         val serverInfo = JSONObject()
             .put("name", "Rusty")
             .put("version", appVersion)
@@ -431,21 +448,51 @@ class McpHttpServer(
         }
     }
 
-    private fun newSessionId(): String {
-        while (true) {
-            val id = McpAuth.newSessionId()
-            if (!sessions.containsKey(id)) return id
+    private fun createSession(clientName: String, clientVersion: String): String {
+        val id: String
+        synchronized(sessionLock) {
+            val now = clock()
+            expireSessionsLocked(now)
+            var candidate = McpAuth.newSessionId()
+            while (sessions.containsKey(candidate)) candidate = McpAuth.newSessionId()
+            id = candidate
+            sessions[id] = Session(id, now, clientName, clientVersion)
+            while (sessions.size > MAX_SESSIONS) {
+                val eldest = sessions.entries.iterator().next()
+                sessions.remove(eldest.key)
+                status.sessionClosed(eldest.key)
+            }
+        }
+        status.sessionOpened(id, clientName, clientVersion)
+        return id
+    }
+
+    /** Returns false when the session is unknown or expired. Never evicts other sessions. */
+    private fun touchSession(sessionId: String): Boolean {
+        synchronized(sessionLock) {
+            val now = clock()
+            expireSessionsLocked(now)
+            val session = sessions[sessionId] ?: return false
+            session.lastSeenMs = now
+            status.sessionTouched(sessionId)
+            return true
         }
     }
 
-    private fun touchSession(session: Session) {
-        val now = System.currentTimeMillis()
-        session.lastSeenMs = now
-        status.sessionTouched(session.id)
+    private fun removeSession(sessionId: String): Boolean {
+        synchronized(sessionLock) {
+            expireSessionsLocked(clock())
+            val removed = sessions.remove(sessionId) != null
+            if (removed) status.sessionClosed(sessionId)
+            return removed
+        }
+    }
+
+    private fun expireSessionsLocked(now: Long) {
         val iterator = sessions.entries.iterator()
         while (iterator.hasNext()) {
             val entry = iterator.next()
-            if (now - entry.value.lastSeenMs > SESSION_IDLE_MS) {
+            if (now - entry.value.lastSeenMs > SESSION_IDLE_TTL_MS) {
                 iterator.remove()
                 status.sessionClosed(entry.key)
             }
@@ -624,7 +671,15 @@ class McpHttpServer(
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_LINE_BYTES = 8 * 1024
         private const val READ_TIMEOUT_MS = 15_000
-        private const val SESSION_IDLE_MS = 5 * 60 * 1000L
+
+        /**
+         * Generous idle TTL: 30 days. Sessions are in-memory only and die when the service/
+         * process stops anyway; a long TTL makes idle expiry practically unreachable for a
+         * single local user (and avoids relying on client 404 recovery), while the 64-session
+         * LRU cap prevents unbounded memory use.
+         */
+        const val SESSION_IDLE_TTL_MS = 30L * 24 * 60 * 60 * 1000
+        const val MAX_SESSIONS = 64
         const val LATEST_PROTOCOL = "2025-11-25"
         val SUPPORTED_PROTOCOLS = setOf("2025-11-25", "2025-06-18", "2025-03-26")
         private val KNOWN_METHODS = setOf(

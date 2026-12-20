@@ -75,9 +75,11 @@ while :; do
     NOW=$(date +%s)
     [ "$NOW" -ge "$END" ] && break
     TS=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)
-    BODY='{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+    # Poll a real tool call, not only initialize/list, so the 10-minute background check
+    # exercises tools/call with the same session.
+    BODY='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}'
     CODE=$(post "$BODY" "$SESSION")
-    if [ "$CODE" = "200" ] && grep -q '"list_projects"' "$SESS_FILE.body" 2>/dev/null; then
+    if [ "$CODE" = "200" ] && grep -q '"projects"' "$SESS_FILE.body" 2>/dev/null; then
         PASS=$((PASS + 1))
         echo "$TS PASS http=$CODE elapsed=$((NOW - START))s" >> "$OUT"
     else

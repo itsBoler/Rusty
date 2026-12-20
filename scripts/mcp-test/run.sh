@@ -358,23 +358,105 @@ else
     raw_failure "M1-14" "curl to $URL from Alpine" "code=$HTTP_CODE"
 fi
 
-# --- M1-15 10-minute background timer -----------------------------------------------
-BG_MIN="${RUSTY_MCP_BG_MINUTES:-10}"
-if [ "$BG_MIN" = "0" ]; then
-    record "M1-15" "10-minute background timer" "NOT TESTED" "skipped via RUSTY_MCP_BG_MINUTES=0"
+# --- M1-24 session lifecycle: missing 400, unknown 404, reinit works ----------------
+HTTP_CODE="000"
+printf '%s' '{"jsonrpc":"2.0","id":24,"method":"tools/list","params":{}}' > "$TMP/req.json"
+RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' \
+    -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+    -H "Authorization: Bearer $TOKEN" "$URL" 2>/dev/null || true)
+MISSING_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' \
+    -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+    -H "Authorization: Bearer $TOKEN" -H 'Mcp-Session-Id: expired-or-unknown-session' "$URL" 2>/dev/null || true)
+UNKNOWN_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+UNKNOWN_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+# Re-initialize after the 404 and make a tool call with the new session.
+post_json "/mcp" '{"jsonrpc":"2.0","id":25,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"rusty-mcp-test-reinit","version":"0.1"}}}' "$TOKEN" "application/json" "-"
+REINIT_CODE="$HTTP_CODE"
+REINIT_SESSION=$(session_header)
+REINIT_CALL_CODE="000"
+if [ -n "$REINIT_SESSION" ]; then
+    printf '%s' '{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}' > "$TMP/req.json"
+    RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' \
+        -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+        -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $REINIT_SESSION" "$URL" 2>/dev/null || true)
+    REINIT_CALL_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+    HTTP_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+fi
+if [ "$MISSING_CODE" = "400" ] && [ "$UNKNOWN_CODE" = "404" ] && [ "$REINIT_CODE" = "200" ] && [ "$REINIT_CALL_CODE" = "200" ] && printf '%s' "$HTTP_BODY" | grep -q '"projects"'; then
+    record "M1-24" "session lifecycle: missing 400, unknown 404, reinit tool call works" "PASS" "missing=$MISSING_CODE unknown=$UNKNOWN_CODE reinit=$REINIT_CODE call=$REINIT_CALL_CODE"
 else
-    echo "M1-15: background Rusty (and optionally turn the screen off) now; polling for ${BG_MIN} min..."
+    record "M1-24" "session lifecycle: missing 400, unknown 404, reinit tool call works" "FAIL" "missing=$MISSING_CODE unknown=$UNKNOWN_CODE reinit=$REINIT_CODE call=$REINIT_CALL_CODE"
+    raw_failure "M1-24" "missing/unknown session then reinitialize" "missing=$MISSING_CODE unknown=$UNKNOWN_CODE unknownBody=$UNKNOWN_BODY reinit=$REINIT_CODE call=$REINIT_CALL_CODE"
+fi
+
+# Initialize an idle session that must survive >6 minutes while the background timer
+# (another client/session) polls tool calls.
+IDLE_SESSION=""
+post_json "/mcp" '{"jsonrpc":"2.0","id":27,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"rusty-mcp-test-idle","version":"0.1"}}}' "$TOKEN" "application/json" "-"
+if [ "$HTTP_CODE" = "200" ]; then IDLE_SESSION=$(session_header); fi
+
+# --- M1-15 10-minute background timer (polls tools/call, not only initialize) -------
+BG_MIN="${RUSTY_MCP_BG_MINUTES:-10}"
+BG_OK=0
+if [ "$BG_MIN" = "0" ]; then
+    record "M1-15" "10-minute background tool-call timer" "NOT TESTED" "skipped via RUSTY_MCP_BG_MINUTES=0"
+else
+    echo "M1-15: background Rusty (and optionally turn the screen off) now; polling tools/call for ${BG_MIN} min..."
     sleep 3
     BG_LOG="$TMP/bg.log"
     export RUSTY_MCP_URL RUSTY_MCP_TOKEN
     if sh "$ROOT/docs/mcp/spikes/background-timer.sh" "$BG_MIN" 10 background > "$BG_LOG" 2>&1; then
+        BG_OK=1
         BG_SUM=$(tail -n1 "$BG_LOG")
-        record "M1-15" "10-minute background timer" "PASS" "${BG_SUM:-exit=0}"
+        record "M1-15" "10-minute background tool-call timer" "PASS" "${BG_SUM:-exit=0}"
     else
         BG_SUM=$(tail -n1 "$BG_LOG")
-        record "M1-15" "10-minute background timer" "FAIL" "${BG_SUM:-exit=1}"
+        record "M1-15" "10-minute background tool-call timer" "FAIL" "${BG_SUM:-exit=1}"
         raw_failure "M1-15" "background-timer.sh ${BG_MIN} 10 background" "$(cat "$BG_LOG" 2>/dev/null || true)"
     fi
+fi
+
+# --- M1-25 same session >6 min idle while another client polls ----------------------
+if [ -n "$IDLE_SESSION" ] && [ "$BG_MIN" -ge 7 ] && [ "$BG_OK" = "1" ]; then
+    printf '%s' '{"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}' > "$TMP/req.json"
+    RES=$(curl -sS --max-time 8 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' \
+        -X POST -H 'Content-Type: application/json' --data-binary "@$TMP/req.json" \
+        -H "Authorization: Bearer $TOKEN" -H "Mcp-Session-Id: $IDLE_SESSION" "$URL" 2>/dev/null || true)
+    IDLE_CODE=$(printf '%s' "$RES" | awk '{print $1}')
+    IDLE_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+    if [ "$IDLE_CODE" = "200" ] && printf '%s' "$IDLE_BODY" | grep -q '"projects"'; then
+        record "M1-25" "same session >6 min idle (another client polling) tool call works" "PASS" "http=200 idle_min=${BG_MIN} projects-field=present"
+    else
+        record "M1-25" "same session >6 min idle (another client polling) tool call works" "FAIL" "http=$IDLE_CODE"
+        raw_failure "M1-25" "tools/call with idle session after background timer" "$IDLE_BODY"
+    fi
+else
+    record "M1-25" "same session >6 min idle (another client polling) tool call works" "NOT TESTED" "requires background timer >=7 min (BG_MIN=$BG_MIN idle_session=$([ -n "$IDLE_SESSION" ] && echo present || echo missing))"
+fi
+
+# --- M1-26 automated OpenCode tool call (non-interactive: opencode run) -------------
+# OpenCode 2.5.1 has no deterministic `mcp call` CLI; `opencode run --format json`
+# invokes the configured agent/model non-interactively, which calls tools.rusty.*.
+if command -v opencode >/dev/null 2>&1; then
+    OC_FILE="$TMP/opencode-run.log"
+    OC_PROMPT='Call the tool tools.rusty.list_projects() (or rusty_list_projects) and reply with only its JSON output. Do not call search or any other tool.'
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 90 opencode run --format json "$OC_PROMPT" > "$OC_FILE" 2>&1 || true
+    else
+        opencode run --format json "$OC_PROMPT" > "$OC_FILE" 2>&1 || true
+    fi
+    if grep -q -E 'rusty[._]list_projects' "$OC_FILE" 2>/dev/null && grep -q 'projects' "$OC_FILE" 2>/dev/null && ! grep -q '"status":"error"' "$OC_FILE" 2>/dev/null; then
+        record "M1-26" "automated OpenCode tool call list_projects" "PASS" "opencode-run=ok tool=rusty.list_projects"
+    elif grep -q -E 'Missing or invalid Mcp-Session-Id|lost its connection|status.*error' "$OC_FILE" 2>/dev/null; then
+        record "M1-26" "automated OpenCode tool call list_projects" "FAIL" "opencode-run=tool-call-error"
+        raw_failure "M1-26" "opencode run tool call" "$(head -c 1500 "$OC_FILE" 2>/dev/null || true)"
+    else
+        REASON=$(tr '\n' ' ' < "$OC_FILE" 2>/dev/null | head -c 400 | grep -i -o -E 'model|provider|auth|network|timeout|ECONN|fetch failed|API key|no .* configured|status[^,]*error' | head -n1)
+        record "M1-26" "automated OpenCode tool call list_projects" "BLOCKED" "${REASON:-opencode run gave no rusty tool-call result; check model/provider config}"
+    fi
+else
+    record "M1-26" "automated OpenCode tool call list_projects" "BLOCKED" "opencode-not-found"
 fi
 
 # --- report --------------------------------------------------------------------------
@@ -384,38 +466,66 @@ TS=$(date -u +%Y%m%d-%H%M%S 2>/dev/null || echo "unknown")
 SAFE_VER=$(printf '%s' "$APP_VERSION" | sed 's#[^A-Za-z0-9._-]#_#g')
 SAFE_ABI=$(printf '%s' "$APP_ABI" | sed 's#[^A-Za-z0-9._-]#_#g')
 REPORT="$REPORT_DIR/mcp-report-m1-${SAFE_VER}-${SAFE_ABI}-${TS}.md"
-{
-    printf '# Rusty MCP report — M1\n\n'
-    printf -- '- phase: m1\n'
-    printf -- '- app version: %s\n' "$APP_VERSION"
-    printf -- '- abi: %s\n' "$APP_ABI"
-    printf -- '- url: %s\n' "$URL"
-    printf -- '- timestamp: %s\n' "$TS"
-    printf -- '- client env: OpenCode (Acode Alpine)\n'
-    printf -- '- script: scripts/mcp-test/run.sh\n\n'
-    printf '| check | required | status | description | evidence |\n'
-    printf '|---|---|---|---|---|\n'
-    cat "$ROWS"
-    printf '\n## Summary\n\n'
-    printf 'PASS=%s FAIL=%s BLOCKED=%s NOT_TESTED=%s\n' "$PASS_N" "$FAIL_N" "$BLOCKED_N" "$NOTTESTED_N"
-    if [ "$FAIL_N" -eq 0 ] && [ "$BLOCKED_N" -eq 0 ] && [ "$NOTTESTED_N" -eq 0 ] && [ "$PASS_N" -gt 0 ]; then
-        printf '\nRESULT: PASS (all required checks)\n'
-    else
-        printf '\nRESULT: FAIL/BLOCKED (required checks not all PASS)\n'
+
+write_report() {
+    {
+        printf '# Rusty MCP report — M1.1\n\n'
+        printf -- '- phase: m1\n'
+        printf -- '- app version: %s\n' "$APP_VERSION"
+        printf -- '- abi: %s\n' "$APP_ABI"
+        printf -- '- url: %s\n' "$URL"
+        printf -- '- timestamp: %s\n' "$TS"
+        printf -- '- client env: OpenCode (Acode Alpine)\n'
+        printf -- '- script: scripts/mcp-test/run.sh\n\n'
+        printf '| check | required | status | description | evidence |\n'
+        printf '|---|---|---|---|---|\n'
+        cat "$ROWS"
+        printf '\n## Summary\n\n'
+        printf 'PASS=%s FAIL=%s BLOCKED=%s NOT_TESTED=%s\n' "$PASS_N" "$FAIL_N" "$BLOCKED_N" "$NOTTESTED_N"
+        if [ "$FAIL_N" -eq 0 ] && [ "$BLOCKED_N" -eq 0 ] && [ "$NOTTESTED_N" -eq 0 ] && [ "$PASS_N" -gt 0 ]; then
+            printf '\nRESULT: PASS (all required checks)\n'
+        else
+            printf '\nRESULT: FAIL/BLOCKED (required checks not all PASS)\n'
+        fi
+        if [ -s "$RAW" ]; then
+            printf '\n## Raw failure evidence\n%s\n' "$(cat "$RAW")"
+        fi
+        printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m1.md)\n'
+        printf -- '- M1-16 in-app status screen shows last call/error; Copy report redacts token\n'
+        printf -- '- M1-17 toggle off closes the port; toggle on restarts on the same fixed port\n'
+        printf -- '- M1-18 agent keeps running while Rusty is in the foreground\n'
+        printf -- '- M1-19 screen-off 10-minute timer\n'
+        printf -- '- M1-20 app swiped away behavior documented\n'
+        printf -- '- M1-21 fixed port busy -> reselects and settings shows active port\n'
+        printf -- '- M1-22 env file mode 600 + exported token/token-only file; no token in report/log\n'
+        printf -- '- M1-23 two clients concurrently (should)\n'
+    } > "$REPORT"
+}
+
+write_report
+# --- M1-27 token-redaction self-check on the generated report ------------------------
+TOKEN_HITS=$(grep -F -c -- "$TOKEN" "$REPORT" 2>/dev/null || true)
+[ -n "$TOKEN_HITS" ] || TOKEN_HITS="0"
+if [ "$TOKEN_HITS" = "0" ]; then
+    record "M1-27" "token-redaction self-check on generated report" "PASS" "token occurrences=0"
+else
+    if command -v python3 >/dev/null 2>&1; then
+        TOKEN_VALUE="$TOKEN" python3 - "$REPORT" "$ROWS" "$RAW" <<'PY'
+import os, sys
+tok = os.environ.get("TOKEN_VALUE", "").encode()
+if tok:
+    for path in sys.argv[1:]:
+        try:
+            data = open(path, "rb").read()
+        except OSError:
+            continue
+        if tok in data:
+            open(path, "wb").write(data.replace(tok, b"[REDACTED]"))
+PY
     fi
-    if [ -s "$RAW" ]; then
-        printf '\n## Raw failure evidence\n%s\n' "$(cat "$RAW")"
-    fi
-    printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m1.md)\n'
-    printf -- '- M1-16 in-app status screen shows last call/error; Copy report redacts token\n'
-    printf -- '- M1-17 toggle off closes the port; toggle on restarts on the same fixed port\n'
-    printf -- '- M1-18 agent keeps running while Rusty is in the foreground\n'
-    printf -- '- M1-19 screen-off 10-minute timer\n'
-    printf -- '- M1-20 app swiped away behavior documented\n'
-    printf -- '- M1-21 fixed port busy -> reselects and settings shows active port\n'
-    printf -- '- M1-22 env file mode 600 + token exported; no token in report/log\n'
-    printf -- '- M1-23 two clients concurrently (should)\n'
-} > "$REPORT"
+    record "M1-27" "token-redaction self-check on generated report" "FAIL" "token occurrences=$TOKEN_HITS; redacted=$([ -f "$REPORT" ] && echo attempted || echo no)"
+fi
+write_report
 
 echo "report=$REPORT"
 echo "PASS=$PASS_N FAIL=$FAIL_N BLOCKED=$BLOCKED_N NOT_TESTED=$NOTTESTED_N"

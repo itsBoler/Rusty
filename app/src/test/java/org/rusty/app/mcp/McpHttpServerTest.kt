@@ -256,11 +256,110 @@ class McpHttpServerTest {
     }
 
     @Test
-    fun missingSessionIsRejected() {
+    fun missingSessionHeaderIs400ButUnknownSessionIs404() {
         val (_, port) = newServer()
-        val r = post(port, """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""")
-        assertEquals(400, r.code)
-        assertTrue(r.text.contains("Mcp-Session-Id"))
+        val missing = post(port, """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""")
+        assertEquals(400, missing.code)
+        assertTrue(missing.text.contains("Mcp-Session-Id"))
+
+        val unknown = post(
+            port,
+            """{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}""",
+            session = "bogus-session-id",
+        )
+        assertEquals(404, unknown.code)
+        assertTrue(unknown.text.contains("Mcp-Session-Id"))
+    }
+
+    @Test
+    fun expiredSessionIs404AndReinitializeWorks() {
+        var now = 0L
+        val store = McpStatusStore(clock = { now })
+        val server = McpHttpServer(
+            token = TOKEN,
+            appVersion = "0.3.1-m1",
+            abi = "arm64-v8a",
+            projects = { listOf(McpProject("hello", "terminal")) },
+            status = store,
+            fixedPort = 0,
+            clock = { now },
+        )
+        val port = server.start()
+        this.server = server
+        val (_, oldSession) = initialize(port)
+        assertTrue(oldSession.isNotEmpty())
+        now += McpHttpServer.SESSION_IDLE_TTL_MS + 1
+        val expired = call(port, oldSession, "tools/list")
+        assertEquals(404, expired.code)
+
+        val (reinit, newSession) = initialize(port)
+        assertEquals(200, reinit.code)
+        assertTrue(newSession.isNotEmpty())
+        assertNotEquals(oldSession, newSession)
+        assertEquals(200, call(port, newSession, "tools/call", """{"name":"list_projects","arguments":{}}""").code)
+    }
+
+    @Test
+    fun sessionSurvivesSevenMinutesIdleWhileAnotherClientIsActive() {
+        var now = 0L
+        val store = McpStatusStore(clock = { now })
+        val server = McpHttpServer(
+            token = TOKEN,
+            appVersion = "0.3.1-m1",
+            abi = "arm64-v8a",
+            projects = { listOf(McpProject("hello", "terminal")) },
+            status = store,
+            fixedPort = 0,
+            clock = { now },
+        )
+        val port = server.start()
+        this.server = server
+        val (_, idleSession) = initialize(port)
+        now += 7 * 60 * 1000L
+        val (_, activeSession) = initialize(port)
+        repeat(10) {
+            assertEquals(200, call(port, activeSession, "tools/list").code)
+            now += 10_000L
+        }
+        // The first client's session was idle >6 minutes while another client polled;
+        // it must not have been evicted.
+        val r = call(port, idleSession, "tools/call", """{"name":"list_projects","arguments":{}}""")
+        assertEquals(200, r.code)
+        assertTrue(r.text.contains("hello"))
+    }
+
+    @Test
+    fun sessionCapEvictsLeastRecentlyUsed() {
+        var now = 0L
+        val store = McpStatusStore(clock = { now })
+        val server = McpHttpServer(
+            token = TOKEN,
+            appVersion = "0.3.1-m1",
+            abi = "arm64-v8a",
+            projects = { listOf(McpProject("hello", "terminal")) },
+            status = store,
+            fixedPort = 0,
+            clock = { now },
+        )
+        val port = server.start()
+        this.server = server
+        var first = ""
+        var second = ""
+        for (i in 0 until McpHttpServer.MAX_SESSIONS) {
+            now += 1
+            val (_, s) = initialize(port)
+            if (i == 0) first = s
+            if (i == 1) second = s
+        }
+        now += 1
+        // Touch the oldest so it becomes most-recently used; second becomes the LRU.
+        assertEquals(200, call(port, first, "tools/list").code)
+        now += 1
+        val (_, newest) = initialize(port)
+        assertTrue(newest.isNotEmpty())
+        assertEquals(200, call(port, first, "tools/list").code)
+        assertEquals(404, call(port, second, "tools/list").code)
+        assertEquals(200, call(port, newest, "tools/list").code)
     }
 
     @Test
@@ -352,7 +451,7 @@ class McpHttpServerTest {
         conn.disconnect()
         assertTrue(code == 204 || code == 200)
         val after = call(port, session, "tools/list")
-        assertEquals(400, after.code)
+        assertEquals(404, after.code)
     }
 
     @Test

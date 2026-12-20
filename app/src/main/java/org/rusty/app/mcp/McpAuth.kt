@@ -36,7 +36,12 @@ object McpAuth {
         return token
     }
 
-    /** Ready-to-paste command for the Acode Alpine terminal (no clipboard helpers needed). */
+    /**
+     * Ready-to-paste command for the Acode Alpine terminal (no clipboard helpers needed).
+     * Writes the exported env file and a token-only file next to it (both mode 600) so
+     * OpenCode can use `{file:<path>}` without a literal token or server-env dependency.
+     */
     fun setupCommand(token: String): String =
-        "echo 'export RUSTY_MCP_TOKEN=$token' > ~/.rusty-mcp.env && chmod 600 ~/.rusty-mcp.env"
+        "echo 'export RUSTY_MCP_TOKEN=$token' > ~/.rusty-mcp.env && chmod 600 ~/.rusty-mcp.env" +
+            " && printf '%s' '$token' > ~/.rusty-mcp-token && chmod 600 ~/.rusty-mcp-token"
 }
