@@ -41,8 +41,17 @@ substitute. Paste the `scripts/mcp-test/run.sh m1` report and the in-app Copy re
 ```
 
 `{file:<absolute path>}` is verified against OpenCode 2.5.1 with the real token and
-server. The `~` form (`{file:~/.rusty-mcp-token}`) returned 401 in this environment, so
-use the absolute path shown (`/public/.rusty-mcp-token`).
+server. **Two constraints (both verified):**
+
+1. **Absolute path required:** `{file:~/.rusty-mcp-token}` returned 401 in this
+   environment; use `{file:/public/.rusty-mcp-token}`.
+2. **No trailing newline:** the token-only file must be written with `printf '%s'`
+   (not `echo`); OpenCode 2.5.1 does not strip a trailing newline and sends it in the
+   header, causing 401. The generated `~/.rusty-mcp-token` has length 43 and no newline/CR.
+
+M1-13 (`opencode mcp list`) polls for up to 20 seconds so a cold OpenCode service/location
+boot after Rusty restarts or the APK is replaced cannot produce a false FAIL; the report
+records `attempts=` and `wait=`.
 5. Verify `opencode --version` is 2.5.1 and run `opencode mcp list`: it must show
    `✓ rusty connected`. (`opencode mcp debug` is not a 2.5.1 subcommand; use `mcp list`
    and `/mcps`.)
