@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import java.io.File
+import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
 import org.rusty.app.toolchain.ToolchainManager
@@ -19,6 +20,7 @@ import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUp
 import org.rusty.app.ui.EditorScreen
 import org.rusty.app.ui.DiagnosticsScreen
+import org.rusty.app.ui.McpStatusScreen
 import org.rusty.app.ui.ProjectsScreen
 import org.rusty.app.ui.SettingsScreen
 import org.rusty.app.ui.ValidationScreen
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
         // phone-only user can inspect crashes via Diagnostics without adb.
         org.rusty.app.diagnostics.CrashStore.installUncaughtHandler(applicationContext)
         org.rusty.app.diagnostics.CrashStore.capturePreviousExits(applicationContext)
+        McpRuntime.ensureStartedIfEnabled(applicationContext)
         val validation = ValidationController(applicationContext)
         val projectManager = ProjectManager(File(applicationContext.filesDir, "projects"))
         val runner = ProjectRunnerController(applicationContext)
@@ -67,7 +70,11 @@ class MainActivity : ComponentActivity() {
                     when (screen) {
                         "validation" -> ValidationScreen(validation, onBack = { screen = "projects" })
                         "diagnostics" -> DiagnosticsScreen(onBack = { screen = "projects" })
-                        "settings" -> SettingsScreen(onBack = { screen = "projects" })
+                        "mcp" -> McpStatusScreen(onBack = { screen = "settings" })
+                        "settings" -> SettingsScreen(
+                            onBack = { screen = "projects" },
+                            onOpenMcp = { screen = "mcp" },
+                        )
                         "editor" -> {
                             val project = editing
                             if (project == null) {

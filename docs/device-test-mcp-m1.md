@@ -1,0 +1,87 @@
+# Device test checklist — MCP Phase M1
+
+**Build:** release-signed `rusty-v0.3.0-m1-arm64.apk` (or the tag built for this phase).
+**Device:** Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a.
+**Client environment:** OpenCode 2.5.1 inside the Alpine terminal of the Acode app (not
+Termux; read "Termux" in `mcp.md` as this environment).
+**Date:** ____________  **Result:** PASS / FAIL / NOT TESTED per row.
+
+Only a user-reported run on this device can be recorded as PASS; CI green is not a
+substitute. Paste the `scripts/mcp-test/run.sh m1` report and the in-app Copy report.
+
+## 0. Install and configure
+
+1. Install the M1 APK over the previous build (same release key; in-place).
+2. Open **Settings → AI access (MCP)**.
+   - [ ] MCP server shows **off** initially; **MCP active port** shows the fixed port
+     `8765` (not running).
+   - [ ] Token is masked; **Show** reveals it; **Copy token** works.
+   - [ ] **Copy setup command** copies exactly:
+     `echo 'export RUSTY_MCP_TOKEN=<token>' > ~/.rusty-mcp.env && chmod 600 ~/.rusty-mcp.env`
+     (paste it in Acode Alpine; no clipboard helper is needed inside Alpine).
+3. Paste the setup command in the Acode Alpine terminal, run `chmod 600 ~/.rusty-mcp.env`,
+   and confirm the file contains `export RUSTY_MCP_TOKEN=...` (source it in the shell
+   that starts OpenCode).
+4. Configure `~/.config/opencode/opencode.json` (V2 shape):
+   `mcp.servers.rusty` with `type: "remote"`, `url:
+   "http://127.0.0.1:8765/mcp"`, `protocol: "legacy"`, `oauth: false`,
+   `headers: {"Authorization": "Bearer {env:RUSTY_MCP_TOKEN}"}`.
+5. Verify `opencode --version` is 2.5.1 and run `opencode mcp list`: it must show
+   `✓ rusty connected`. (`opencode mcp debug` is not a 2.5.1 subcommand; use `mcp list`
+   and `/mcps`.)
+6. Enable **AI access (MCP)** in Rusty Settings while Rusty is open. The ongoing
+   notification "AI access active — MCP on 127.0.0.1" appears; Settings shows the active
+   port (8765 unless that port was busy).
+
+## 1. Script checks — `scripts/mcp-test/run.sh m1`
+
+Run in the Acode Alpine terminal:
+
+```sh
+. ~/.rusty-mcp.env
+sh scripts/mcp-test/run.sh m1
+```
+
+The script runs the 10-minute background timer at the end (`M1-15`); background Rusty
+(and optionally turn the screen off) when prompted. Paste the generated
+`mcp-report-m1-*.md`. Required automated checks:
+
+| ID | Check | Result |
+|---|---|---|
+| M1-01 | initialize + serverInfo + session, under 5 s | |
+| M1-02 | tools/list contains `list_projects`, under 5 s | |
+| M1-03 | tools/call `list_projects` returns projects | |
+| M1-04 | missing token → 401 | |
+| M1-05 | wrong token → clear 401, no OAuth challenge | |
+| M1-06 | bad Origin → 403 | |
+| M1-07 | GET `/mcp` → 405 | |
+| M1-08 | notification → 202 empty body | |
+| M1-09 | oversized request → 413 | |
+| M1-10 | unknown method `server/discover` → fast clean error (never hangs) | |
+| M1-11 | unknown path → fast clean 404 | |
+| M1-12 | missing/partial `Accept` tolerated | |
+| M1-13 | OpenCode 2.5.1 connects and lists tools | |
+| M1-14 | localhost reachable from Acode Alpine | |
+| M1-15 | 10-minute background timer passes | |
+
+## 2. Manual checks (not scriptable)
+
+| ID | Step | Expected | Result |
+|---|---|---|---|
+| M1-16 | While server is on, call `list_projects` from OpenCode/curl; open **Settings → MCP status / report**. | Status shows server on, active port, session/client, last tool call + duration; **Copy report** copies selectable text; the token is **not** in the report. | |
+| M1-17 | Toggle AI access **off**; run `curl` to `127.0.0.1:8765/mcp`. Toggle **on** again. | Off: connection refused/port released; on: server returns on the same fixed port 8765. | |
+| M1-18 | Switch to Rusty (foreground) and interact with the app while OpenCode/agent is running in Acode Alpine. | Agent keeps running (not suspended/killed); it can still call `list_projects` while Rusty is foreground. | |
+| M1-19 | Start the 10-minute timer, then turn the screen off. | Server stays reachable for 10 minutes; report/log shows no failed polls. | |
+| M1-20 | Swipe Rusty away from recents while enabled; relaunch. | Document what happened: service kept running or stopped; re-enabling/launch restores reachability; no crash. | |
+| M1-21 | Start another local process on port 8765 (or use a temporary test if possible), then enable MCP. | Server reselects a free port; Settings always shows the **active** port and notes fixed 8765 busy/reselected; OpenCode config uses the active port. | |
+| M1-22 | Inspect `~/.rusty-mcp.env` and Settings. | Mode 600; `RUSTY_MCP_TOKEN` is exported; token is not logged in the status/report/notification; token survives app restart (app-private storage). | |
+| M1-23 | Two clients (e.g. OpenCode plus a curl initialize) call `list_projects` concurrently (optional/should). | Both sessions work; no crash; status lists sessions. | |
+
+## 3. Pass criteria
+
+- All `must` automated checks (M1-01–M1-15) and manual checks (M1-16–M1-22) are **PASS**
+  on the device as reported by the user.
+- `M1-15` and `M1-19` are the required 10-minute timers; `M1-18` is the Acode/Alpine
+  foreground-agent check.
+- `M1-23` is `should`; if not run, list it as a known gap.
+- Stop after M1 and wait for review; do not start M2.

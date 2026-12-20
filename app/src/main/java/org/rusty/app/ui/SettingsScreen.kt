@@ -30,7 +30,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -39,6 +41,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.rusty.app.diagnostics.ResourceStats
+import org.rusty.app.mcp.McpAuth
+import org.rusty.app.mcp.McpRuntime
+import org.rusty.app.mcp.McpTokenStore
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.ToolchainProvisioner
@@ -50,9 +55,15 @@ import org.rusty.app.toolchain.WarmUpState
  * off the UI thread.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val mcpState by McpRuntime.status.state.collectAsState()
+    var mcpEnabled by remember { mutableStateOf(McpRuntime.isEnabled(context)) }
+    val mcpToken = remember { McpTokenStore.getOrCreate(context) }
+    var showToken by remember { mutableStateOf(false) }
+    var mcpNotice by remember { mutableStateOf("") }
     val provisioner = remember { ToolchainProvisioner(context) }
     val state by provisioner.state.collectAsState()
     val warming by WarmUpState.running.collectAsState()
@@ -201,6 +212,58 @@ fun SettingsScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Text("AI access (MCP)", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val next = !mcpEnabled
+                    mcpEnabled = next
+                    mcpNotice = if (next) "Starting MCP server…" else "Stopping MCP server…"
+                    McpRuntime.setEnabled(context, next)
+                }) { Text(if (mcpEnabled) "Disable AI access (MCP)" else "Enable AI access (MCP)") }
+                OutlinedButton(onClick = onOpenMcp) { Text("MCP status / report") }
+            }
+            val portLine = when {
+                mcpState.running && mcpState.port != null ->
+                    "port ${mcpState.port}" +
+                        if (mcpState.reselected) " (fixed ${mcpState.fixedPort} busy; reselected)" else " (fixed ${mcpState.fixedPort})"
+                mcpState.starting -> "starting… (fixed port ${mcpState.fixedPort})"
+                else -> "not running (fixed port ${mcpState.fixedPort})"
+            }
+            Info("MCP server", if (mcpState.running) "on" else if (mcpState.starting) "starting" else "off")
+            Info("MCP active port", portLine)
+            mcpState.error?.let {
+                Text("MCP error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "MCP token: " + if (showToken) mcpToken else "••••••••••••",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+                TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") }
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(mcpToken))
+                    mcpNotice = "Token copied"
+                }) { Text("Copy token") }
+            }
+            OutlinedButton(onClick = {
+                clipboard.setText(AnnotatedString(McpAuth.setupCommand(mcpToken)))
+                mcpNotice = "Setup command copied — paste it in the Acode Alpine terminal"
+            }) { Text("Copy setup command") }
+            if (mcpNotice.isNotEmpty()) {
+                Text(mcpNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                "The server listens only on 127.0.0.1. OpenCode 2.5.1 (Acode Alpine) config: " +
+                    "mcp.servers.rusty, type remote, protocol legacy, oauth false, " +
+                    "Authorization: Bearer {env:RUSTY_MCP_TOKEN}. Source ~/.rusty-mcp.env before " +
+                    "starting OpenCode; see docs/mcp/spikes/README.md.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()

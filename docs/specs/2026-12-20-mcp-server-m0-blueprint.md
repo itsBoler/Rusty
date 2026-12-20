@@ -4,8 +4,15 @@
 **Scope:** Phase M0 only — audit, blueprint, M1/M4 PoC specifications, test-kit design, spike plan. **No production code.**
 **Source plan:** [`mcp.md`](../../mcp.md)
 **Gate:** **M0 approved (2026-12-20)** for localhost HTTP transport, the token path,
-`:gfxshot` offscreen approach, and manual 3.1 cold start. **M1 is not started**; it waits
-for the token-delivery result to be reported and separately approved.
+`:gfxshot` offscreen approach, and manual 3.1 cold start. **M1 approved (2026-12-20)** with
+this scope only: foreground service + localhost HTTP + token, `list_projects`, test-kit
+skeleton (`run.sh m1`), in-app MCP status screen with Copy report, and a tagged APK.
+Checklist: `docs/device-test-mcp-m1.md`. Additions accepted: Settings **Copy setup
+command** (ready-to-paste exported token command for Acode Alpine, since no clipboard
+helpers exist there); unknown paths/probes (`server/discover`) return a fast clean error;
+default fixed port 8765, reselected only on conflict, active port always shown in
+Settings. Background-timer is a **must** M1 check and offscreen-readback is a **must** M4
+check. **M2 is not started.**
 **Client environment (confirmed):** OpenCode 2.5.1 inside the Alpine terminal of the Acode
 app (Alpine 3.21, aarch64, uid 0 in that environment) — read "Termux" in `mcp.md` as this
 environment. **Protocol (confirmed):** legacy `initialize` + `Mcp-Session-Id`, JSON
@@ -565,25 +572,22 @@ toolchain-bundle change; this is a real M3 dependency, not an M0 blocker.
 
 Prefixes: `M1-*`, `M2-*`, ...; `must` unless marked `should`. Minimum set:
 
-**M1 (transport/auth/status/client):** M1-01 initialize + serverInfo (must, <5 s);
-M1-02 tools/list contains `list_projects` (must, <5 s); M1-03 tools/call `list_projects`
-returns projects (must); M1-04 missing token 401 (must); M1-05 wrong token returns a
-clear 401 with no OAuth/WWW-Authenticate auth challenge confusion (must; verify the
-OpenCode UI/list does not send the user into OAuth); M1-06 bad Origin 403 (must); M1-07
-GET `/mcp` 405 (must); M1-08 notification returns 202 (must); M1-09 oversized request
-rejected (must); M1-10 unknown tool/method actionable error (must); M1-11 **OpenCode
-2.5.1 connects with the V2 `mcp.servers.rusty` config (`protocol: "legacy"`,
-`oauth:false`, `Authorization` from exported `{env:RUSTY_MCP_TOKEN}`) and lists
-`list_projects`** (`opencode mcp list` shows connected; must/manual; `opencode mcp debug`
-does not exist in 2.5.1); M1-12 **localhost is reachable from the Acode Alpine
-environment** (`curl`/script from Alpine; must); M1-13 **the agent keeps running while
-Rusty is in the foreground** (Acode/Alpine not suspended/killed; must/manual); M1-14
-server tolerates a missing or partial `Accept` header (must); M1-15 status screen shows
-last call/error and Copy report redacts token (must/manual cross-check); M1-16 disable
-toggle closes port (must/manual); M1-17 **background 10-min timer**
-(`background-timer.sh`; must/manual); M1-18 **screen-off 10-min timer** (must/manual);
-M1-19 app swiped-away behaviour documented (must/manual); M1-20 two clients initialize
-and call (should).
+**M1 (transport/auth/status/client):** IDs are canonical in
+`docs/device-test-mcp-m1.md` and `scripts/mcp-test/run.sh m1`:
+
+- Automated: M1-01 initialize + serverInfo + session (<5 s); M1-02 tools/list contains
+  `list_projects` (<5 s); M1-03 tools/call `list_projects` returns projects; M1-04
+  missing token 401; M1-05 wrong token clear 401 with no OAuth challenge; M1-06 bad
+  Origin 403; M1-07 GET `/mcp` 405; M1-08 notification 202 empty; M1-09 oversized 413;
+  M1-10 unknown method `server/discover` fast clean error; M1-11 unknown path fast 404;
+  M1-12 missing/partial `Accept` tolerated; M1-13 OpenCode 2.5.1 connects and lists
+  tools; M1-14 localhost reachable from Acode Alpine; M1-15 10-minute background timer.
+- Manual: M1-16 status screen shows call/error and Copy report redacts token; M1-17
+  toggle off closes port and on restarts on fixed port; M1-18 agent keeps running while
+  Rusty is foreground; M1-19 screen-off 10-minute timer; M1-20 app swiped-away behaviour
+  documented; M1-21 fixed port busy reselects and Settings shows active port; M1-22 env
+  file 600 + exported token, no token in report/log; M1-23 two clients (should).
+  `opencode mcp debug` does not exist in 2.5.1.
 
 **M2 (projects/files/UI):** M2-01 create/open/list/delete project (must); M2-02
 file_tree/read/write/create/rename/delete (must); M2-03 patch_file (must); M2-04 path
@@ -665,10 +669,16 @@ status screen on the physical arm64 device.
 4. `McpStatusStore`: in-memory ring buffer of sessions/calls/last error + report text.
 5. `McpTools`: registry with one tool `list_projects` calling `ProjectManager.list()`
    (returns names, kind, recent order where available).
-6. Settings UI: MCP section toggle, token reveal/copy, port, status summary, "MCP status"
-   screen with selectable text + Copy report.
+6. Settings UI: MCP section toggle, token reveal/copy, **Copy setup command**
+   (`echo 'export RUSTY_MCP_TOKEN=...' > ~/.rusty-mcp.env && chmod 600 ~/.rusty-mcp.env`),
+   active port always shown (fixed 8765, reselected only on bind conflict), status
+   summary, "MCP status" screen with selectable text + Copy report.
+   Unknown paths/probes (`server/discover`) return a fast clean error; wrong token is a
+   plain 401 without OAuth/WWW-Authenticate confusion.
 7. `scripts/mcp-test/run.sh` skeleton (M1 checks), `docs/device-test-mcp-m1.md`,
-   `docs/device-test-mcp-m1` report instructions.
+   `docs/device-test-mcp-m1` report instructions. Foreground service holds a partial wake
+   lock while enabled so the server stays reachable with the screen off; released on
+   disable/destroy.
 
 **OpenCode 2.5.1 setup (verify installed version; source of truth is `opencode --version`
 and the installed config/docs):**
