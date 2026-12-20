@@ -2,8 +2,10 @@
 
 **Status (2026-12-20):** M0 approved; **M1 APPROVED on `v0.3.1-m1`** — all 27 M1
 checks PASS on the physical device (see `docs/device-test-mcp-m1.md`). `v0.3.1-m1` is
-the M1 baseline. **M2: design and test plan only, awaiting approval** —
-`docs/specs/2026-12-20-mcp-server-m2-design.md`; no M2 production code yet.
+the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, two slices
+**M2a** (tag `v0.3.2-m2a`, no editor UI behavior changes) and **M2b** (tag
+`v0.3.3-m2b`, UI behavior); see `docs/specs/2026-12-20-mcp-server-m2-design.md`; no M2
+production code yet.
 
 ## 1. Goal
 
@@ -153,8 +155,13 @@ Do not start M2 until M1 is `PASS`.
 
 ### Phase M2 — Core Project and File Tools, Save/Run Split
 
-**Status:** design and test plan only — `docs/specs/2026-12-20-mcp-server-m2-design.md`;
-awaiting user approval; no production code yet.
+**Status:** **design APPROVED with amendments (2026-12-20)** —
+`docs/specs/2026-12-20-mcp-server-m2-design.md`. Policy A deletion (no extra guard; busy
+consistency check `project_busy` during build/run). Implementation split: **M2a**
+(project/file tools, status/auth logging, config writer, disk check; tag
+`v0.3.2-m2a`) then **M2b** (Save/Run split, watcher/reload, AI-active indicator; tag
+`v0.3.3-m2b`), each with its own gate/APK and a stop after each. No M2 production code
+yet; no M3 work.
 
 Tools:
 

@@ -1,6 +1,8 @@
 # Rusty MCP Server — Phase M2 Design and Test Plan
 
-**Status:** DESIGN ONLY — no production code; awaiting user approval before M2 implementation.
+**Status:** **APPROVED (2026-12-20) with amendments** — implementation split into two
+slices, **M2a** (no editor UI behavior changes) and **M2b** (editor UI behavior); no M2
+production code yet.
 **Date:** 2026-12-20
 **Baseline:** M1 APPROVED on `v0.3.1-m1` (all 27 M1 checks PASS; see `mcp.md` and
 `docs/device-test-mcp-m1.md`).
@@ -25,8 +27,28 @@ diagnostics tools, screenshots/frame stats, benchmarks. No locking for user-vs-A
 conflicts; AI wins; the human yields. No click simulation/Accessibility. No app-process
 split for MCP (it stays in the main process).
 
-**Open question for the user (do not decide alone):** deletion policy (§5). Everything
-else in this document is a recommendation for approval.
+**Deletion decision (resolved):** policy **A** — `delete_project` and `delete_file` are
+both in M2 with **no extra guard** (no `confirm` flag, no exact-name requirement, no
+human confirmation dialogs). Reason: the user uses git for recovery. A correctness
+check is still required: deleting or renaming something that is currently building or
+running fails with a clear error (`project_busy`), as specified in §5.
+
+**Implementation slices (approved 2026-12-20):** two slices, each with its own gate and
+tagged pre-release APK; stop after each slice:
+
+- **M2a — no editor UI behavior changes:** project tools (list/create/open/import/delete)
+  and file tools (tree/read/write/patch/create/rename/delete), shared app-scoped
+  `ProjectManager`, atomic temp+rename writes, strict UTF-8, limits/pagination,
+  structured errors, project-relative paths; status screen non-2xx method/path logging;
+  missing-vs-invalid token counts/timestamps; OpenCode config-writer helper; disk-vs-MCP
+  project-list check; cumulative `run.sh m2a` with negative tests; guided script for
+  any taps; tagged APK **`v0.3.2-m2a`**.
+- **M2b — editor UI behavior:** Save/Run split, unsaved marker, ~500 ms polling file
+  watcher + on-resume reload, dirty-buffer AI-wins reload (plus cheap “Restore my
+  version” if feasible per amendment 1), AI active indicator, cumulative `run.sh m2b`,
+  guided script; tagged APK **`v0.3.3-m2b`**.
+
+No M3 work; no scope beyond these lists.
 
 ---
 
@@ -140,12 +162,39 @@ When disk changes:
   **“reloaded from disk — unsaved edits discarded (file changed by AI/another app)”**.
   Do not show a blocking dialog and do not steal focus/keyboard. Preserve the current
   file selection and clamp cursor/scroll to valid positions; update the dirty marker.
+  **Amendment 1 — “Restore my version” (cheap, included in M2b):** while the replaced
+  disk version is still current (the file has not been saved/overwritten again) and
+  the user has not navigated away or restored, keep the discarded buffer text in a
+  local in-memory `remember` snapshot and show an inline `Restore my version` button in
+  the same notice. Tapping it puts the discarded text back into the editor buffer
+  (dirty, not saved) and hides the notice; it never saves to disk, never blocks, never
+  opens a dialog, and never delays or involves the MCP server/AI. If disk changes again,
+  the snapshot is replaced/cleared and AI wins again. This is local UI state only.
 - **File deleted externally:** keep editor open with a notice “file removed from disk”
   and a read-only/disabled Save state until the user picks another file; do not crash.
 - **File list changes:** AI create/rename/delete updates the dropdown on next poll;
   no focus change, no navigation, no screen takeover. If the open file was renamed
   externally, show the notice and keep the old path until the user selects the new one
   (or reload the renamed path if unambiguous).
+- **Delete/rename of the file open in the editor (amendment 3):** allowed (AI wins);
+  the watcher detects the missing/renamed path and shows the inline notice, updates the
+  file list, and leaves the editor open with Save disabled for the missing path; no
+  crash, no focus/keyboard change. If the open file is renamed within the same project,
+  the new path appears in the dropdown; the user can select it (no automatic focus).
+
+### Save/Run split (amendment 2 — confirmed in M2b)
+
+Two separate buttons, **Save** and **Run**:
+
+- **Save** writes the current buffer to disk atomically (does not build/run).
+- **Run** never saves the buffer; it builds from disk only. If the current buffer has
+  unsaved changes, a visible unsaved-changes marker (e.g. `● unsaved changes — not
+  included in Run`) is shown next to the buttons/status; Run proceeds with the last
+  saved bytes and the marker remains visible.
+- A clean buffer shows no marker; Save clears the marker on success; an external
+  reload resets the buffer to disk and clears the marker.
+- If a build/run is already active for the project, the existing single-run behavior
+  applies (M2a adds the busy consistency check; M2b does not change build/run logic).
 - **User Save race:** if the human saves a stale buffer before the watcher sees the AI
   write, the human’s save can overwrite the AI change (no locking; AI wins is not a
   lock). Document as a known race; watcher minimizes the window. If the watcher sees
@@ -225,24 +274,62 @@ The UI SAF import remains unchanged. A shared-path import can be added later if 
 
 ---
 
-## 5. Open question: deletion policy (user decision required)
+## 5. Deletion and destructive operations — decision: policy A
 
-`mcp.md` M2 lists `delete_project` and `delete_file`. The global decision says “no
-locking or safety mechanism for user-vs-AI conflicts; the AI wins.” Deletion is
-different: it is irreversible and can destroy work unrelated to a conflict. **Do not
-decide alone; choose one:**
+**Approved decision (2026-12-20): policy A.** `delete_project` and `delete_file` are
+both in M2 with **no extra safety guard**: no `confirm` flag, no exact-name requirement,
+no human confirmation dialog. Reason: the user uses git for recovery; this matches the
+“no locking or safety mechanism for user-vs-AI conflicts; AI wins” decision.
 
-| Option | Behavior | Pros | Cons |
-|---|---|---|---|
-| **A. Both in M2, no extra guard** | `delete_file` and `delete_project` execute immediately; protected files still cannot be deleted; path safety still applies. | Matches “no safety mechanism” and the scope list; simplest; agent can clean up. | An agent mistake deletes a project/source irreversibly; no undo (no trash). |
-| **B. Both in M2 with minimal machine guard** | Require explicit `confirm: true` and/or exact project name for `delete_project`; `delete_file` maybe no guard or `confirm:true` for existing non-empty file; still no interactive UI/lock. | Cheap, machine-readable, catches accidental calls; doesn’t require user interaction. | Agents must pass a flag; slightly more schema; not a true safety barrier. |
-| **C. `delete_file` in M2, `delete_project` later (M3/M6)** | File deletion allowed (source cleanup); project deletion deferred until a backup/trash policy exists. | Limits blast radius of the most destructive operation. | Deviates from the M2 tool list; `delete_project` acceptance deferred. |
+Still enforced (correctness rules, not safety guards):
 
-**Recommendation for discussion:** **B** is the smallest guard that still fits headless
-“no safety” (no prompt/lock, just an explicit argument), with `delete_project` requiring
-`confirm:true` and exact project name; if you prefer the literal scope/no-safety rule,
-choose **A**. **C** is safest but narrows M2. Tests for M2-05/M2-14 are conditional on
-this answer.
+- Protected files (`Cargo.toml`, `src/main.rs`, generated `src/lib.rs`) cannot be
+  deleted or renamed (`protected_file`).
+- Path safety applies to delete/rename exactly as to every other tool (no traversal,
+  absolute paths, or symlink escapes).
+- **Busy consistency check (required):** deleting or renaming something that is
+  currently **building or running** must fail with a clear machine error
+  `project_busy` and make no disk change. This covers:
+  - `delete_project` while any build/warm-up/run of that project is active;
+  - `rename_file` / `delete_file` while that project has an active build/warm-up or a
+    running terminal/`:gfx` program (the active job is using the project files);
+  - UI rename/delete of a project or file must apply the same domain check where the
+    shared domain layer knows about an active job.
+  “Active” means a cargo build/warm-up under `BuildForeground` for the project, a
+  terminal run process, or a graphics run in `:gfx` that has not stopped/exited.
+  `project_busy` includes a short reason/job kind in `details` (e.g.
+  `{"active":"build"}` / `{"active":"run"}` / `{"active":"graphics"}`); no token/absolute
+  paths. This requires a small shared **busy registry** in the domain/controllers
+  (UI runner and MCP share it; see §10 PoC). No confirmation prompt, no lock held after
+  the operation completes.
+- Deleting a project forgets its recent entry and removes its directory under
+  `projectsDir`; it never removes anything outside `projectsDir`; it does not delete
+  shared caches or toolchain.
+- Deleting/renaming a file that is open in the editor is allowed (AI wins); M2b's
+  watcher shows the inline missing/renamed-file notice and refreshes the file list
+  (§3).
+
+### 5.1 Edge cases and validation rules (must be specified and tested)
+
+- **Delete/rename a file open in the editor:** allowed; watcher detects; no crash/focus
+  change; notice + file list update (M2b manual check).
+- **Delete/rename/delete_project during build or run:** rejected with `project_busy`;
+  no disk change; test via M2a script while a build/run is active (or with the shared
+  busy registry fixture).
+- **Project names:** use existing `ProjectManager.sanitize` rules. **Short single-letter
+  names such as `g`, `i`, `o` are valid and must remain valid** (existing device
+  projects use them). Empty/whitespace-only names are rejected
+  (`invalid_argument`/`project_exists` as appropriate); leading digits get the existing
+  `p` prefix; name becomes the directory name; duplicates rejected. No new minimum
+  length.
+- **Path traversal / absolute paths / symlinks:** every tool rejects `..`/traversal,
+  absolute paths, NUL, and symlink escapes through `safeResolve`/canonical checks;
+  symlinks are never followed; errors `path_escape`/`invalid_path`/
+  `symlink_not_allowed`.
+- **Non-editable/protected paths:** `src/lib.rs` and arbitrary files rejected;
+  `Cargo.toml`/`src/main.rs` cannot be renamed/deleted.
+- **Oversized/invalid/binary files:** 1 MiB cap, strict UTF-8, binary reject; explicit
+  errors (§4).
 
 ---
 
@@ -260,7 +347,7 @@ this answer.
   `path_escape`, `symlink_not_allowed`, `project_not_found`, `project_exists`,
   `file_not_found`, `file_exists`, `not_editable`, `protected_file`, `not_a_file`,
   `not_a_directory`, `file_too_large`, `invalid_utf8`, `binary_file`, `no_match`,
-  `ambiguous_match`, `write_failed`, `import_invalid`, `unknown_tool`.
+  `ambiguous_match`, `write_failed`, `import_invalid`, `unknown_tool`, `project_busy`.
 - Paths are always project-relative; project names are validated/sanitized; no
   absolute `/data/...` paths in results or errors.
 - M2 file/project tools are synchronous and bounded; no job IDs needed (M3 adds jobs).
@@ -351,14 +438,14 @@ this answer.
 | `create_project` | `{name, template:"terminal"|"graphics_triangle"|"graphics_clear"}` | `{project:{name,kind}}`; sanitized name; reject existing |
 | `open_project` | `{name}` | `{project:{name,kind}}`; updates recent; no disk change |
 | `import_project` | `{name, files:{path:text}, assets?}` | copy/validate via `ProjectImporter` rules; reject existing; no SAF |
-| `delete_project` | `{name, confirm?}` | **policy Q1**; never deletes outside `projectsDir` |
+| `delete_project` | `{name}` | policy A: no guard/dialog; `project_busy` while building/running; never deletes outside `projectsDir` |
 | `file_tree` | `{project, offset?, limit?}` | paginated editable files + metadata |
 | `read_file` | `{project, path, offsetLine?, limitLines?}` | disk-only, exact line slice, pagination |
 | `write_file` | `{project, path, content}` | atomic full replace; requires existing editable file |
 | `patch_file` | `{project, path, old, new, replaceAll?}` | exact match; 0/ambiguous errors; atomic |
 | `create_file` | `{project, path, content?}` | new editable file; rejects existing |
-| `rename_file` | `{project, from, to}` | protected files rejected; atomic |
-| `delete_file` | `{project, path, confirm?}` | **policy Q1**; protected rejected |
+| `rename_file` | `{project, from, to}` | protected files rejected; `project_busy` while building/running; atomic |
+| `delete_file` | `{project, path}` | policy A: no guard/dialog; protected rejected; `project_busy` while building/running |
 
 ---
 
@@ -376,89 +463,116 @@ this answer.
 | R8 | Config writer breaks user's OpenCode config | Preserve keys, backup/atomic, `--check`, temp-HOME test, literal-token count 0 |
 | R9 | Non-2xx logging leaks token/body | Log method/path/status/code/message only; redaction test; token count 0 |
 | R10 | 404 observation recurs unnoticed | Add method/path logging; keep observation open; capture raw request/response |
-| R11 | Delete misuse (Q1) | User decision on guard; tests conditional on Q1 |
+| R11 | Delete misuse (policy A, no guard) | User accepted (git recovery); protected/path rules still apply; no confirmation dialogs |
 | R12 | AI active indicator flicker/stale | Session TTL 60 s + active call; manual check; report flag |
+| R13 | Busy consistency check missing race (delete/rename during build/run) | Shared domain busy registry across UI/MCP; PoC: build/run then delete/rename → `project_busy`; test no disk change |
+| R14 | “Restore my version” snapshot becomes stale/leaks memory | Keep only current-file snapshot while disk version unchanged; clear on disk change/navigation/restore; no server involvement; manual check |
+| R15 | Two slices drift (M2a/M2b) | Separate gates/tags `v0.3.2-m2a` and `v0.3.3-m2b`; cumulative `run.sh m2a`/`m2b`; no M2b UI changes in M2a |
+| R16 | Triggering “delete/rename during a build/run” from automated `run.sh m2a` without M3 build tools | Pre-M2a PoC: shared busy registry + deterministic domain/instrumentation fixture, and/or guided tap to start Run while script calls delete/rename; exact mechanism to be agreed before M2a code |
 
-**PoC list (before/with implementation):** (1) shared domain + atomic write + watcher
-reload on host/device; (2) patch exact-match/ambiguity/limits unit tests; (3) file_tree/
-read_file pagination/UTF-8/binary/size tests; (4) two-session concurrent write/read test;
-(5) UI Save/Run split + unsaved marker + AI-active + reload notice; (6) file-map
+**PoC list (before M2a code / during slices):** (1) **atomic temp-file + rename on
+app-private storage** (ext4/f2fs) with concurrent reader/writer, and leftover-temp
+cleanup; (2) shared domain + busy registry (UI/MCP) with build/run busy checks; (3)
+patch exact-match/ambiguity/limits unit tests; (4) file_tree/read_file pagination/
+UTF-8/binary/size tests; (5) two-session concurrent write/read test; (6) file-map
 import_project test; (7) status logging/auth counters/config-writer tests; (8)
-disk-vs-MCP project-list fixture test.
+disk-vs-MCP project-list fixture test; (9) M2b watcher/reload/dirty restore-version +
+Save/Run split UI checks; (10) delete/rename during build/run trigger for `run.sh m2a`
+without M3 build tools (busy-fixture vs guided Run tap) — settle before M2a code.
 
 ---
 
-## 11. Test plan (extends M1 kit; same gating rules)
+## 11. Test plan (two slices; extends M1 kit; same gating rules)
 
-### 11.1 Automated kit: cumulative `scripts/mcp-test/run.sh m2`
+### 11.1 Slice gates and tags
 
-- `run.sh m2` runs **all M1 checks + M2 checks** (cumulative), prints one line per check
-  `[PASS|FAIL|BLOCKED] <id>: ... (<evidence>)`, writes
-  `mcp-report-m2-<app-version>-<abi>-<timestamp>.md`, includes raw failure evidence
-  (token redacted), non-zero exit if any `must` FAIL/BLOCKED/NOT TESTED. M1 rows remain
-  must; M2 rows below are must unless marked should. `run.sh all` remains future.
-- Check IDs (proposed; final list in implementation PR):
+- **M2a** is implemented and released first (tag **`v0.3.2-m2a`**, prerelease). Gate:
+  all M1 + M2a `must` checks PASS on the arm64 device as reported by the user; stop and
+  wait for review/approval before starting M2b.
+- **M2b** is implemented and released second (tag **`v0.3.3-m2b`**, prerelease). Gate:
+  all M1 + M2a + M2b `must` checks PASS on the arm64 device as reported by the user;
+  stop before M3.
+- Each slice ships its own device checklist (`docs/device-test-mcp-m2a.md`,
+  `docs/device-test-mcp-m2b.md`) and report files; status per check is
+  `PASS` / `FAIL` / `BLOCKED` / `NOT TESTED`. Device PASS only from the user's reported
+  runs; CI green is never a substitute. No M3 work.
+- `run.sh m2a` runs **all M1 checks + M2a checks** (cumulative); `run.sh m2b` runs
+  **all M1 + M2a + M2b checks** (cumulative). Reports:
+  `mcp-report-m2a-<app-version>-<abi>-<timestamp>.md` and
+  `mcp-report-m2b-<app-version>-<abi>-<timestamp>.md`; one line per check
+  `[PASS|FAIL|BLOCKED] <id>: ... (<evidence>)`; raw failure evidence (token redacted);
+  non-zero exit if any `must` FAIL/BLOCKED/NOT TESTED. A check that passes on curl but
+  fails through OpenCode is **FAIL**.
 
-| ID | Check | Must? |
-|---|---|---|
-| M2-01 | `list_projects` returns disk projects; create/open/delete transitions reflected | must |
-| M2-02 | `create_project` terminal + graphics templates; existing name rejected | must |
-| M2-03 | `open_project` marks recent/returns kind; missing project error | must |
-| M2-04 | `import_project` file-map copy validates/runs layout; existing rejected; workspace/path-dep rejected | must |
-| M2-05 | `delete_project` policy per Q1 (exact behavior tested) | must (Q1) |
-| M2-06 | `file_tree` lists editable files, excludes target/.git/.cargo/.rusty-*; pagination | must |
-| M2-07 | `read_file` returns disk content only; line pagination/limits | must |
-| M2-08 | `write_file` atomic replace; read-back matches; missing file error | must |
-| M2-09 | `patch_file` exact match success; rest unchanged | must |
-| M2-10 | `patch_file` zero matches → `no_match` | must |
-| M2-11 | `patch_file` multiple matches → `ambiguous_match` unless `replaceAll:true` | must |
-| M2-12 | `create_file` new empty/content; existing → `file_exists` | must |
-| M2-13 | `rename_file` works; protected files rejected; target exists rejected | must |
-| M2-14 | `delete_file` policy per Q1; protected files rejected | must (Q1) |
-| M2-15 | path traversal (`..`, nested `a/../..`) rejected | must |
-| M2-16 | absolute paths and outside paths rejected | must |
-| M2-17 | symlink escape rejected / not followed | must |
-| M2-18 | oversized file (>1 MiB) read/write/patch rejected | must |
-| M2-19 | invalid UTF-8 and binary files rejected | must |
-| M2-20 | concurrent edits from two sessions: last-write-wins, no torn file, both sessions work | must |
-| M2-21 | non-editable path (`src/lib.rs`, arbitrary file) rejected | must |
-| M2-22 | `read_file` output cap/pagination (`truncated`, `nextOffsetLine`) | must |
-| M2-23 | `file_tree` pagination/limits (`truncated`, `nextOffset`) | must |
-| M2-24 | disk-vs-MCP project-list consistency (create/delete + fixture) | must |
-| M2-25 | status screen logs method/path for 404 and other non-2xx; no token | must |
-| M2-26 | missing vs invalid token counts/timestamps; report no token | must |
-| M2-27 | config-writer helper writes file-based config, preserves keys, 0 literal token | must |
-| M2-28 | token-redaction self-check on M2 report | must |
-| M2-29 | M1 regression suite (all M1 checks in cumulative m2 run) | must |
+### 11.2 Automated checks (`run.sh m2a` / `run.sh m2b`)
 
-- Negative tests mandatory: path traversal, absolute paths, symlinks, oversized files,
-  invalid UTF-8, binary, ambiguous patch, two-session concurrent edits, wrong/missing
-  token (M1).
-- A check that passes on curl but fails through OpenCode is **FAIL**.
+| ID | Slice | Check | Must? |
+|---|---|---|---|
+| M1-01..M1-27 | cumulative | All M1 checks (v0.3.1-m1 baseline) re-run as regression; M1-26 remains automated OpenCode tool call | must |
+| M2-01 | M2a | `list_projects` returns disk projects; create/open/delete transitions reflected | must |
+| M2-02 | M2a | `create_project` terminal + graphics templates; duplicate rejected | must |
+| M2-03 | M2a | `open_project` marks recent/returns kind; missing project error | must |
+| M2-04 | M2a | `import_project` file-map copy validates/layout; existing rejected; workspace/path-dep rejected | must |
+| M2-05 | M2a | `delete_project` policy A: executes immediately (no confirm flag/dialog), forgets recent; protected/outside impossible | must |
+| M2-06 | M2a | `file_tree` lists editable files, excludes target/.git/.cargo/.rusty-*/temp; pagination | must |
+| M2-07 | M2a | `read_file` returns disk content only; line pagination/limits | must |
+| M2-08 | M2a | `write_file` atomic replace; read-back matches; missing file error | must |
+| M2-09 | M2a | `patch_file` exact match success; rest unchanged | must |
+| M2-10 | M2a | `patch_file` zero matches → `no_match` | must |
+| M2-11 | M2a | `patch_file` multiple matches → `ambiguous_match` unless `replaceAll:true` | must |
+| M2-12 | M2a | `create_file` new empty/content; existing → `file_exists` | must |
+| M2-13 | M2a | `rename_file` works; protected files rejected; target exists rejected | must |
+| M2-14 | M2a | `delete_file` policy A: executes immediately (no confirm flag/dialog); protected files rejected | must |
+| M2-15 | M2a | path traversal (`..`, nested `a/../..`) rejected | must |
+| M2-16 | M2a | absolute paths and outside paths rejected | must |
+| M2-17 | M2a | symlink escape rejected / not followed | must |
+| M2-18 | M2a | oversized file (>1 MiB) read/write/patch rejected | must |
+| M2-19 | M2a | invalid UTF-8 and binary files rejected | must |
+| M2-20 | M2a | concurrent edits from two sessions: last-write-wins, no torn file, both sessions work | must |
+| M2-21 | M2a | non-editable path (`src/lib.rs`, arbitrary file) rejected | must |
+| M2-22 | M2a | `read_file` output cap/pagination (`truncated`, `nextOffsetLine`) | must |
+| M2-23 | M2a | `file_tree` pagination/limits (`truncated`, `nextOffset`) | must |
+| M2-24 | M2a | disk-vs-MCP project-list consistency (create/delete transitions + domain fixture) | must |
+| M2-25 | M2a | status screen logs method/path for 404 and other non-2xx; no token | must |
+| M2-26 | M2a | missing vs invalid token counts/timestamps; report no token | must |
+| M2-27 | M2a | config-writer helper writes file-based config, preserves keys, 0 literal token, absolute path/no newline | must |
+| M2-28 | M2a | token-redaction self-check on generated M2 report | must |
+| M2-29 | M2a | busy consistency: `delete_project`/`rename_file`/`delete_file` while project is building or running → `project_busy`, no disk change | must |
+| M2-30 | M2a | project name validation: short names `g`, `i`, `o` valid; empty/whitespace rejected; duplicate rejected | must |
+| M2-31 | M2a | guided M2a UI check: status screen shows non-2xx method/path + missing/invalid token counts; Copy report | must/manual |
+| M2-32 | M2b | editor reloads when AI edits the open file (~500 ms polling + on-resume) | must/manual |
+| M2-33 | M2b | dirty-buffer AI-wins reload + inline notice (no dialog/focus) + “Restore my version” snapshot if disk version unchanged | must/manual |
+| M2-34 | M2b | Save/Run split: Run never saves, builds from disk; unsaved marker visible and not included | must/manual |
+| M2-35 | M2b | “AI active” indicator per live session (60 s tail) + active tool call, non-blocking | must/manual |
+| M2-36 | M2b | no focus/keyboard/screen takeover while AI creates/edits/renames/deletes | must/manual |
+| M2-37 | M2b | project tree/dropdown updates on AI create/rename/delete; delete/rename of open file notice + list update | must/manual |
 
-### 11.2 Guided UI script (manual, style of `manual-m1.sh`)
+- Negative tests mandatory in M2a: path traversal, absolute paths, symlinks, oversized
+  files, invalid UTF-8/binary, ambiguous patch, two-session concurrent edits, delete/
+  rename during build/run (`project_busy`), wrong/missing token (M1). M2b adds manual
+  focus/keyboard/reload/unsaved checks.
 
-Add `scripts/mcp-test/manual-m2.sh` (POSIX/busybox, no jq, no token in report): the
-script performs MCP file/project operations itself (via token file, never printing it)
-and prints short `TAP NOW:` / `LOOK NOW:` prompts; the user only taps or looks (no
-multi-line typing/helper processes). It records PASS/FAIL from user visual confirmation
-or reports “USER VISUAL REQUIRED” for the final report; user replies PASS/FAIL per row.
+### 11.3 Guided scripts (style of `manual-m1.sh`; user only taps or looks)
 
-Rows: M2-30 editor reload when AI edits open file (script writes marker via
-`write_file`; user sees reload); M2-31 dirty-buffer AI-wins notice (script edits while
-user has unsaved text; notice appears, no dialog/focus change); M2-32 Save vs Run split
-+ unsaved marker (user edits without Save, taps Run; build uses disk; marker shows
-unsaved not included); M2-33 AI active indicator while session live; M2-34 no focus/
-keyboard/screen takeover while AI creates/edits/renames/deletes; M2-35 project tree
-updates in UI. Report file `mcp-manual-m2-<timestamp>.md`.
+- **`scripts/mcp-test/manual-m2a.sh`** (POSIX/busybox, no jq, no token in report):
+  performs non-2xx/auth requests and prompts the user to open Settings → MCP status /
+  report, check the new non-2xx method/path rows and missing/invalid token counts, tap
+  Copy report and paste until `END`; verifies sections and token redaction. Covers
+  M2-31; other M2a checks are automated by `run.sh m2a`.
+- **`scripts/mcp-test/manual-m2b.sh`**: script performs MCP file operations itself
+  (reads token file internally, never prints it), prints short `TAP NOW:` / `LOOK NOW:`
+  prompts and polls where possible; user only taps/looks, no multi-line typing/helper
+  processes. Covers M2-32..M2-37: editor reload while AI edits open file; dirty-buffer
+  notice + Restore my version; Save vs Run split and unsaved marker; AI-active
+  indicator; no focus/keyboard/screen takeover; project tree updates and open-file
+  delete/rename notice. Writes `mcp-manual-m2b-<timestamp>.md`.
 
-### 11.3 Manual device checklist + APK
+### 11.4 Device checklists and APKs
 
-- `docs/device-test-mcp-m2.md` (same style as M1): install, enable MCP, run `run.sh m2`
-  (cumulative), run guided UI script, record PASS/FAIL/NOT TESTED, paste reports.
-- One tagged signed APK for M2 (proposed tag **`v0.3.2-m2`**, prerelease true, based on
-  `v0.3.1-m1` baseline; final tag decided at release). Every report states app version
-  and ABI; device PASS only from the user's reported run; CI green is not a substitute.
-- Gate: all M2 `must` checks PASS on arm64 device before M3; known gaps listed
-  explicitly and approved by user. No M2 production code before this design is
-  approved.
+- **M2a:** `docs/device-test-mcp-m2a.md`, release `v0.3.2-m2a` (signed prerelease APK),
+  `run.sh m2a` + `manual-m2a.sh`; stop after device run.
+- **M2b:** `docs/device-test-mcp-m2b.md`, release `v0.3.3-m2b` (signed prerelease APK),
+  `run.sh m2b` + `manual-m2b.sh`; stop after device run.
+- Each report states app version and ABI; device PASS only from the user's reported
+  runs; known gaps listed explicitly and approved by the user. No M2 production code
+  before this design is approved; no M3 work during M2.
