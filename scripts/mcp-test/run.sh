@@ -331,16 +331,35 @@ else
 fi
 
 # --- M1-13 OpenCode connects and lists tools ----------------------------------------
+# Poll for up to 20 seconds: a cold OpenCode background service/location boot can take
+# a few seconds to reconnect after Rusty restarts or the APK is replaced.
 if command -v opencode >/dev/null 2>&1; then
     OC_VER=$(opencode --version 2>/dev/null | head -n1)
-    OC_LIST=$(opencode mcp list 2>&1 || true)
-    # Strip ANSI escapes if any, then look for a connected rusty line.
-    OC_CLEAN=$(printf '%s' "$OC_LIST" | sed 's/\x1b\[[0-9;]*m//g')
-    if printf '%s' "$OC_CLEAN" | grep -q 'rusty' && printf '%s' "$OC_CLEAN" | grep -q 'connected'; then
-        record "M1-13" "OpenCode 2.5.1 connects and lists tools" "PASS" "version=$OC_VER rusty-connected=yes"
+    OC_CLEAN=""
+    OC_OK=0
+    OC_ATTEMPTS=0
+    OC_START=$(date +%s 2>/dev/null || echo 0)
+    OC_DEADLINE=$((OC_START + 20))
+    while :; do
+        OC_ATTEMPTS=$((OC_ATTEMPTS + 1))
+        OC_LIST=$(opencode mcp list 2>&1 || true)
+        # Strip ANSI escapes if any, then look for a connected rusty line.
+        OC_CLEAN=$(printf '%s' "$OC_LIST" | sed 's/\x1b\[[0-9;]*m//g')
+        if printf '%s' "$OC_CLEAN" | grep -q 'rusty' && printf '%s' "$OC_CLEAN" | grep -q 'connected'; then
+            OC_OK=1
+            break
+        fi
+        NOW=$(date +%s 2>/dev/null || echo 0)
+        if [ "$NOW" -ge "$OC_DEADLINE" ] || [ "$OC_ATTEMPTS" -ge 20 ]; then break; fi
+        sleep 1
+    done
+    OC_WAIT=$(( $(date +%s 2>/dev/null || echo 0) - OC_START ))
+    [ "$OC_WAIT" -ge 0 ] || OC_WAIT=0
+    if [ "$OC_OK" = "1" ]; then
+        record "M1-13" "OpenCode 2.5.1 connects and lists tools" "PASS" "version=$OC_VER rusty-connected=yes attempts=$OC_ATTEMPTS wait=${OC_WAIT}s"
     else
-        record "M1-13" "OpenCode 2.5.1 connects and lists tools" "FAIL" "version=${OC_VER:-unknown} rusty-connected=no"
-        raw_failure "M1-13" "opencode mcp list" "$OC_CLEAN"
+        record "M1-13" "OpenCode 2.5.1 connects and lists tools" "FAIL" "version=${OC_VER:-unknown} rusty-connected=no attempts=$OC_ATTEMPTS wait=${OC_WAIT}s"
+        raw_failure "M1-13" "opencode mcp list (20s retry window)" "$OC_CLEAN"
     fi
 else
     record "M1-13" "OpenCode 2.5.1 connects and lists tools" "BLOCKED" "opencode-not-found"
@@ -476,7 +495,8 @@ write_report() {
         printf -- '- url: %s\n' "$URL"
         printf -- '- timestamp: %s\n' "$TS"
         printf -- '- client env: OpenCode (Acode Alpine)\n'
-        printf -- '- script: scripts/mcp-test/run.sh\n\n'
+        printf -- '- script: scripts/mcp-test/run.sh\n'
+        printf -- '- regression note: M1-13 polls opencode mcp list up to 20s for a cold OpenCode service/location boot\n\n'
         printf '| check | required | status | description | evidence |\n'
         printf '|---|---|---|---|---|\n'
         cat "$ROWS"
