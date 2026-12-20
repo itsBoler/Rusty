@@ -141,7 +141,7 @@ has_header() {
 post_json "/mcp" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"OpenCode","version":"2.5.1"}}}' "$TOKEN" "application/json, text/event-stream" "-"
 SESSION=$(session_header)
 APP_VERSION=$(printf '%s' "$HTTP_BODY" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-APP_ABI=$(printf '%s' "$HTTP_BODY" | sed -n 's/.*"org\.rusty\/abi"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+APP_ABI=$(printf '%s' "$HTTP_BODY" | tr -d '\\' | sed -n 's/.*"org\.rusty\/abi"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$APP_VERSION" ] || APP_VERSION="unknown"
 [ -n "$APP_ABI" ] || APP_ABI="unknown"
 if [ "$HTTP_CODE" = "200" ] && printf '%s' "$HTTP_BODY" | grep -q '"protocolVersion"' && printf '%s' "$HTTP_BODY" | grep -q '"serverInfo"' && [ -n "$SESSION" ]; then
