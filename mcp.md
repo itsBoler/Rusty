@@ -1,5 +1,10 @@
 # Rusty MCP Server — Phased Plan
 
+**Status (2026-12-20):** M0 approved; **M1 APPROVED on `v0.3.1-m1`** — all 27 M1
+checks PASS on the physical device (see `docs/device-test-mcp-m1.md`). `v0.3.1-m1` is
+the M1 baseline. **M2: design and test plan only, awaiting approval** —
+`docs/specs/2026-12-20-mcp-server-m2-design.md`; no M2 production code yet.
+
 ## 1. Goal
 
 Let a local AI agent (running in Termux or any local agent on the same phone) use Rusty through MCP tools.
@@ -143,7 +148,13 @@ Deliver a standalone engineering document covering:
 
 Do not start M2 until M1 is `PASS`.
 
+**M1 status (2026-12-20): APPROVED — all 27 checks PASS on `v0.3.1-m1`.** M1 is done;
+`v0.3.1-m1` is the baseline. M2 starts with design only.
+
 ### Phase M2 — Core Project and File Tools, Save/Run Split
+
+**Status:** design and test plan only — `docs/specs/2026-12-20-mcp-server-m2-design.md`;
+awaiting user approval; no production code yet.
 
 Tools:
 
