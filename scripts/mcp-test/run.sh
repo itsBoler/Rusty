@@ -415,24 +415,37 @@ IDLE_SESSION=""
 post_json "/mcp" '{"jsonrpc":"2.0","id":27,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"rusty-mcp-test-idle","version":"0.1"}}}' "$TOKEN" "application/json" "-"
 if [ "$HTTP_CODE" = "200" ]; then IDLE_SESSION=$(session_header); fi
 
-# --- M1-15 10-minute background timer (polls tools/call, not only initialize) -------
+# --- M1-15 10-minute background timer + M1-19 screen-off confirmation ---------------
 BG_MIN="${RUSTY_MCP_BG_MINUTES:-10}"
 BG_OK=0
+BG_POLL_CLEAN=0
 if [ "$BG_MIN" = "0" ]; then
     record "M1-15" "10-minute background tool-call timer" "NOT TESTED" "skipped via RUSTY_MCP_BG_MINUTES=0"
+    record "M1-19" "screen-off 10-minute timer" "NOT TESTED" "skipped via RUSTY_MCP_BG_MINUTES=0"
 else
-    echo "M1-15: background Rusty (and optionally turn the screen off) now; polling tools/call for ${BG_MIN} min..."
+    echo "M1-15: turn the screen OFF now and leave it for ${BG_MIN} minutes; polling tools/call every 10 s..."
     sleep 3
     BG_LOG="$TMP/bg.log"
     export RUSTY_MCP_URL RUSTY_MCP_TOKEN
     if sh "$ROOT/docs/mcp/spikes/background-timer.sh" "$BG_MIN" 10 background > "$BG_LOG" 2>&1; then
         BG_OK=1
+        BG_POLL_CLEAN=1
         BG_SUM=$(tail -n1 "$BG_LOG")
         record "M1-15" "10-minute background tool-call timer" "PASS" "${BG_SUM:-exit=0}"
     else
         BG_SUM=$(tail -n1 "$BG_LOG")
         record "M1-15" "10-minute background tool-call timer" "FAIL" "${BG_SUM:-exit=1}"
         raw_failure "M1-15" "background-timer.sh ${BG_MIN} 10 background" "$(cat "$BG_LOG" 2>/dev/null || true)"
+    fi
+    printf 'M1-19: Was the screen off for the whole %s minutes? y/n: ' "$BG_MIN"
+    SCREEN_OFF_ANSWER=""
+    read -r SCREEN_OFF_ANSWER || SCREEN_OFF_ANSWER=""
+    SCREEN_OFF_ANSWER=$(printf '%s' "$SCREEN_OFF_ANSWER" | tr -d ' \r\n' | tr 'YN' 'yn')
+    if [ "$BG_POLL_CLEAN" = "1" ] && [ "$SCREEN_OFF_ANSWER" = "y" ]; then
+        record "M1-19" "screen-off 10-minute timer" "PASS" "poll clean; user-confirmed screen off=y (${BG_MIN} min)"
+    else
+        record "M1-19" "screen-off 10-minute timer" "FAIL" "poll_clean=$BG_POLL_CLEAN user-confirmed=${SCREEN_OFF_ANSWER:-none} (${BG_MIN} min)"
+        raw_failure "M1-19" "screen-off confirmation" "poll_clean=$BG_POLL_CLEAN user-confirmed=${SCREEN_OFF_ANSWER:-none}"
     fi
 fi
 
@@ -514,7 +527,6 @@ write_report() {
         printf -- '- M1-16 in-app status screen shows last call/error; Copy report redacts token\n'
         printf -- '- M1-17 toggle off closes the port; toggle on restarts on the same fixed port\n'
         printf -- '- M1-18 agent keeps running while Rusty is in the foreground\n'
-        printf -- '- M1-19 screen-off 10-minute timer\n'
         printf -- '- M1-20 app swiped away behavior documented\n'
         printf -- '- M1-21 fixed port busy -> reselects and settings shows active port\n'
         printf -- '- M1-22 env file mode 600 + exported token/token-only file; no token in report/log\n'
