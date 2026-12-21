@@ -247,8 +247,11 @@ def main():
             print("ok")
             return 0
         code = (sc or {}).get("error", {}).get("code") if isinstance(sc, dict) else None
+        # Always exit 0: callers capture the printed code and use `|| echo error` only
+        # for process/connection failures. Returning 1 here used to append a second
+        # line ("error") to the captured value and make M2-29L look FAIL.
         print(code or str(err).split(":", 1)[0] or "error")
-        return 1
+        return 0
     if cmd == "create":
         return tool_out(cli, "create_project", {"name": sys.argv[2], "template": "terminal"})
     if cmd == "write":

@@ -2,6 +2,9 @@ package org.rusty.app.mcp
 
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Shared MCP state/controls. The service and Settings/status screen run in the main process,
@@ -13,6 +16,19 @@ object McpRuntime {
     private const val KEY_ENABLED = "enabled"
 
     val status = McpStatusStore(fixedPort = McpHttpServer.DEFAULT_PORT)
+
+    // Test-only endpoints (/test/fixture, /test/status) are OFF by default and reset on
+    // every service/app restart. Never persisted.
+    private val _testMode = MutableStateFlow(false)
+    val testMode: StateFlow<Boolean> = _testMode.asStateFlow()
+
+    fun setTestMode(enabled: Boolean) {
+        _testMode.value = enabled
+    }
+
+    fun resetTestMode() {
+        _testMode.value = false
+    }
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
@@ -26,6 +42,7 @@ object McpRuntime {
             startService(context)
         } else {
             stopService(context)
+            resetTestMode()
             status.serverStopped()
         }
     }

@@ -97,4 +97,25 @@ class McpStatusStoreTest {
         assertFalse(report.contains("tok_"))
     }
 
+    @Test
+    fun aiActiveIndicatorUsesActiveCallsAndSessionTtl() {
+        var now = 10_000L
+        val store = McpStatusStore(clock = { now })
+        assertFalse(store.isAiActive())
+        store.sessionOpened("s1", "OpenCode", "2.5.1")
+        assertTrue(store.hasActiveSession())
+        assertTrue(store.isAiActive())
+        store.callStarted("write_file")
+        assertTrue(store.isAiActive())
+        assertTrue(store.reportText("0.3.3-m2b", "arm64-v8a").contains("active tool calls: 1 (write_file)"))
+        store.callFinished("write_file")
+        assertFalse(store.activeCalls.value.isNotEmpty())
+        now += 60_001L
+        assertFalse(store.hasActiveSession())
+        assertFalse(store.isAiActive())
+        store.callStarted("list_projects")
+        assertTrue("an active tool call keeps the indicator on", store.isAiActive())
+        store.callFinished("list_projects")
+    }
+
 }

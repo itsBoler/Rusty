@@ -5,10 +5,11 @@ checks PASS on the physical device (see `docs/device-test-mcp-m1.md`). `v0.3.1-m
 the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, two slices
 **M2a** (tag `v0.3.2-m2a`, no editor UI behavior changes) and **M2b** (tag
 `v0.3.3-m2b`, UI behavior); see `docs/specs/2026-12-20-mcp-server-m2-design.md`.
-**M2a implemented, awaiting device verification on `v0.3.2-m2a`** (project/file tools,
-shared domain, busy consistency, status/auth logging, config writer, disk check,
-cumulative `run.sh m2a` + `manual-m2a.sh`; see `docs/device-test-mcp-m2a.md`); **M2b not
-started**.
+**M2a APPROVED on `v0.3.2-m2a`** (run report `PASS=51 FAIL=0 BLOCKED=0 NOT_TESTED=0`;
+manual M2-31/M2-29L PASS; see `docs/device-test-mcp-m2a.md`). **M2b implemented, awaiting
+device verification on `v0.3.3-m2b`** (Save/Run split, watcher/reload, dirty-buffer
+AI-wins + Restore my version, AI-active indicator, test-mode fixture hardening,
+cumulative `run.sh m2b` + one-pass `manual-m2b.sh`; see `docs/device-test-mcp-m2b.md`).
 
 ## 1. Goal
 
@@ -165,12 +166,20 @@ consistency check `project_busy` during build/run). Implementation split: **M2a*
 `v0.3.2-m2a`) then **M2b** (Save/Run split, watcher/reload, AI-active indicator; tag
 `v0.3.3-m2b`), each with its own gate/APK and a stop after each.
 
-**M2a implementation status (2026-12-20):** code + `run.sh m2a` + `manual-m2a.sh` +
-checklist complete; awaiting device verification on `v0.3.2-m2a`
-(`docs/device-test-mcp-m2a.md`). M2a has no editor UI behavior changes; SAF importer
+**M2a status (2026-12-21): APPROVED on `v0.3.2-m2a`** (automated PASS=51, manual
+M2-31/M2-29L PASS after fixing the manual harness error_code exit code; carried M1
+manual rows M1-16/17/18/20/21/23 were not re-verified on v0.3.2-m2a). SAF importer
 behavior unchanged (`ProjectImporterTest` 10 tests before/after). The unreproduced M1 404
-observation remains open; non-2xx method/path logging will capture it if it recurs.
-**M2b not started**; no M3 work.
+observation remains open; non-2xx method/path logging captures it if it recurs.
+
+**M2b status (2026-12-21): implemented, awaiting device verification on `v0.3.3-m2b`.**
+Includes MCP test mode switch (OFF by default, auto-off on service/app restart; test
+routes return unknown-path 404 when OFF), Save/Run split, unsaved marker, ~500 ms
+polling watcher + on-resume reload, dirty-buffer AI-wins reload + inline notice +
+Restore my version, AI-active indicator, tree/dropdown/open-file notices; cumulative
+`run.sh m2b` with test-mode TAPs and must checks M2-38..M2-40; one-pass
+`manual-m2b.sh` re-verifying carried M1 manual rows, M2-29L, M2-31 and M2-32..M2-37.
+**No M3 work.**
 
 Tools:
 

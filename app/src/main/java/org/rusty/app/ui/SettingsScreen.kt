@@ -18,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +61,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val mcpState by McpRuntime.status.state.collectAsState()
+    val mcpTestMode by McpRuntime.testMode.collectAsState()
     var mcpEnabled by remember { mutableStateOf(McpRuntime.isEnabled(context)) }
     val mcpToken = remember { McpTokenStore.getOrCreate(context) }
     var showToken by remember { mutableStateOf(false) }
@@ -255,6 +257,25 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
             }) { Text("Copy setup command") }
             if (mcpNotice.isNotEmpty()) {
                 Text(mcpNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("MCP test mode", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Test-only /test/fixture and /test/status endpoints. OFF by default; " +
+                            "auto-off when the MCP service or app restarts.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = mcpTestMode,
+                    onCheckedChange = { McpRuntime.setTestMode(it) },
+                )
             }
             Text(
                 "The server listens only on 127.0.0.1. OpenCode 2.5.1 (Acode Alpine) config: " +

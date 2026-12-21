@@ -117,6 +117,7 @@ class Rpc:
 
 def main():
     created = []
+    busy_held = set()
     suffix = str(time.time_ns())
     proj = "m2a_" + suffix
     proj2 = "m2a2_" + suffix
@@ -128,9 +129,12 @@ def main():
         return ok, sc, msg
 
     def cleanup():
-        # Release any fixture busy state and delete remaining projects.
-        for name in list(created):
+        # Release only fixture busy state we actually acquired, then delete remaining
+        # projects. (Calling busy_release for every project produced noisy 400s.)
+        for name in list(busy_held):
             rpc.fixture({"action": "busy_release", "project": name})
+            busy_held.discard(name)
+        for name in list(created):
             ok, sc, msg = rpc.tool("delete_project", {"name": name})
             if ok or (sc or {}).get("error", {}).get("code") == "project_not_found":
                 created.remove(name)
@@ -505,6 +509,8 @@ def main():
             results = []
             for kind in ("build", "terminal"):
                 okf, codef, dataf = rpc.fixture({"action": "busy_acquire", "project": b, "kind": kind})
+                if okf:
+                    busy_held.add(b)
                 c1, _ = rpc.error_code("delete_project", {"name": b})
                 c2, _ = rpc.error_code("delete_file", {"project": b, "path": "src/other.rs"})
                 c3, _ = rpc.error_code("rename_file", {"project": b, "from": "src/other.rs", "to": "src/x.rs"})
@@ -512,7 +518,9 @@ def main():
                 paths = {e["path"] for e in (sct or {}).get("entries", [])} if okt else set()
                 okl, scl, _ = rpc.tool("list_projects")
                 listed = b in {p["name"] for p in (scl or {}).get("projects", [])} if okl else False
-                rpc.fixture({"action": "busy_release", "project": b})
+                if b in busy_held:
+                    rpc.fixture({"action": "busy_release", "project": b})
+                    busy_held.discard(b)
                 results.append((kind, okf, c1, c2, c3, "src/other.rs" in paths, listed))
             okdel, _, _ = rpc.tool("delete_file", {"project": b, "path": "src/other.rs"})
             okproj, _, _ = rpc.tool("delete_project", {"name": b})

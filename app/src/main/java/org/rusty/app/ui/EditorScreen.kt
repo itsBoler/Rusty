@@ -52,9 +52,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.rusty.app.GraphicsActivity
 import org.rusty.app.GraphicsExit
 import org.rusty.app.projects.EditorLogic
+import org.rusty.app.projects.EditorSync
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
 
@@ -98,14 +102,21 @@ fun EditorScreen(
         graphicsLauncher.launch(intent)
         runner.consumeGraphicsLaunch()
     }
+    val isResumed by rememberIsResumed()
     val highlight = remember { RustSyntaxHighlight() }
     val isGraphics = project.kind == ProjectManager.Kind.Graphics
+    val initialText = remember(project) {
+        runCatching { manager.readFile(project, "src/main.rs") }.getOrElse { "" }
+    }
     var files by remember(project) { mutableStateOf(manager.listFiles(project)) }
     var currentPath by remember(project) { mutableStateOf("src/main.rs") }
-    var editor by remember(project) {
-        mutableStateOf(TextFieldValue(manager.readFile(project, currentPath)))
-    }
+    var editor by remember(project) { mutableStateOf(TextFieldValue(initialText)) }
+    var savedText by remember(project) { mutableStateOf(initialText) }
     var notice by remember(project) { mutableStateOf("") }
+    var fileMissing by remember(project) { mutableStateOf(false) }
+    var snapshotText by remember(project) { mutableStateOf<String?>(null) }
+    var snapshotDiskText by remember(project) { mutableStateOf<String?>(null) }
+    var snapshotPath by remember(project) { mutableStateOf<String?>(null) }
     var fileMenu by remember { mutableStateOf(false) }
     var showNewFile by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("") }
@@ -113,34 +124,59 @@ fun EditorScreen(
     var renameName by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
 
+    fun clearSnapshot() {
+        snapshotText = null
+        snapshotDiskText = null
+        snapshotPath = null
+    }
+
     fun refreshFiles() {
         files = manager.listFiles(project)
     }
 
     /** Write the current buffer; returns false (and shows a notice) if it can't. */
-    fun saveCurrent(): Boolean = runCatching {
-        manager.writeFile(project, currentPath, editor.text)
-        notice = "saved $currentPath"
-        true
-    }.getOrElse {
-        notice = "save failed: ${it.message}"
-        false
+    fun saveCurrent(): Boolean {
+        if (fileMissing) {
+            notice = "save failed: file removed from disk"
+            return false
+        }
+        return runCatching {
+            manager.writeFile(project, currentPath, editor.text)
+            savedText = editor.text
+            fileMissing = false
+            clearSnapshot()
+            notice = "saved $currentPath"
+            true
+        }.getOrElse {
+            notice = "save failed: ${it.message}"
+            false
+        }
     }
 
     /** Auto-save the current buffer, then load [path] (optionally selecting [selection]). */
     fun loadFile(path: String, selection: TextRange? = null) {
-        if (path != currentPath) saveCurrent()
+        if (path == currentPath) return
+        if (!fileMissing) saveCurrent()
         currentPath = path
         val text = runCatching { manager.readFile(project, path) }.getOrElse { "" }
         editor = TextFieldValue(text, selection = selection ?: TextRange(0))
+        savedText = text
+        fileMissing = false
+        clearSnapshot()
+        notice = ""
     }
 
     /** Open the file a diagnostic refers to and select its span. */
     fun openDiagnostic(diag: org.rusty.app.compilation.Diagnostic) {
         val path = manager.diagnosticPath(project, diag.file) ?: return
-        if (path != currentPath) saveCurrent()
-        currentPath = path
+        if (path != currentPath) {
+            if (!fileMissing) saveCurrent()
+            currentPath = path
+        }
         val text = runCatching { manager.readFile(project, path) }.getOrElse { editor.text }
+        savedText = text
+        fileMissing = false
+        clearSnapshot()
         val start = EditorLogic.offsetOf(text, diag.line ?: 1, diag.column ?: 1)
         val end = if (diag.endLine != null) {
             EditorLogic.offsetOf(text, diag.endLine, diag.endColumn ?: 1)
@@ -150,9 +186,49 @@ fun EditorScreen(
         editor = TextFieldValue(text, selection = TextRange(start, maxOf(start, end)))
     }
 
-    fun saveAndRun() {
-        if (!saveCurrent()) return
+    /** M2b: Run never saves; it builds from the saved bytes on disk. */
+    fun runFromDisk() {
         if (isGraphics) runner.runGraphics(project) else runner.run(project)
+    }
+
+    // M2b polling watcher: only while the editor is visible/resumed; immediate check on
+    // resume. Updates are state-only — no focus request, dialog, navigation or scroll.
+    LaunchedEffect(project, currentPath, isResumed) {
+        if (!isResumed) return@LaunchedEffect
+        while (true) {
+            val diskFiles = withContext(Dispatchers.IO) {
+                if (project.dir.isDirectory) manager.listFiles(project) else emptyList()
+            }
+            if (diskFiles != files) files = diskFiles
+            val diskText = withContext(Dispatchers.IO) {
+                val file = manager.safeResolve(project, currentPath)
+                if (file != null && file.isFile) runCatching { file.readText() }.getOrNull() else null
+            }
+            val result = EditorSync.observeDisk(
+                diskText = diskText,
+                editorText = editor.text,
+                savedText = savedText,
+                fileMissing = fileMissing,
+                snapshotText = snapshotText,
+                snapshotDiskText = snapshotDiskText,
+            )
+            if (result != null) {
+                val old = editor
+                val (start, end) = EditorSync.clampSelection(
+                    old.selection.start,
+                    old.selection.end,
+                    result.editorText.length,
+                )
+                editor = TextFieldValue(result.editorText, selection = TextRange(start, end))
+                savedText = result.savedText
+                notice = result.notice
+                snapshotText = result.snapshotText
+                snapshotDiskText = result.snapshotDiskText
+                snapshotPath = if (result.snapshotText != null) currentPath else null
+                fileMissing = result.fileMissing
+            }
+            delay(500)
+        }
     }
 
     fun asRsPath(name: String): String {
@@ -175,6 +251,8 @@ fun EditorScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Back") }
             Text(project.name, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.weight(1f))
+            AiActiveIndicator()
         }
 
         Spacer(Modifier.height(4.dp))
@@ -214,7 +292,6 @@ fun EditorScreen(
                 onClick = { confirmDelete = true },
                 enabled = !manager.isProtected(currentPath),
             ) { Text("Delete") }
-            TextButton(onClick = { saveCurrent() }) { Text("Save") }
         }
         if (currentPath == "Cargo.toml") {
             Text(
@@ -224,8 +301,34 @@ fun EditorScreen(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        val dirty = editor.text != savedText
+        val canRestore = snapshotPath == currentPath &&
+            EditorSync.canRestore(snapshotText, snapshotDiskText, savedText, fileMissing)
         if (notice.isNotEmpty()) {
-            Text(notice, style = MaterialTheme.typography.labelSmall)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    notice,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                if (canRestore) {
+                    TextButton(onClick = {
+                        val snap = snapshotText ?: return@TextButton
+                        val (start, end) = EditorSync.clampSelection(
+                            editor.selection.start,
+                            editor.selection.end,
+                            snap.length,
+                        )
+                        editor = TextFieldValue(snap, selection = TextRange(start, end))
+                        notice = "restored your version (not saved)"
+                        clearSnapshot()
+                    }) { Text("Restore my version") }
+                }
+            }
         }
 
         if (showNewFile) {
@@ -458,10 +561,20 @@ fun EditorScreen(
             }
         }
 
+        if (dirty) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "● unsaved changes — not included in Run",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { saveAndRun() }) {
-                Text(if (isGraphics) "Save & Run (graphics)" else "Save & Run")
+            Button(onClick = { saveCurrent() }, enabled = !fileMissing) { Text("Save") }
+            Button(onClick = { runFromDisk() }) {
+                Text(if (isGraphics) "Run (graphics)" else "Run")
             }
             OutlinedButton(onClick = { runner.stop() }) { Text("Stop") }
         }

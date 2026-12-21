@@ -74,6 +74,9 @@ class McpStatusStore(
     private val _auth = MutableStateFlow(McpAuthStats())
     val auth: StateFlow<McpAuthStats> = _auth.asStateFlow()
 
+    private val _activeCalls = MutableStateFlow<List<String>>(emptyList())
+    val activeCalls: StateFlow<List<String>> = _activeCalls.asStateFlow()
+
     private var nextCallId = 1L
 
     @Synchronized
@@ -152,6 +155,27 @@ class McpStatusStore(
     }
 
     @Synchronized
+    fun callStarted(tool: String) {
+        _activeCalls.value = _activeCalls.value + tool
+    }
+
+    @Synchronized
+    fun callFinished(tool: String) {
+        val current = _activeCalls.value
+        val idx = current.lastIndexOf(tool)
+        if (idx < 0) return
+        _activeCalls.value = current.toMutableList().also { it.removeAt(idx) }
+    }
+
+    /** True while any MCP session made a request within the 60 s active tail. */
+    fun hasActiveSession(now: Long = clock()): Boolean =
+        _sessions.value.any { now - it.lastSeenMs <= ACTIVE_SESSION_MS }
+
+    /** AI-active indicator: a live session (60 s tail) or a tool call currently running. */
+    fun isAiActive(now: Long = clock()): Boolean =
+        _activeCalls.value.isNotEmpty() || hasActiveSession(now)
+
+    @Synchronized
     fun recordCall(
         tool: String,
         argsSummary: String,
@@ -227,6 +251,11 @@ class McpStatusStore(
             }
             appendLine("port: $portText ($fixedNote)")
             appendLine("last error: ${s.error ?: s.lastError ?: "none"}")
+            val activeTools = _activeCalls.value
+            appendLine(
+                "ai active: ${isAiActive(now)}" +
+                    if (activeTools.isNotEmpty()) " active tool calls: ${activeTools.size} (${activeTools.joinToString(",")})" else "",
+            )
             appendLine("sessions: ${sessions.value.size}")
             sessions.value.forEach { session ->
                 val active = now - session.lastSeenMs <= ACTIVE_SESSION_MS

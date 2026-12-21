@@ -1,8 +1,9 @@
 # Rusty MCP Server — Phase M2 Design and Test Plan
 
 **Status:** **APPROVED (2026-12-20) with amendments** — implementation split into two
-slices, **M2a** (no editor UI behavior changes) and **M2b** (editor UI behavior); no M2
-production code yet.
+slices, **M2a** (no editor UI behavior changes) and **M2b** (editor UI behavior).
+**M2a APPROVED on `v0.3.2-m2a` (2026-12-21)**; **M2b implemented, awaiting device
+verification on `v0.3.3-m2b`** (see `docs/device-test-mcp-m2b.md`).
 **Date:** 2026-12-20
 **Baseline:** M1 APPROVED on `v0.3.1-m1` (all 27 M1 checks PASS; see `mcp.md` and
 `docs/device-test-mcp-m1.md`).
@@ -576,3 +577,28 @@ without M3 build tools (busy-fixture vs guided Run tap) — settle before M2a co
 - Each report states app version and ABI; device PASS only from the user's reported
   runs; known gaps listed explicitly and approved by the user. No M2 production code
   before this design is approved; no M3 work during M2.
+
+---
+
+## 12. M2b amendments (2026-12-21, user-requested)
+
+These are folded into M2b (`v0.3.3-m2b`) and do not change M2a tool contracts:
+
+1. **MCP test mode (fixture hardening).** Test-only routes (`/test/fixture`,
+   `/test/status`) must not be reachable in normal operation. Add a Settings switch
+   **“MCP test mode”**, OFF by default and auto-off on service/app restart. When OFF,
+   `/test/fixture` (and `/test/status`) must return the same 404 as any unknown path.
+   `run.sh m2b` must prompt the user to enable test mode (TAP) before fixture-based
+   checks and disable it afterwards, and include must checks: fixture 404 with test mode
+   off; fixture works with test mode on; test mode is off after a service restart.
+   Consider also making `busy_release` idempotent/quiet or only calling it for projects
+   that acquired fixture busy state.
+2. **Carried manual rows re-verified in one guided pass.** `manual-m2b.sh` must
+   re-verify the M1 manual rows carried from `v0.3.1-m1` (M1-16, M1-17, M1-18, M1-20,
+   M1-21, M1-23) in addition to M2b UI rows (M2-32..M2-37) in one guided pass on the
+   final APK. The user only taps and looks. `run.sh m2b` stays cumulative and includes
+   the 10-minute screen-off timer.
+3. **Editable-file rules documented.** `lib.rs` remains intentionally non-editable
+   (generated wrapper); editable set is `Cargo.toml` + `src/**/*.rs` except
+   `src/lib.rs`; protected rename/delete set is `Cargo.toml`, `src/main.rs`,
+   `src/lib.rs` (documented in `docs/device-test-mcp-m2a.md` §2b).
