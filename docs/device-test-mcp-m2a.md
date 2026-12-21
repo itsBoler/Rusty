@@ -1,6 +1,9 @@
 # Device test checklist — MCP Phase M2a
 
-**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.2-m2a`** — no device PASS recorded yet.
+**Status (2026-12-21): M2a APPROVED on `v0.3.2-m2a`** — automated run
+`PASS=51 FAIL=0 BLOCKED=0 NOT_TESTED=0` (`mcp-report-m2a-0.3.2-m2a-arm64-v8a-20261221-052026.md`);
+manual M2-31/M2-29L PASS after the harness fix (`mcp-manual-m2a-20261221-093057.md`);
+carried M1 manual rows remain from `v0.3.1-m1` (re-verified in M2b's guided pass).
 M2a implements the project/file MCP tools, shared app-scoped domain, atomic file writes,
 busy consistency, status/auth logging, the OpenCode config-writer helper, and the
 disk-vs-MCP project-list check. It has **no editor UI behavior changes** (Save/Run split,
@@ -149,6 +152,52 @@ The script reads the token file internally (never prints it) and writes
 Do not open another modal or edit the project during this check; only tap **Save & Run**
 and later **Stop**. If the toolchain is missing, the run cannot start and M2-29L reports
 FAIL/BLOCKED with evidence.
+
+## 2b. Editable-file rules (`M2-06`, `M2-21`)
+
+M2a deliberately exposes only the files the Rusty editor owns:
+
+- **Editable** (`file_tree`, `read_file`, `write_file`, `patch_file`, `create_file`,
+  `rename_file`, `delete_file`): `Cargo.toml` and `src/**/*.rs` **except**
+  `src/lib.rs`. Paths are project-relative, `/`-separated, no `..`/absolute paths, and
+  no symlink component is followed.
+- **Protected** (rename/delete rejected with `protected_file`): `Cargo.toml`,
+  `src/main.rs`, and `src/lib.rs`.
+- **Non-editable** (`not_editable`): `src/lib.rs` (the generated Rusty `cdylib`
+  wrapper that includes `src/main.rs`), `Cargo.lock`, `.rusty-*` metadata, `target/`,
+  `.git/`, `.cargo/`, and arbitrary files outside `Cargo.toml`/`src/**/*.rs`.
+
+`src/lib.rs` is intentionally non-editable because Rusty generates it (`include!(
+"main.rs")` plus the terminal or graphics entry wrapper) and `ProjectManager.ensureWrapper`
+/ `import_project` may regenerate it. Allowing user edits would let the AI break or be
+silently overwritten by the generated wrapper. **Limitation:** general library-style
+projects (hand-written `src/lib.rs`, workspace members, extra manifests under subcrates,
+`tests/`, `benches/`) cannot be fully edited through M2a/M2b tools; the editable set is
+the current single-crate app layout. A later phase could distinguish a user-owned
+`lib.rs` from the generated wrapper, or expose additional manifests, without changing the
+path-safety rules.
+
+## 2c. Test fixture endpoint (`/test/fixture`, `/test/status`)
+
+For deterministic device tests, the release app currently exposes token-protected
+test routes on the same loopback server:
+
+- `POST /test/fixture` actions: `busy_acquire`/`busy_release`/`busy_query` on the shared
+  in-memory busy registry (used by M2-29 and the live busy check), `symlink_create`
+  (M2-17), `write_raw` (invalid UTF-8/binary, M2-19), and `write_sized` (M2-18).
+- `POST /test/status` returns the bounded non-2xx/auth counters as JSON (used by M2-25/
+  M2-26).
+
+Both require the same Bearer token as `/mcp` (401 otherwise), but are reachable in
+normal operation on a release build. Repeated `busy_release` 400s in the M2a report are
+**expected cleanup noise**: `m2a_checks.py` calls `busy_release` for every throwaway
+project, and the fixture returns 400 (`fixture_failed`) when that project has no
+fixture-held busy handle. They are not M2a tool failures. **M2b hardening:** a Settings
+switch **“MCP test mode”** (OFF by default, auto-off on service/app restart) will gate
+these routes; when OFF, `/test/fixture` and `/test/status` must return the same 404 as any
+unknown path, and `run.sh m2b` must require the user to enable the switch (TAP) before
+fixture checks and disable it afterwards, with must checks for OFF-404, ON-working, and
+OFF-after-restart.
 
 ## 3. Pass criteria
 

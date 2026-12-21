@@ -42,6 +42,7 @@ class McpHttpServer(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val tools: McpToolHandler? = null,
     private val testFixture: McpTestFixture? = null,
+    private val testMode: () -> Boolean = { false },
 ) {
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -219,7 +220,7 @@ class McpHttpServer(
         }
 
         val path = target.substringBefore('?')
-        if (path == "/test/status" && testFixture != null) {
+        if (path == "/test/status" && testFixture != null && testMode()) {
             if (method != "POST") {
                 throw HttpError(405, "Method Not Allowed", jsonPlain("method_not_allowed", "Use POST /test/status"))
             }
@@ -247,7 +248,7 @@ class McpHttpServer(
             sendJson(output, 200, JSONObject().put("auth", authObj).put("non2xx", arr))
             return
         }
-        if (path == "/test/fixture" && testFixture != null) {
+        if (path == "/test/fixture" && testFixture != null && testMode()) {
             if (method != "POST") {
                 throw HttpError(405, "Method Not Allowed", jsonPlain("method_not_allowed", "Use POST /test/fixture"))
             }
@@ -498,6 +499,7 @@ class McpHttpServer(
             return
         }
         val started = System.nanoTime()
+        status.callStarted("list_projects")
         try {
             val list = projects()
             val array = JSONArray()
@@ -535,6 +537,8 @@ class McpHttpServer(
                 200,
                 JSONObject().put("jsonrpc", "2.0").put("id", idOrNull(id)).put("result", result),
             )
+        } finally {
+            status.callFinished("list_projects")
         }
     }
 
@@ -553,7 +557,12 @@ class McpHttpServer(
             return
         }
         val started = System.nanoTime()
-        val result = tools.callTool(name, arguments)
+        status.callStarted(name)
+        val result = try {
+            tools.callTool(name, arguments)
+        } finally {
+            status.callFinished(name)
+        }
         val durationMs = (System.nanoTime() - started) / 1_000_000
         status.recordCall(
             name,

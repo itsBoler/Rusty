@@ -1,11 +1,12 @@
 #!/bin/sh
-# Rusty MCP test kit — cumulative M1 / M2a checks.
+# Rusty MCP test kit — cumulative M1 / M2a / M2b checks.
 # Client environment: OpenCode 2.5.1 inside Acode's Alpine terminal.
 # POSIX sh / busybox ash compatible; requires curl (present in Acode Alpine) and
 # python3 for M2a; jq NOT required.
 #
 # Usage: scripts/mcp-test/run.sh m1
-#        scripts/mcp-test/run.sh m2a   (cumulative: runs M1 checks + M2a checks)
+#        scripts/mcp-test/run.sh m2a   (cumulative: M1 + M2a)
+#        scripts/mcp-test/run.sh m2b   (cumulative: M1 + M2a + M2b, with MCP test mode TAPs)
 # Reads env from ~/.rusty-mcp.env (or RUSTY_MCP_ENV_FILE):
 #   export RUSTY_MCP_URL="http://127.0.0.1:8765/mcp"
 #   export RUSTY_MCP_TOKEN="..."
@@ -18,9 +19,9 @@ set -u
 
 PHASE="${1:-m1}"
 case "$PHASE" in
-    m1|m2a) ;;
+    m1|m2a|m2b) ;;
     *)
-        echo "Usage: scripts/mcp-test/run.sh [m1|m2a]" >&2
+        echo "Usage: scripts/mcp-test/run.sh [m1|m2a|m2b]" >&2
         exit 2
         ;;
 esac
@@ -140,6 +141,34 @@ session_header() {
 
 has_header() {
     grep -qi "^$1:" "$HDR_FILE" 2>/dev/null
+}
+
+# --- M2b test-mode probes (token-protected; token never printed) --------------------
+probe_test_route() {
+    # route, JSON body
+    printf '%s' "$2" > "$TMP/probe.json"
+    PROBE_CODE=$(curl -sS --max-time 5 -o "$BODY_FILE" -D "$HDR_FILE" -w '%{http_code}' -X POST \
+        -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" \
+        --data-binary "@$TMP/probe.json" "$BASE$1" 2>/dev/null || true)
+    [ -n "$PROBE_CODE" ] || PROBE_CODE="000"
+    PROBE_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+}
+probe_fixture() {
+    probe_test_route /test/fixture '{"action":"busy_query","project":"__probe__"}'
+}
+probe_test_status() {
+    probe_test_route /test/status '{}'
+}
+wait_fixture_code() {
+    # desired code, timeout seconds
+    WANT="$1"
+    WEND=$(( $(date +%s) + $2 ))
+    while :; do
+        probe_fixture
+        [ "$PROBE_CODE" = "$WANT" ] && return 0
+        [ "$(date +%s)" -ge "$WEND" ] && return 1
+        sleep 1
+    done
 }
 
 # --- M1-01 initialize ---------------------------------------------------------------
@@ -496,11 +525,44 @@ else
     record "M1-26" "automated OpenCode tool call list_projects" "BLOCKED" "opencode-not-found"
 fi
 
-# --- M2a cumulative checks ----------------------------------------------------------
-if [ "$PHASE" = "m2a" ]; then
+# --- M2a/M2b cumulative checks ------------------------------------------------------
+if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ]; then
     if ! command -v python3 >/dev/null 2>&1; then
-        record "M2-00" "M2a automated checks" "BLOCKED" "python3-missing (in Alpine: apk add python3)"
+        record "M2-00" "M2a/M2b automated checks" "BLOCKED" "python3-missing (in Alpine: apk add python3)"
     else
+        if [ "$PHASE" = "m2b" ]; then
+            # M2-38: test mode must be OFF by default; /test/* must be indistinguishable
+            # from an unknown path (404 + error=not_found).
+            probe_fixture
+            OFF_FIX_CODE="$PROBE_CODE"
+            OFF_FIX_BODY="$PROBE_BODY"
+            probe_test_status
+            OFF_STATUS_CODE="$PROBE_CODE"
+            OFF_STATUS_BODY="$PROBE_BODY"
+            OFF_OK=0
+            if [ "$OFF_FIX_CODE" = "404" ] && [ "$OFF_STATUS_CODE" = "404" ] \
+                && printf '%s' "$OFF_FIX_BODY" | grep -q '"error":"not_found"' \
+                && printf '%s' "$OFF_STATUS_BODY" | grep -q '"error":"not_found"'; then
+                OFF_OK=1
+            fi
+            record "M2-38" "fixture/status return unknown-path 404 when MCP test mode is OFF" \
+                "$([ "$OFF_OK" = "1" ] && echo PASS || echo FAIL)" \
+                "fixture=$OFF_FIX_CODE status=$OFF_STATUS_CODE body_not_found=$(printf '%s' "$OFF_FIX_BODY" | grep -q '"error":"not_found"' && echo yes || echo no)"
+
+            echo
+            echo "TAP NOW: open Rusty → Settings → AI access (MCP) and turn ON \"MCP test mode\"."
+            echo "         (Test mode is OFF by default; script is waiting for /test/fixture to answer 200...)"
+            wait_fixture_code 200 90
+            ON_FIX_CODE="$PROBE_CODE"
+            probe_test_status
+            ON_STATUS_CODE="$PROBE_CODE"
+            ON_OK=0
+            if [ "$ON_FIX_CODE" = "200" ] && [ "$ON_STATUS_CODE" = "200" ]; then ON_OK=1; fi
+            record "M2-39" "fixture/status work when MCP test mode is ON" \
+                "$([ "$ON_OK" = "1" ] && echo PASS || echo FAIL)" \
+                "fixture=$ON_FIX_CODE status=$ON_STATUS_CODE"
+        fi
+
         M2A_OUT="$TMP/m2a.out"
         M2A_ERR="$TMP/m2a.err"
         python3 "$ROOT/scripts/mcp-test/m2a_checks.py" > "$M2A_OUT" 2> "$M2A_ERR" || true
@@ -516,6 +578,38 @@ if [ "$PHASE" = "m2a" ]; then
             record "M2-00" "M2a checks produced results" "FAIL" "${M2A_ERR_TEXT:-no-results}"
             raw_failure "M2-00" "m2a_checks.py failure" "${M2A_ERR_TEXT:-no output}"
         fi
+
+        if [ "$PHASE" = "m2b" ]; then
+            echo
+            echo "TAP NOW: in Rusty Settings turn OFF \"MCP test mode\" (leave AI access ON)."
+            echo "         Script is waiting for /test/fixture to return 404..."
+            wait_fixture_code 404 90
+            DISABLE_CODE="$PROBE_CODE"
+
+            echo "TAP NOW: turn ON \"MCP test mode\" again (needed for the service-restart auto-off check)."
+            wait_fixture_code 200 90
+            REON_CODE="$PROBE_CODE"
+
+            echo "TAP NOW: in Rusty Settings tap \"Disable AI access (MCP)\" and then"
+            echo "         \"Enable AI access (MCP)\" to restart the service."
+            echo "         Script is waiting for the restarted server to answer with /test/fixture 404..."
+            RESTART_OK=0
+            if wait_fixture_code 404 120; then RESTART_OK=1; fi
+            RESTART_CODE="$PROBE_CODE"
+            probe_test_status
+            RESTART_STATUS="$PROBE_CODE"
+            MCP_CODE=$(curl -sS --max-time 5 -o "$BODY_FILE" -w '%{http_code}' -X POST \
+                -H 'Content-Type: application/json' --data-binary '{}' "$BASE/mcp" 2>/dev/null || true)
+            [ -n "$MCP_CODE" ] || MCP_CODE="000"
+            RESTART_PASS=0
+            if [ "$DISABLE_CODE" = "404" ] && [ "$REON_CODE" = "200" ] && [ "$RESTART_OK" = "1" ] \
+                && [ "$RESTART_STATUS" = "404" ] && [ "$MCP_CODE" = "401" ]; then
+                RESTART_PASS=1
+            fi
+            record "M2-40" "MCP test mode auto-off after service restart; fixture returns 404" \
+                "$([ "$RESTART_PASS" = "1" ] && echo PASS || echo FAIL)" \
+                "after_disable=$DISABLE_CODE reenabled=$REON_CODE after_restart=$RESTART_CODE status=$RESTART_STATUS mcp_unauth=$MCP_CODE"
+        fi
     fi
 fi
 
@@ -529,7 +623,9 @@ REPORT="$REPORT_DIR/mcp-report-${PHASE}-${SAFE_VER}-${SAFE_ABI}-${TS}.md"
 
 write_report() {
     {
-        if [ "$PHASE" = "m2a" ]; then
+        if [ "$PHASE" = "m2b" ]; then
+            printf '# Rusty MCP report — M2b (cumulative M1 + M2a + M2b)\n\n'
+        elif [ "$PHASE" = "m2a" ]; then
             printf '# Rusty MCP report — M2a (cumulative M1 + M2a)\n\n'
         else
             printf '# Rusty MCP report — M1.1\n\n'
@@ -555,7 +651,12 @@ write_report() {
         if [ -s "$RAW" ]; then
             printf '\n## Raw failure evidence\n%s\n' "$(cat "$RAW")"
         fi
-        if [ "$PHASE" = "m2a" ]; then
+        if [ "$PHASE" = "m2b" ]; then
+            printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m2b.md)\n'
+            printf -- '- M2-32..M2-37 guided M2b UI checks (scripts/mcp-test/manual-m2b.sh): reload, dirty AI-wins + Restore my version, Save/Run split + unsaved marker, AI-active indicator, no focus takeover, tree/dropdown + open-file delete/rename notices\n'
+            printf -- '- Carried M1 manual rows re-verified in the same manual-m2b pass: M1-16, M1-17, M1-18, M1-20, M1-21, M1-23 (plus M2-29L live busy and M2-31 status screen in the same pass)\n'
+            printf -- '- M2-38..M2-40 are automated above with the MCP test mode TAPs (OFF-404, ON-works, auto-off after service restart)\n'
+        elif [ "$PHASE" = "m2a" ]; then
             printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m2a.md)\n'
             printf -- '- M2-31 guided status screen check (scripts/mcp-test/manual-m2a.sh): non-2xx method/path rows + missing/invalid token counts; Copy report redacts token\n'
             printf -- '- M2-29L live busy check (scripts/mcp-test/manual-m2a.sh): throwaway project running infinite loop -> delete/rename project_busy with no disk/list change; Stop then idle delete succeeds; cleanup asserted\n'
@@ -577,7 +678,7 @@ write_report
 # --- token-redaction self-checks on the generated report -----------------------------
 TOKEN_HITS=$(grep -F -c -- "$TOKEN" "$REPORT" 2>/dev/null || true)
 [ -n "$TOKEN_HITS" ] || TOKEN_HITS="0"
-if [ "$PHASE" = "m2a" ]; then
+if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ]; then
     if [ "$TOKEN_HITS" = "0" ]; then
         record "M2-28" "token-redaction self-check on generated M2 report" "PASS" "token occurrences=0"
     else

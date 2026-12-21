@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.rusty.app.compilation.BuildOptions
@@ -91,6 +93,20 @@ fun ProjectsScreen(
     val toolchain by provisioner.state.collectAsState()
     val warming by WarmUpState.running.collectAsState()
     val warmCompiled by WarmUpState.compiled.collectAsState()
+    val isResumed by rememberIsResumed()
+
+    // M2b: refresh the project list/recent chips while Home is visible so AI
+    // create/import/delete changes appear without reopening the screen.
+    LaunchedEffect(isResumed) {
+        if (!isResumed) return@LaunchedEffect
+        while (true) {
+            val nextProjects = manager.list()
+            if (nextProjects != projects) projects = nextProjects
+            val nextRecent = manager.recent()
+            if (nextRecent != recent) recent = nextRecent
+            delay(500)
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -98,6 +114,7 @@ fun ProjectsScreen(
                 Text("Rusty", style = MaterialTheme.typography.headlineMedium)
                 Text("Projects", style = MaterialTheme.typography.titleMedium)
             }
+            AiActiveIndicator()
             TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
             TextButton(onClick = onOpenSettings) { Text("Settings") }
         }

@@ -30,6 +30,8 @@ class McpService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Test-only endpoints must never survive a service restart.
+        McpRuntime.resetTestMode()
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "AI access", NotificationManager.IMPORTANCE_LOW).apply {
@@ -88,6 +90,7 @@ class McpService : Service() {
                     fixedPort = McpHttpServer.DEFAULT_PORT,
                     tools = tools,
                     testFixture = McpTestFixtureImpl(manager.projectsDir, domain.busy),
+                    testMode = { McpRuntime.testMode.value },
                 )
                 srv.start()
                 synchronized(this) {
@@ -134,6 +137,7 @@ class McpService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        McpRuntime.resetTestMode()
         synchronized(this) {
             server?.stop()
             server = null

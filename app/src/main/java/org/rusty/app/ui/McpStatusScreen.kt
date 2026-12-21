@@ -41,8 +41,9 @@ fun McpStatusScreen(onBack: () -> Unit) {
     val calls by McpRuntime.status.calls.collectAsState()
     val non2xx by McpRuntime.status.non2xx.collectAsState()
     val auth by McpRuntime.status.auth.collectAsState()
+    val activeCalls by McpRuntime.status.activeCalls.collectAsState()
     val abi = remember { Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown" }
-    val report = remember(state, sessions, calls, non2xx, auth, abi) {
+    val report = remember(state, sessions, calls, non2xx, auth, activeCalls, abi) {
         McpRuntime.status.reportText(BuildConfig.VERSION_NAME, abi)
     }
     var notice by remember { mutableStateOf("") }

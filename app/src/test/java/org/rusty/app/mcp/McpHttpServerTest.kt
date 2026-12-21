@@ -513,4 +513,84 @@ class McpHttpServerTest {
         assertFalse(report.contains(TOKEN))
     }
 
+    @Test
+    fun testModeGatesFixtureAndStatusWithSame404AsUnknownPath() {
+        val store = McpStatusStore(fixedPort = 8765)
+        val fixture = object : McpTestFixture {
+            override fun busyAcquire(project: String, kind: String): Boolean = true
+            override fun busyRelease(project: String): Boolean = true
+            override fun busyKind(project: String): String? = null
+            override fun createSymlink(project: String, path: String, target: String): Boolean = false
+            override fun writeRaw(project: String, path: String, base64: String): Boolean = false
+            override fun writeSized(project: String, path: String, size: Int): Boolean = false
+        }
+        var testModeOn = false
+        val s = McpHttpServer(
+            token = TOKEN,
+            appVersion = "0.3.3-m2b",
+            abi = "arm64-v8a",
+            projects = { emptyList() },
+            status = store,
+            fixedPort = 0,
+            testFixture = fixture,
+            testMode = { testModeOn },
+        )
+        val port = s.start()
+        server = s
+        val unknown = post(port, "{}", path = "/nope")
+        assertEquals(404, unknown.code)
+        val offFixture = post(port, """{"action":"busy_query","project":"p"}""", path = "/test/fixture")
+        val offStatus = post(port, "{}", path = "/test/status")
+        assertEquals(404, offFixture.code)
+        assertEquals(404, offStatus.code)
+        assertEquals(JSONObject(unknown.text).getString("error"), JSONObject(offFixture.text).getString("error"))
+        assertEquals(JSONObject(unknown.text).getString("error"), JSONObject(offStatus.text).getString("error"))
+
+        testModeOn = true
+        assertEquals(200, post(port, """{"action":"busy_query","project":"p"}""", path = "/test/fixture").code)
+        assertEquals(200, post(port, "{}", path = "/test/status").code)
+        testModeOn = false
+        assertEquals(404, post(port, """{"action":"busy_query","project":"p"}""", path = "/test/fixture").code)
+    }
+
+    @Test
+    fun activeToolCallIsVisibleWhileExecuting() {
+        val store = McpStatusStore(fixedPort = 8765)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val handler = object : McpToolHandler {
+            override fun definitions(): List<JSONObject> = listOf(
+                JSONObject().put("name", "slow_tool").put("description", "test")
+                    .put("inputSchema", JSONObject().put("type", "object")),
+            )
+            override fun callTool(name: String, arguments: JSONObject): McpToolResult {
+                started.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                return McpToolResult("{}", JSONObject(), isError = false)
+            }
+        }
+        val s = McpHttpServer(
+            token = TOKEN,
+            appVersion = "0.3.3-m2b",
+            abi = "arm64-v8a",
+            projects = { emptyList() },
+            status = store,
+            fixedPort = 0,
+            tools = handler,
+        )
+        val port = s.start()
+        server = s
+        val (_, session) = initialize(port)
+        val t = Thread {
+            call(port, session, "tools/call", """{"name":"slow_tool","arguments":{}}""")
+        }
+        t.start()
+        assertTrue(started.await(3, TimeUnit.SECONDS))
+        assertTrue(store.activeCalls.value.contains("slow_tool"))
+        assertTrue(store.isAiActive())
+        release.countDown()
+        t.join(5000)
+        assertFalse(store.activeCalls.value.contains("slow_tool"))
+    }
+
 }
