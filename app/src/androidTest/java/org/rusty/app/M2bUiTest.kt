@@ -1,0 +1,317 @@
+package org.rusty.app
+
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.rusty.app.mcp.McpRuntime
+import org.rusty.app.mcp.McpTools
+import org.rusty.app.projects.ProjectManager
+
+/**
+ * M2b.1 emulator UI tests driving the real MainActivity/Compose screens for
+ * M2-32..M2-37 (reload/on-resume, dirty AI-wins + Restore, Save/Run split,
+ * AI-active chip, Home/file dropdown updates, open-file notices).
+ */
+@RunWith(AndroidJUnit4::class)
+class M2bUiTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private lateinit var context: Context
+    private lateinit var manager: ProjectManager
+    private lateinit var tools: McpTools
+    private val created = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        context = InstrumentationRegistry.getInstrumentation().targetContext
+        val domain = (context.applicationContext as RustyApp).domain
+        manager = domain.projects
+        tools = McpTools(manager, domain.busy)
+        McpRuntime.status.serverStopped()
+        UiProbe.clearBanner()
+    }
+
+    @After
+    fun tearDown() {
+        for (name in created.reversed()) {
+            val p = manager.list().firstOrNull { it.name == name } ?: continue
+            runCatching { manager.delete(p) }
+        }
+    }
+
+    private fun createProject(name: String, main: String): ProjectManager.Project {
+        val p = manager.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        manager.writeFile(p, "src/main.rs", main)
+        return p
+    }
+
+    private fun openProject(name: String) {
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithTag("open_project_$name").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("open_project_$name").performClick()
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithTag("editor_field").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun editorText(): String {
+        val node = composeRule.onNodeWithTag("editor_field").fetchSemanticsNode()
+        return runCatching { node.config[SemanticsProperties.EditableText].text }.getOrDefault("")
+    }
+
+    private fun waitForEditorText(marker: String, timeout: Long = 10_000) {
+        composeRule.waitUntil(timeout) { editorText().contains(marker) }
+    }
+
+    private fun hasText(text: String, substring: Boolean = false): Boolean =
+        composeRule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true)
+            .fetchSemanticsNodes().isNotEmpty()
+
+    private fun tool(name: String, args: JSONObject) {
+        val r = tools.callTool(name, args)
+        assertFalse("tool $name failed: ${r.text}", r.isError)
+    }
+
+    @Test
+    fun editorReloadsOnAiEditAndOnResume() {
+        val name = "ui_reload_${System.currentTimeMillis()}"
+        createProject(name, "fn main() {\n    println!(\"DISK_VERSION\");\n}\n")
+        openProject(name)
+        waitForEditorText("DISK_VERSION")
+
+        // M2-32 clean reload while editor is open.
+        tool(
+            "write_file",
+            JSONObject().put("project", name).put("path", "src/main.rs")
+                .put("content", "fn main() {\n    println!(\"RELOAD_1\");\n}\n"),
+        )
+        waitForEditorText("RELOAD_1")
+        assertTrue(hasText("reloaded from disk", substring = true))
+
+        // M2-32 on-resume: pause/stop the activity (STARTED), edit disk, resume.
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        composeRule.waitUntil(5_000) { !UiProbe.current().appResumed }
+        tool(
+            "write_file",
+            JSONObject().put("project", name).put("path", "src/main.rs")
+                .put("content", "fn main() {\n    println!(\"RELOAD_2\");\n}\n"),
+        )
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        composeRule.waitUntil(5_000) { UiProbe.current().appResumed }
+        waitForEditorText("RELOAD_2")
+    }
+
+    @Test
+    fun dirtyBufferAiWinsShowsNoticeAndRestoreMyVersion() {
+        val name = "ui_restore_${System.currentTimeMillis()}"
+        val p = createProject(name, "fn main() {\n    println!(\"SAVED\");\n}\n")
+        openProject(name)
+        waitForEditorText("SAVED")
+
+        composeRule.onNodeWithTag("snippet_fn").performClick()
+        composeRule.waitUntil(5_000) { editorText() != "fn main() {\n    println!(\"SAVED\");\n}\n" }
+        val dirtyText = editorText()
+        composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
+
+        tool(
+            "write_file",
+            JSONObject().put("project", name).put("path", "src/main.rs")
+                .put("content", "fn main() {\n    println!(\"AI_DIRTY_VERSION\");\n}\n"),
+        )
+        waitForEditorText("AI_DIRTY_VERSION")
+        composeRule.waitUntil(5_000) {
+            hasText("Restore my version") && hasText("unsaved edits discarded", substring = true)
+        }
+        composeRule.onNodeWithText("Restore my version").assertIsDisplayed()
+        assertTrue(UiProbe.current().restoreButtonShown)
+
+        composeRule.onNodeWithText("Restore my version").performClick()
+        composeRule.waitUntil(5_000) { editorText() == dirtyText }
+        assertEquals(
+            "disk must still hold the AI version after Restore my version",
+            "fn main() {\n    println!(\"AI_DIRTY_VERSION\");\n}\n",
+            File(p.dir, "src/main.rs").readText(),
+        )
+        composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
+    }
+
+    @Test
+    fun runBuildsDiskAndSaveWritesBuffer() {
+        val tc = TestToolchain.ensure(context)
+        assumeTrue("toolchain not installed and no URL provided", tc != null)
+
+        val name = "ui_run_${System.currentTimeMillis()}"
+        val p = createProject(name, "fn main() {\n    println!(\"DISK_RUN_VERSION\");\n}\n")
+        openProject(name)
+        waitForEditorText("DISK_RUN_VERSION")
+
+        composeRule.onNodeWithTag("snippet_fn").performClick()
+        composeRule.waitUntil(5_000) { UiProbe.current().dirty }
+        composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
+        val dirtyText = editorText()
+        val originalDisk = File(p.dir, "src/main.rs").readText()
+
+        // M2-34: Run never saves and builds from disk.
+        composeRule.onNodeWithTag("run_button").performClick()
+        composeRule.waitUntil(180_000) {
+            UiProbe.current().runStatus.contains("Finished") &&
+                UiProbe.current().runOutput.contains("DISK_RUN_VERSION")
+        }
+        assertEquals(originalDisk, File(p.dir, "src/main.rs").readText())
+        assertTrue("unsaved marker must remain after Run", UiProbe.current().dirty)
+        composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
+
+        // Save writes the buffer, clears the marker and does not start another run.
+        val statusAfterRun = UiProbe.current().runStatus
+        composeRule.onNodeWithTag("save_button").performClick()
+        composeRule.waitUntil(5_000) { !UiProbe.current().dirty }
+        composeRule.waitUntil(5_000) { File(p.dir, "src/main.rs").readText() == dirtyText }
+        assertEquals(statusAfterRun, UiProbe.current().runStatus)
+        assertFalse(hasText("● unsaved changes — not included in Run"))
+    }
+
+    @Test
+    fun aiActiveChipIsRenderedAndNonBlocking() {
+        val session = "sess-chip-${System.currentTimeMillis()}"
+        assertFalse(hasText("● AI active", substring = true))
+        McpRuntime.status.sessionOpened(session, "OpenCode", "2.5.1")
+        composeRule.waitUntil(5_000) { hasText("● AI active", substring = true) }
+        composeRule.onNodeWithText("● AI active", substring = true).assertIsDisplayed()
+        assertTrue(UiProbe.current().chipShown)
+
+        McpRuntime.status.callStarted("write_file")
+        composeRule.waitUntil(5_000) { hasText("AI active: write_file", substring = true) }
+        composeRule.onNodeWithText("AI active: write_file", substring = true).assertIsDisplayed()
+        McpRuntime.status.callFinished("write_file")
+        McpRuntime.status.sessionClosed(session)
+        composeRule.waitUntil(5_000) { !hasText("● AI active", substring = true) }
+    }
+
+    @Test
+    fun homeListDropdownAndOpenFileNoticesUpdateWithoutTakeover() {
+        val name = "ui_files_${System.currentTimeMillis()}"
+        createProject(name, "fn main() {}\n")
+        openProject(name)
+        waitForEditorText("fn main() {}")
+
+        // No takeover: focus the editor; AI create/edit/rename/delete of another file
+        // must not open dialogs or steal focus.
+        composeRule.onNodeWithTag("editor_field").performClick()
+        composeRule.onNodeWithTag("editor_field").assertIsFocused()
+        tool(
+            "create_file",
+            JSONObject().put("project", name).put("path", "src/ai_new.rs")
+                .put("content", "fn ai_new() {}\n"),
+        )
+        tool(
+            "write_file",
+            JSONObject().put("project", name).put("path", "src/ai_new.rs")
+                .put("content", "fn ai_new() { let _ = 1; }\n"),
+        )
+        composeRule.waitUntil(5_000) { UiProbe.current().editorFiles.contains("src/ai_new.rs") }
+        composeRule.onNodeWithTag("editor_field").assertIsFocused()
+        assertFalse(hasText("New source file"))
+        assertFalse(hasText("Rename src/ai_new.rs"))
+
+        // M2-37 Home list updates on AI create/delete.
+        val tempName = "ui_home_${System.currentTimeMillis()}"
+        composeRule.onNodeWithText("← Back").performClick()
+        composeRule.waitUntil(10_000) { UiProbe.current().screen == "home" }
+        tool("create_project", JSONObject().put("name", tempName).put("template", "terminal"))
+        created += tempName
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("open_project_$tempName").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("open_project_$tempName").assertIsDisplayed()
+        tool("delete_project", JSONObject().put("name", tempName))
+        created.remove(tempName)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("open_project_$tempName").fetchSemanticsNodes().isEmpty()
+        }
+        openProject(name)
+        waitForEditorText("fn main() {}")
+
+        // M2-37 dropdown create + open-file rename notice.
+        composeRule.onNodeWithTag("file_dropdown").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("file_item_src/ai_new.rs").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("file_item_src/ai_new.rs").performClick()
+        composeRule.waitUntil(5_000) { UiProbe.current().editorFile == "src/ai_new.rs" }
+
+        tool(
+            "rename_file",
+            JSONObject().put("project", name).put("from", "src/ai_new.rs").put("to", "src/ai_renamed.rs"),
+        )
+        composeRule.waitUntil(5_000) {
+            UiProbe.current().fileMissing &&
+                UiProbe.current().notice.contains("file removed from disk") &&
+                UiProbe.current().editorFiles.contains("src/ai_renamed.rs") &&
+                !UiProbe.current().editorFiles.contains("src/ai_new.rs")
+        }
+        composeRule.onNodeWithText("file removed from disk", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("save_button").assertIsNotEnabled()
+        assertTrue(composeRule.onAllNodesWithTag("editor_field").fetchSemanticsNodes().isNotEmpty())
+
+        composeRule.onNodeWithTag("file_dropdown").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("file_item_src/ai_renamed.rs").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("file_item_src/ai_renamed.rs").performClick()
+        composeRule.waitUntil(5_000) {
+            UiProbe.current().editorFile == "src/ai_renamed.rs" && !UiProbe.current().fileMissing
+        }
+        composeRule.onNodeWithTag("save_button").assertIsEnabled()
+
+        // M2-37 open-file delete notice + list update, editor stays open.
+        tool(
+            "delete_file",
+            JSONObject().put("project", name).put("path", "src/ai_renamed.rs"),
+        )
+        composeRule.waitUntil(5_000) {
+            UiProbe.current().fileMissing &&
+                UiProbe.current().notice.contains("file removed from disk") &&
+                !UiProbe.current().editorFiles.contains("src/ai_renamed.rs")
+        }
+        composeRule.onNodeWithText("file removed from disk", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("save_button").assertIsNotEnabled()
+        assertTrue(composeRule.onAllNodesWithTag("editor_field").fetchSemanticsNodes().isNotEmpty())
+    }
+    @Test
+    fun statusScreenShowsSummaryAtTopAndNewestFirst() {
+        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.waitUntil(5_000) { UiProbe.current().screen == "settings" }
+        composeRule.onNodeWithText("MCP status / report").performClick()
+        composeRule.waitUntil(5_000) { UiProbe.current().screen == "mcp" }
+        composeRule.onNodeWithText("summary:", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("newest first", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+}

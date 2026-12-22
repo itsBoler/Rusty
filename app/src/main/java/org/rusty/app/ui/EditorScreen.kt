@@ -30,7 +30,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +46,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
@@ -57,6 +60,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.rusty.app.GraphicsActivity
 import org.rusty.app.GraphicsExit
+import org.rusty.app.UiProbe
 import org.rusty.app.projects.EditorLogic
 import org.rusty.app.projects.EditorSync
 import org.rusty.app.projects.ProjectManager
@@ -231,6 +235,30 @@ fun EditorScreen(
         }
     }
 
+    val dirty = editor.text != savedText
+    val canRestore = snapshotPath == currentPath &&
+        EditorSync.canRestore(snapshotText, snapshotDiskText, savedText, fileMissing)
+    SideEffect {
+        UiProbe.updateEditor(
+            project = project.name,
+            file = currentPath,
+            files = files,
+            content = editor.text,
+            dirty = dirty,
+            saveEnabled = !fileMissing,
+            fileMissing = fileMissing,
+            notice = notice,
+            restoreButton = canRestore,
+            restoreButtonShown = canRestore && notice.isNotEmpty(),
+            unsavedMarkerShown = dirty,
+            runStatus = status,
+            runOutput = output,
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiProbe.clearEditor() }
+    }
+
     fun asRsPath(name: String): String {
         val trimmed = name.trim()
         return "src/" + if (trimmed.endsWith(".rs")) trimmed else "$trimmed.rs"
@@ -262,13 +290,17 @@ fun EditorScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Box {
-                OutlinedButton(onClick = { fileMenu = true }) {
+                OutlinedButton(
+                    onClick = { fileMenu = true },
+                    modifier = Modifier.testTag("file_dropdown"),
+                ) {
                     Text(currentPath, fontFamily = FontFamily.Monospace)
                 }
                 DropdownMenu(expanded = fileMenu, onDismissRequest = { fileMenu = false }) {
                     files.forEach { path ->
                         DropdownMenuItem(
                             text = { Text(path, fontFamily = FontFamily.Monospace) },
+                            modifier = Modifier.testTag("file_item_$path"),
                             onClick = {
                                 fileMenu = false
                                 loadFile(path)
@@ -301,9 +333,6 @@ fun EditorScreen(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        val dirty = editor.text != savedText
-        val canRestore = snapshotPath == currentPath &&
-            EditorSync.canRestore(snapshotText, snapshotDiskText, savedText, fileMissing)
         if (notice.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -476,7 +505,7 @@ fun EditorScreen(
                             textStyle = codeStyle,
                             visualTransformation = highlight,
                             onTextLayout = { textLayout = it },
-                            modifier = Modifier.padding(8.dp),
+                            modifier = Modifier.padding(8.dp).testTag("editor_field"),
                         )
                     }
                 }
@@ -557,6 +586,7 @@ fun EditorScreen(
                         )
                         editor = TextFieldValue(text, selection = TextRange(cursor))
                     },
+                    modifier = if (snippet == "fn ") Modifier.testTag("snippet_fn") else Modifier,
                 ) { Text(snippet, fontFamily = FontFamily.Monospace) }
             }
         }
@@ -572,8 +602,15 @@ fun EditorScreen(
 
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { saveCurrent() }, enabled = !fileMissing) { Text("Save") }
-            Button(onClick = { runFromDisk() }) {
+            Button(
+                onClick = { saveCurrent() },
+                enabled = !fileMissing,
+                modifier = Modifier.testTag("save_button"),
+            ) { Text("Save") }
+            Button(
+                onClick = { runFromDisk() },
+                modifier = Modifier.testTag("run_button"),
+            ) {
                 Text(if (isGraphics) "Run (graphics)" else "Run")
             }
             OutlinedButton(onClick = { runner.stop() }) { Text("Stop") }

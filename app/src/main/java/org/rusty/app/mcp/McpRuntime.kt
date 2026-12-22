@@ -5,6 +5,7 @@ import android.content.Intent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.rusty.app.UiProbe
 
 /**
  * Shared MCP state/controls. The service and Settings/status screen run in the main process,
@@ -24,10 +25,12 @@ object McpRuntime {
 
     fun setTestMode(enabled: Boolean) {
         _testMode.value = enabled
+        if (!enabled) UiProbe.clearBanner()
     }
 
     fun resetTestMode() {
         _testMode.value = false
+        UiProbe.clearBanner()
     }
 
     fun isEnabled(context: Context): Boolean =

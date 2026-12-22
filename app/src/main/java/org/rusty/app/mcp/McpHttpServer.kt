@@ -43,6 +43,7 @@ class McpHttpServer(
     private val tools: McpToolHandler? = null,
     private val testFixture: McpTestFixture? = null,
     private val testMode: () -> Boolean = { false },
+    private val uiState: () -> JSONObject = { JSONObject() },
 ) {
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -220,6 +221,14 @@ class McpHttpServer(
         }
 
         val path = target.substringBefore('?')
+        if (path == "/test/ui" && testFixture != null && testMode()) {
+            if (method != "POST") {
+                throw HttpError(405, "Method Not Allowed", jsonPlain("method_not_allowed", "Use POST /test/ui"))
+            }
+            authorize(headers)
+            sendJson(output, 200, uiState())
+            return
+        }
         if (path == "/test/status" && testFixture != null && testMode()) {
             if (method != "POST") {
                 throw HttpError(405, "Method Not Allowed", jsonPlain("method_not_allowed", "Use POST /test/status"))
@@ -311,6 +320,11 @@ class McpHttpServer(
                 200,
                 JSONObject().put("ok", true).put("action", action).put("active", active ?: JSONObject.NULL),
             )
+            return
+        }
+        if (action == "set_banner") {
+            val okBanner = fixture.setBanner(obj.optString("text"))
+            sendJson(output, 200, JSONObject().put("ok", okBanner).put("action", action))
             return
         }
         val ok = when (action) {

@@ -13,6 +13,7 @@ import java.io.File
 import org.rusty.app.BuildConfig
 import org.rusty.app.R
 import org.rusty.app.RustyApp
+import org.rusty.app.UiProbe
 import org.rusty.app.toolchain.ToolchainManager
 
 /**
@@ -91,6 +92,7 @@ class McpService : Service() {
                     tools = tools,
                     testFixture = McpTestFixtureImpl(manager.projectsDir, domain.busy),
                     testMode = { McpRuntime.testMode.value },
+                    uiState = { UiProbe.snapshotJson() },
                 )
                 srv.start()
                 synchronized(this) {

@@ -5,7 +5,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import org.rusty.app.UiProbe
 import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.mcp.McpStatusStore
 
@@ -33,8 +36,11 @@ fun AiActiveIndicator(modifier: Modifier = Modifier) {
         }
     }
     val sessionActive = sessions.any { now - it.lastSeenMs <= McpStatusStore.ACTIVE_SESSION_MS }
-    if (activeTools.isEmpty() && !sessionActive) return
+    val active = activeTools.isNotEmpty() || sessionActive
     val label = if (activeTools.isNotEmpty()) "● AI active: ${activeTools.last()}" else "● AI active"
+    SideEffect { UiProbe.setChip(active, if (active) label else null) }
+    DisposableEffect(Unit) { onDispose { UiProbe.setChip(false, null) } }
+    if (!active) return
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.primaryContainer,

@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import org.rusty.app.BuildConfig
+import org.rusty.app.UiProbe
 import org.rusty.app.mcp.McpRuntime
 
 /** In-app MCP status/self-test screen (M1): selectable text + Copy report. */
@@ -47,6 +49,10 @@ fun McpStatusScreen(onBack: () -> Unit) {
         McpRuntime.status.reportText(BuildConfig.VERSION_NAME, abi)
     }
     var notice by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        UiProbe.setScreen("mcp")
+        onDispose { }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

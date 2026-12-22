@@ -523,6 +523,7 @@ class McpHttpServerTest {
             override fun createSymlink(project: String, path: String, target: String): Boolean = false
             override fun writeRaw(project: String, path: String, base64: String): Boolean = false
             override fun writeSized(project: String, path: String, size: Int): Boolean = false
+            override fun setBanner(text: String): Boolean = true
         }
         var testModeOn = false
         val s = McpHttpServer(
@@ -534,6 +535,7 @@ class McpHttpServerTest {
             fixedPort = 0,
             testFixture = fixture,
             testMode = { testModeOn },
+            uiState = { JSONObject().put("screen", "editor").put("dirty", true) },
         )
         val port = s.start()
         server = s
@@ -541,16 +543,24 @@ class McpHttpServerTest {
         assertEquals(404, unknown.code)
         val offFixture = post(port, """{"action":"busy_query","project":"p"}""", path = "/test/fixture")
         val offStatus = post(port, "{}", path = "/test/status")
+        val offUi = post(port, "{}", path = "/test/ui")
         assertEquals(404, offFixture.code)
         assertEquals(404, offStatus.code)
+        assertEquals(404, offUi.code)
+        assertEquals(JSONObject(unknown.text).getString("error"), JSONObject(offUi.text).getString("error"))
         assertEquals(JSONObject(unknown.text).getString("error"), JSONObject(offFixture.text).getString("error"))
         assertEquals(JSONObject(unknown.text).getString("error"), JSONObject(offStatus.text).getString("error"))
 
         testModeOn = true
         assertEquals(200, post(port, """{"action":"busy_query","project":"p"}""", path = "/test/fixture").code)
         assertEquals(200, post(port, "{}", path = "/test/status").code)
+        val ui = post(port, "{}", path = "/test/ui")
+        assertEquals(200, ui.code)
+        assertEquals("editor", JSONObject(ui.text).getString("screen"))
+        assertTrue(JSONObject(ui.text).getBoolean("dirty"))
         testModeOn = false
         assertEquals(404, post(port, """{"action":"busy_query","project":"p"}""", path = "/test/fixture").code)
+        assertEquals(404, post(port, "{}", path = "/test/ui").code)
     }
 
     @Test

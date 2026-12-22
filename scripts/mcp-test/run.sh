@@ -159,6 +159,9 @@ probe_fixture() {
 probe_test_status() {
     probe_test_route /test/status '{}'
 }
+probe_test_ui() {
+    probe_test_route /test/ui '{}'
+}
 wait_fixture_code() {
     # desired code, timeout seconds
     WANT="$1"
@@ -539,15 +542,19 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ]; then
             probe_test_status
             OFF_STATUS_CODE="$PROBE_CODE"
             OFF_STATUS_BODY="$PROBE_BODY"
+            probe_test_ui
+            OFF_UI_CODE="$PROBE_CODE"
+            OFF_UI_BODY="$PROBE_BODY"
             OFF_OK=0
-            if [ "$OFF_FIX_CODE" = "404" ] && [ "$OFF_STATUS_CODE" = "404" ] \
+            if [ "$OFF_FIX_CODE" = "404" ] && [ "$OFF_STATUS_CODE" = "404" ] && [ "$OFF_UI_CODE" = "404" ] \
                 && printf '%s' "$OFF_FIX_BODY" | grep -q '"error":"not_found"' \
-                && printf '%s' "$OFF_STATUS_BODY" | grep -q '"error":"not_found"'; then
+                && printf '%s' "$OFF_STATUS_BODY" | grep -q '"error":"not_found"' \
+                && printf '%s' "$OFF_UI_BODY" | grep -q '"error":"not_found"'; then
                 OFF_OK=1
             fi
-            record "M2-38" "fixture/status return unknown-path 404 when MCP test mode is OFF" \
+            record "M2-38" "fixture/status/ui return unknown-path 404 when MCP test mode is OFF" \
                 "$([ "$OFF_OK" = "1" ] && echo PASS || echo FAIL)" \
-                "fixture=$OFF_FIX_CODE status=$OFF_STATUS_CODE body_not_found=$(printf '%s' "$OFF_FIX_BODY" | grep -q '"error":"not_found"' && echo yes || echo no)"
+                "fixture=$OFF_FIX_CODE status=$OFF_STATUS_CODE ui=$OFF_UI_CODE body_not_found=$(printf '%s' "$OFF_FIX_BODY" | grep -q '"error":"not_found"' && echo yes || echo no)"
 
             echo
             echo "TAP NOW: open Rusty → Settings → AI access (MCP) and turn ON \"MCP test mode\"."
@@ -556,11 +563,13 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ]; then
             ON_FIX_CODE="$PROBE_CODE"
             probe_test_status
             ON_STATUS_CODE="$PROBE_CODE"
+            probe_test_ui
+            ON_UI_CODE="$PROBE_CODE"
             ON_OK=0
-            if [ "$ON_FIX_CODE" = "200" ] && [ "$ON_STATUS_CODE" = "200" ]; then ON_OK=1; fi
-            record "M2-39" "fixture/status work when MCP test mode is ON" \
+            if [ "$ON_FIX_CODE" = "200" ] && [ "$ON_STATUS_CODE" = "200" ] && [ "$ON_UI_CODE" = "200" ]; then ON_OK=1; fi
+            record "M2-39" "fixture/status/ui work when MCP test mode is ON" \
                 "$([ "$ON_OK" = "1" ] && echo PASS || echo FAIL)" \
-                "fixture=$ON_FIX_CODE status=$ON_STATUS_CODE"
+                "fixture=$ON_FIX_CODE status=$ON_STATUS_CODE ui=$ON_UI_CODE"
         fi
 
         M2A_OUT="$TMP/m2a.out"
@@ -598,17 +607,19 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ]; then
             RESTART_CODE="$PROBE_CODE"
             probe_test_status
             RESTART_STATUS="$PROBE_CODE"
+            probe_test_ui
+            RESTART_UI="$PROBE_CODE"
             MCP_CODE=$(curl -sS --max-time 5 -o "$BODY_FILE" -w '%{http_code}' -X POST \
                 -H 'Content-Type: application/json' --data-binary '{}' "$BASE/mcp" 2>/dev/null || true)
             [ -n "$MCP_CODE" ] || MCP_CODE="000"
             RESTART_PASS=0
             if [ "$DISABLE_CODE" = "404" ] && [ "$REON_CODE" = "200" ] && [ "$RESTART_OK" = "1" ] \
-                && [ "$RESTART_STATUS" = "404" ] && [ "$MCP_CODE" = "401" ]; then
+                && [ "$RESTART_STATUS" = "404" ] && [ "$RESTART_UI" = "404" ] && [ "$MCP_CODE" = "401" ]; then
                 RESTART_PASS=1
             fi
-            record "M2-40" "MCP test mode auto-off after service restart; fixture returns 404" \
+            record "M2-40" "MCP test mode auto-off after service restart; fixture/status/ui return 404" \
                 "$([ "$RESTART_PASS" = "1" ] && echo PASS || echo FAIL)" \
-                "after_disable=$DISABLE_CODE reenabled=$REON_CODE after_restart=$RESTART_CODE status=$RESTART_STATUS mcp_unauth=$MCP_CODE"
+                "after_disable=$DISABLE_CODE reenabled=$REON_CODE after_restart=$RESTART_CODE status=$RESTART_STATUS ui=$RESTART_UI mcp_unauth=$MCP_CODE"
         fi
     fi
 fi
