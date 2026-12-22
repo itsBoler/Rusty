@@ -1052,6 +1052,27 @@ record "M2-31" "$M231_STATUS" "status screen non-2xx method/path + auth counts s
 # ---------------------------------------------------------------------------------
 # M2-29L live busy on the final APK (test mode already ON for busy polling)
 # ---------------------------------------------------------------------------------
+# Delete the old UI project first so Home cannot be confused with its saved dirty
+# fn fn main() test buffer; only the fresh busy project remains as the throwaway.
+if [ -n "$PROJECT" ]; then
+    python3 "$CLI" delete_project "$PROJECT" > "$TMP/ui_project_delete.out" 2>&1 || true
+    UIP_GONE=$(python3 "$CLI" exists "$PROJECT" 2>/dev/null || echo error)
+    raw "M2-29L cleanup old UI project" "project=$PROJECT gone=$UIP_GONE"
+    if [ "$UIP_GONE" = "no" ]; then PROJECT=""; fi
+fi
+# If the MCP service restarted, test mode auto-off; ask for it again before using /test/ui.
+FM_STATE=$(python3 "$CLI" fixture_mode 2>/dev/null || echo other)
+if [ "$FM_STATE" != "on" ]; then
+    banner "TAP: MCP test mode is OFF — turn it ON in Settings → AI access (MCP) again"
+    echo "TAP NOW: MCP test mode turned OFF (service restart?). In Rusty Settings → AI access (MCP)"
+    echo "         turn ON \"MCP test mode\" again; waiting for /test/ui to become available..."
+    FM_END=$(( $(date +%s) + 180 ))
+    while [ "$(date +%s)" -lt "$FM_END" ]; do
+        FM_STATE=$(python3 "$CLI" fixture_mode 2>/dev/null || echo other)
+        [ "$FM_STATE" = "on" ] && break
+        sleep 1
+    done
+fi
 printf 'fn main() {\n    loop {\n        std::thread::sleep(std::time::Duration::from_millis(500));\n    }\n}\n' > "$TMP/busy_main.rs"
 python3 "$CLI" create "$BUSY_PROJECT" > "$TMP/busy_create.out" 2>&1 || true
 python3 "$CLI" write "$BUSY_PROJECT" "src/main.rs" "$TMP/busy_main.rs" > /dev/null 2>&1 || true
@@ -1059,13 +1080,15 @@ python3 "$CLI" create_file "$BUSY_PROJECT" "src/live.rs" "$TMP/busy_main.rs" > /
 python3 "$CLI" tree "$BUSY_PROJECT" > "$TMP/busy_tree.before" 2>&1 || true
 python3 "$CLI" projects > "$TMP/busy_projects.before" 2>&1 || true
 # User may still be in Settings/MCP status or the old editor: guide back to Home
-# first, then open the busy throwaway project.
-banner "TAP: go to Rusty Home (tap ← Back until the project list is shown), then open project $BUSY_PROJECT"
-if python3 "$CLI" ui_wait 120 "screen=home" > "$TMP/ui_busy_home.out" 2>&1; then
-    python3 "$CLI" ui_wait 20 "homeHas=$BUSY_PROJECT" > "$TMP/ui_busy_listed.out" 2>&1 || true
+# first, verify the busy project is listed, then open it.
+banner "TAP: go to Rusty Home (tap ← Back until the project list is shown); the script will wait"
+if ! python3 "$CLI" ui_wait 180 "screen=home" > "$TMP/ui_busy_home.out" 2>&1; then
+    M229L_SUMMARY="project=$BUSY_PROJECT could-not-reach-home ($(cat "$TMP/ui_busy_home.out" 2>/dev/null))"
 fi
-banner "TAP: open project $BUSY_PROJECT in Rusty and tap RUN once; wait until it is running"
-if python3 "$CLI" ui_wait 180 "screen=editor" "editorProject=$BUSY_PROJECT" > "$TMP/ui_busy_open.out" 2>&1; then
+python3 "$CLI" ui_wait 30 "homeHas=$BUSY_PROJECT" > "$TMP/ui_busy_listed.out" 2>&1 || true
+banner "TAP: open project $BUSY_PROJECT (the new throwaway project in Home; do NOT open other projects) and tap RUN once"
+echo "TAP NOW: open project $BUSY_PROJECT in Home (do not open other projects) and tap RUN once."
+if python3 "$CLI" ui_wait 240 "screen=editor" "editorProject=$BUSY_PROJECT" > "$TMP/ui_busy_open.out" 2>&1; then
     banner "TAP: tap RUN once (infinite loop). Do NOT tap Stop yet; script polls busy state."
     WAIT_S="${RUSTY_MCP_M2B_BUSY_WAIT:-600}"
     B_END=$(( $(date +%s) + WAIT_S ))
