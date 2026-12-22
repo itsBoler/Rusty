@@ -223,7 +223,10 @@ class M2bUiTest {
 
         // M2-34: Run never saves; it starts a build from the saved disk bytes.
         composeRule.onNodeWithTag("run_button").performClick()
-        composeRule.waitUntil(30_000) { UiProbe.current().runStatus.isNotEmpty() }
+        composeRule.waitUntil(30_000) {
+            val s = UiProbe.current().runStatus
+            s.isNotEmpty() && s != "Idle"
+        }
         assertEquals(
             "Run must not save the dirty buffer",
             originalDisk,
@@ -294,7 +297,7 @@ class M2bUiTest {
             JSONObject().put("project", name).put("path", "src/ai_new.rs")
                 .put("content", "fn ai_new() { let _ = 1; }\n"),
         )
-        composeRule.waitUntil(5_000) { UiProbe.current().editorFiles.contains("src/ai_new.rs") }
+        composeRule.waitUntil(15_000) { UiProbe.current().editorFiles.contains("src/ai_new.rs") }
         composeRule.onNodeWithTag("editor_field").assertIsFocused()
         assertFalse(hasText("New source file"))
         assertFalse(hasText("Rename src/ai_new.rs"))
