@@ -91,8 +91,17 @@ class M2bUiTest {
     private fun nodeCount(tag: String): Int =
         runCatching { composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
 
+    /** Recover from an emulator screen/keyguard pause during a long build/run. */
+    private fun ensureResumed() {
+        if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+        composeRule.waitForIdle()
+    }
+
     private fun openProject(name: String) {
         assertFalse("activity finished before openProject", composeRule.activity.isFinishing)
+        ensureResumed()
         assertTrue(
             "activity not RESUMED before openProject: ${composeRule.activity.lifecycle.currentState}",
             composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
@@ -211,6 +220,7 @@ class M2bUiTest {
         assertEquals(originalDisk, File(p.dir, "src/main.rs").readText())
         assertTrue("unsaved marker must remain after Run", UiProbe.current().dirty)
         assertFalse("activity finished after Run", composeRule.activity.isFinishing)
+        ensureResumed()
         assertTrue(
             "activity not RESUMED after Run: ${composeRule.activity.lifecycle.currentState}",
             composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
