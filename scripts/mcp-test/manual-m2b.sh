@@ -1058,8 +1058,14 @@ python3 "$CLI" write "$BUSY_PROJECT" "src/main.rs" "$TMP/busy_main.rs" > /dev/nu
 python3 "$CLI" create_file "$BUSY_PROJECT" "src/live.rs" "$TMP/busy_main.rs" > /dev/null 2>&1 || true
 python3 "$CLI" tree "$BUSY_PROJECT" > "$TMP/busy_tree.before" 2>&1 || true
 python3 "$CLI" projects > "$TMP/busy_projects.before" 2>&1 || true
+# User may still be in Settings/MCP status or the old editor: guide back to Home
+# first, then open the busy throwaway project.
+banner "TAP: go to Rusty Home (tap ← Back until the project list is shown), then open project $BUSY_PROJECT"
+if python3 "$CLI" ui_wait 120 "screen=home" > "$TMP/ui_busy_home.out" 2>&1; then
+    python3 "$CLI" ui_wait 20 "homeHas=$BUSY_PROJECT" > "$TMP/ui_busy_listed.out" 2>&1 || true
+fi
 banner "TAP: open project $BUSY_PROJECT in Rusty and tap RUN once; wait until it is running"
-if python3 "$CLI" ui_wait 120 "screen=editor" "editorProject=$BUSY_PROJECT" > "$TMP/ui_busy_open.out" 2>&1; then
+if python3 "$CLI" ui_wait 180 "screen=editor" "editorProject=$BUSY_PROJECT" > "$TMP/ui_busy_open.out" 2>&1; then
     banner "TAP: tap RUN once (infinite loop). Do NOT tap Stop yet; script polls busy state."
     WAIT_S="${RUSTY_MCP_M2B_BUSY_WAIT:-600}"
     B_END=$(( $(date +%s) + WAIT_S ))
@@ -1109,8 +1115,8 @@ else
 fi
 
 # Disable test mode (also clears the banner)
-banner "TAP: turn OFF MCP test mode in Rusty Settings"
-echo "TAP NOW: in Rusty Settings turn OFF \"MCP test mode\" (leave AI access ON)."
+banner "TAP: go Back to Home → Settings → AI access (MCP), turn OFF MCP test mode"
+echo "TAP NOW: in Rusty go Back to Home → Settings → AI access (MCP) and turn OFF \"MCP test mode\" (leave AI access ON)."
 FM_END=$(( $(date +%s) + 90 ))
 FM_OFF="no"
 while [ "$(date +%s)" -lt "$FM_END" ]; do
