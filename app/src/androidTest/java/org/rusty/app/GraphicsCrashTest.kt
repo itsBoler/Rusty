@@ -30,7 +30,10 @@ class GraphicsCrashTest {
         val result = GraphicsTestSupport.resultFile("abort")
         GraphicsTestSupport.launch(GraphicsTestSupport.program("crash_abort"), result)
 
-        val text = GraphicsTestSupport.awaitResult(result) { it.contains("program crashed") }
+        // SIGABRT on a loaded CI emulator can take longer than the 30 s default.
+        val text = GraphicsTestSupport.awaitResult(result, timeoutMs = 60_000) {
+            it.contains("program crashed")
+        }
         assertTrue("missing signal number: $text", text.contains("signal"))
         assertTrue("main process must survive an abort", GraphicsTestSupport.mainProcessAlive())
     }
