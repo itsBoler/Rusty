@@ -62,6 +62,7 @@ class M2bUiTest {
         composeRule.activityRule.scenario.onActivity { activity ->
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        wakeAndUnlock()
         @Suppress("DEPRECATION")
         wakeLock = context.getSystemService(PowerManager::class.java)
             .newWakeLock(
@@ -91,8 +92,15 @@ class M2bUiTest {
     private fun nodeCount(tag: String): Int =
         runCatching { composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
 
+    private fun wakeAndUnlock() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
+        runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
+    }
+
     /** Recover from an emulator screen/keyguard pause during a long build/run. */
     private fun ensureResumed() {
+        wakeAndUnlock()
         if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         }
