@@ -1,6 +1,7 @@
 package org.rusty.app
 
 import android.content.Context
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
@@ -46,6 +47,7 @@ class M2bUiTest {
     private lateinit var manager: ProjectManager
     private lateinit var tools: McpTools
     private val created = mutableListOf<String>()
+    private var wakeLock: PowerManager.WakeLock? = null
 
     @Before
     fun setUp() {
@@ -60,10 +62,19 @@ class M2bUiTest {
         composeRule.activityRule.scenario.onActivity { activity ->
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        @Suppress("DEPRECATION")
+        wakeLock = context.getSystemService(PowerManager::class.java)
+            .newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "Rusty:M2bUiTest",
+            )
+            .apply { acquire(15 * 60 * 1000L) }
     }
 
     @After
     fun tearDown() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
         for (name in created.reversed()) {
             val p = manager.list().firstOrNull { it.name == name } ?: continue
             runCatching { manager.delete(p) }
@@ -81,6 +92,11 @@ class M2bUiTest {
         runCatching { composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
 
     private fun openProject(name: String) {
+        assertFalse("activity finished before openProject", composeRule.activity.isFinishing)
+        assertTrue(
+            "activity not RESUMED before openProject: ${composeRule.activity.lifecycle.currentState}",
+            composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
         composeRule.waitUntil(15_000) { nodeCount("open_project_$name") > 0 }
         composeRule.onNodeWithTag("open_project_$name").performClick()
         composeRule.waitUntil(15_000) { nodeCount("editor_field") > 0 }
@@ -194,6 +210,11 @@ class M2bUiTest {
         }
         assertEquals(originalDisk, File(p.dir, "src/main.rs").readText())
         assertTrue("unsaved marker must remain after Run", UiProbe.current().dirty)
+        assertFalse("activity finished after Run", composeRule.activity.isFinishing)
+        assertTrue(
+            "activity not RESUMED after Run: ${composeRule.activity.lifecycle.currentState}",
+            composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
         composeRule.waitUntil(15_000) { hasText("● unsaved changes — not included in Run") }
         composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
 
