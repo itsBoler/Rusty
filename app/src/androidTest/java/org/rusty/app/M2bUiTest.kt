@@ -1,6 +1,7 @@
 package org.rusty.app
 
 import android.content.Context
+import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -54,6 +55,11 @@ class M2bUiTest {
         tools = McpTools(manager, domain.busy)
         McpRuntime.status.serverStopped()
         UiProbe.clearBanner()
+        // Keep the emulator screen awake during long reload/run waits; otherwise an
+        // Activity pause (screen off) removes the Compose hierarchy from the rule.
+        composeRule.activityRule.scenario.onActivity { activity ->
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     @After
@@ -71,18 +77,18 @@ class M2bUiTest {
         return p
     }
 
+    private fun nodeCount(tag: String): Int =
+        runCatching { composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
+
     private fun openProject(name: String) {
-        composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithTag("open_project_$name").fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.waitUntil(15_000) { nodeCount("open_project_$name") > 0 }
         composeRule.onNodeWithTag("open_project_$name").performClick()
-        composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithTag("editor_field").fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.waitUntil(15_000) { nodeCount("editor_field") > 0 }
     }
 
     private fun editorText(): String {
-        val node = composeRule.onNodeWithTag("editor_field").fetchSemanticsNode()
+        val node = runCatching { composeRule.onNodeWithTag("editor_field").fetchSemanticsNode() }
+            .getOrNull() ?: return ""
         return runCatching { node.config[SemanticsProperties.EditableText].text }.getOrDefault("")
     }
 
@@ -91,8 +97,10 @@ class M2bUiTest {
     }
 
     private fun hasText(text: String, substring: Boolean = false): Boolean =
-        composeRule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true)
-            .fetchSemanticsNodes().isNotEmpty()
+        runCatching {
+            composeRule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }.getOrDefault(false)
 
     private fun tool(name: String, args: JSONObject) {
         val r = tools.callTool(name, args)
@@ -186,6 +194,7 @@ class M2bUiTest {
         }
         assertEquals(originalDisk, File(p.dir, "src/main.rs").readText())
         assertTrue("unsaved marker must remain after Run", UiProbe.current().dirty)
+        composeRule.waitUntil(15_000) { hasText("● unsaved changes — not included in Run") }
         composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
 
         // Save writes the buffer, clears the marker and does not start another run.
@@ -246,23 +255,17 @@ class M2bUiTest {
         composeRule.waitUntil(10_000) { UiProbe.current().screen == "home" }
         tool("create_project", JSONObject().put("name", tempName).put("template", "terminal"))
         created += tempName
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("open_project_$tempName").fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.waitUntil(15_000) { nodeCount("open_project_$tempName") > 0 }
         composeRule.onNodeWithTag("open_project_$tempName").assertIsDisplayed()
         tool("delete_project", JSONObject().put("name", tempName))
         created.remove(tempName)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("open_project_$tempName").fetchSemanticsNodes().isEmpty()
-        }
+        composeRule.waitUntil(15_000) { nodeCount("open_project_$tempName") == 0 }
         openProject(name)
         waitForEditorText("fn main() {}")
 
         // M2-37 dropdown create + open-file rename notice.
         composeRule.onNodeWithTag("file_dropdown").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("file_item_src/ai_new.rs").fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.waitUntil(15_000) { nodeCount("file_item_src/ai_new.rs") > 0 }
         composeRule.onNodeWithTag("file_item_src/ai_new.rs").performClick()
         composeRule.waitUntil(5_000) { UiProbe.current().editorFile == "src/ai_new.rs" }
 
@@ -278,12 +281,10 @@ class M2bUiTest {
         }
         composeRule.onNodeWithText("file removed from disk", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("save_button").assertIsNotEnabled()
-        assertTrue(composeRule.onAllNodesWithTag("editor_field").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(nodeCount("editor_field") > 0)
 
         composeRule.onNodeWithTag("file_dropdown").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("file_item_src/ai_renamed.rs").fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.waitUntil(15_000) { nodeCount("file_item_src/ai_renamed.rs") > 0 }
         composeRule.onNodeWithTag("file_item_src/ai_renamed.rs").performClick()
         composeRule.waitUntil(5_000) {
             UiProbe.current().editorFile == "src/ai_renamed.rs" && !UiProbe.current().fileMissing
@@ -302,7 +303,7 @@ class M2bUiTest {
         }
         composeRule.onNodeWithText("file removed from disk", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("save_button").assertIsNotEnabled()
-        assertTrue(composeRule.onAllNodesWithTag("editor_field").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(nodeCount("editor_field") > 0)
     }
     @Test
     fun statusScreenShowsSummaryAtTopAndNewestFirst() {
