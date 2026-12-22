@@ -122,7 +122,9 @@ record() {
 }
 raw() { printf '\n### %s\n```\n%s\n```\n' "$1" "$2" >> "$RAW"; }
 ask_yn() {
-    printf '%s y/n: ' "$1"
+    # Prompts must go to stderr: callers capture stdout with $(ask_yn ...), and a
+    # prompt printed to stdout would be swallowed into the captured answer.
+    printf '%s y/n: ' "$1" >&2
     ASK=""
     read -r ASK || ASK=""
     ASK=$(printf '%s' "$ASK" | tr -d ' \r\n' | tr 'YN' 'yn')
