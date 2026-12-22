@@ -874,7 +874,7 @@ if python3 "$CLI" ui_wait 120 "dirty=true" > "$TMP/ui_dirty.out" 2>&1; then
     fi
 fi
 raw "M2-33" "dirty=$(cat "$TMP/ui_dirty.out" 2>/dev/null) result=$(cat "$TMP/ui_dirty_result.out" 2>/dev/null) restore=$(cat "$TMP/ui_restore.out" 2>/dev/null) disk_still_ai=$M33_DISK_OK user_button_visible=$M33_A user_restore_confirm=${M33_CONFIRM:-none}"
-if [ "$M33_A" = "y" ] && [ "$M33_B" = "yes" ] && [ "$M33_DISK_OK" = "yes" ]; then M233_STATUS="PASS"; fi
+if [ "$M33_A" = "yes" ] && [ "$M33_B" = "yes" ] && [ "$M33_DISK_OK" = "yes" ]; then M233_STATUS="PASS"; fi
 M233_SUMMARY="button_visible_confirm=$M33_A restored_unsaved=$M33_B restore_confirm=${M33_CONFIRM:-none} disk_still_ai=$M33_DISK_OK"
 record "M2-33" "$M233_STATUS" "dirty-buffer AI-wins reload + inline notice + Restore my version" "$M233_SUMMARY"
 
@@ -937,19 +937,21 @@ if python3 "$CLI" ui_wait 15 "fileHas=src/ai_new.rs" > "$TMP/ui_file_new.out" 2>
         M37_FILES1="yes"
     fi
 fi
-banner "TAP: open the file dropdown and select src/ai_renamed.rs"
-if python3 "$CLI" ui_wait 120 "editorFile=src/ai_renamed.rs" "fileMissing=false" > "$TMP/ui_open_renamed.out" 2>&1; then
+# The user may have navigated Home while looking for the throwaway project:
+# guide them back into the project before asking for the file dropdown.
+banner "TAP: open project $PROJECT in Rusty (Home list), then open the file dropdown and select src/ai_renamed.rs"
+if python3 "$CLI" ui_wait 180 "screen=editor" "editorProject=$PROJECT" "editorFile=src/ai_renamed.rs" "fileMissing=false" > "$TMP/ui_open_renamed.out" 2>&1; then
     M37_FILES2="yes"
     banner "WATCH: AI renames the open file to src/ai_moved.rs; notice + Save disabled + list update"
     python3 "$CLI" rename "$PROJECT" "src/ai_renamed.rs" "src/ai_moved.rs" > "$TMP/ai_rename_open.out" 2>&1 || true
-    if python3 "$CLI" ui_wait 15 "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_renamed.rs" "fileHas=src/ai_moved.rs" "fileNot=src/ai_renamed.rs" > "$TMP/ui_rename_open.out" 2>&1; then
+    if python3 "$CLI" ui_wait 15 "screen=editor" "editorProject=$PROJECT" "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_renamed.rs" "fileHas=src/ai_moved.rs" "fileNot=src/ai_renamed.rs" > "$TMP/ui_rename_open.out" 2>&1; then
         M37_RENAME="yes"
     fi
-    banner "TAP: open the file dropdown and select src/ai_moved.rs"
-    if python3 "$CLI" ui_wait 120 "editorFile=src/ai_moved.rs" "fileMissing=false" "saveEnabled=true" > "$TMP/ui_open_moved.out" 2>&1; then
+    banner "TAP: in project $PROJECT open the file dropdown and select src/ai_moved.rs"
+    if python3 "$CLI" ui_wait 180 "screen=editor" "editorProject=$PROJECT" "editorFile=src/ai_moved.rs" "fileMissing=false" "saveEnabled=true" > "$TMP/ui_open_moved.out" 2>&1; then
         banner "WATCH: AI deletes the open file src/ai_moved.rs; notice + Save disabled + list update"
         python3 "$CLI" delete_file "$PROJECT" "src/ai_moved.rs" > "$TMP/ai_delete_open.out" 2>&1 || true
-        if python3 "$CLI" ui_wait 15 "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_moved.rs" "fileNot=src/ai_moved.rs" > "$TMP/ui_delete_open.out" 2>&1; then
+        if python3 "$CLI" ui_wait 15 "screen=editor" "editorProject=$PROJECT" "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_moved.rs" "fileNot=src/ai_moved.rs" > "$TMP/ui_delete_open.out" 2>&1; then
             M37_DELETE="yes"
         fi
     fi
