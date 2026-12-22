@@ -1,7 +1,10 @@
 # Device test checklist — MCP Phase M2b
 
-**Status:** **`v0.3.3-m2b` is NOT APPROVED**; M2b.2 patch ready for device
-re-verification on **`v0.3.4-m2b2`**. **M2b.2 fix:** the editor buffer/notice/Restore
+**Status (2026-12-23): M2b APPROVED on `v0.3.4-m2b2`** — cumulative `run.sh m2b`
+`PASS=54 FAIL=0 BLOCKED=0 NOT_TESTED=0` (`mcp-report-m2b-0.3.4-m2b2-arm64-v8a-20261222-151337.md`);
+manual pass all rows PASS incl. M2-29L/M2-31/M2-32..M2-37, `cleanup=gone`
+(`mcp-manual-m2b-20261222-165438.md`). `v0.3.3-m2b` was not approved; M2b.2 is the
+approved M2b build. **M2b.2 fix:** the editor buffer/notice/Restore
 snapshot is kept in an app-scoped in-memory store (`EditorBufferStore`) and MainActivity's
 editor/navigation state is saved, so both survive Activity recreation when switching to
 the terminal; the manual script no longer asks a y/n before the user taps Restore and
