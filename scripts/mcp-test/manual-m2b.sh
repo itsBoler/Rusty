@@ -1,9 +1,15 @@
 #!/bin/sh
-# Rusty MCP M2b guided checks — ONE guided pass on the final APK.
+# Rusty MCP M2b.1 guided checks — ONE state-driven pass on the final APK.
 # Re-verifies carried M1 manual rows (M1-16, M1-17, M1-18, M1-20, M1-21, M1-23),
 # M2a manual rows (M2-29L live busy, M2-31 status screen), and M2b UI rows
-# (M2-32..M2-37). The user only taps in Rusty and looks; typed input is limited to
-# y/n confirmations, one pasted status report + END, and (M1-21) a port confirmation.
+# (M2-32..M2-37).
+#
+# M2b.1 redesign: no fixed 5/6/8 s user-action timers. While MCP test mode is ON the
+# script reads the read-only UI state route /test/ui, shows the current step as a banner
+# inside Rusty, waits until the user's tap/action is detected, then performs the AI write
+# and verifies the resulting UI state automatically. y/n is asked only for what state
+# cannot prove (chip/button actually visible, no focus/keyboard jump, status summary).
+#
 # Run ONE command in Acode Alpine:  sh scripts/mcp-test/manual-m2b.sh
 # POSIX sh / busybox ash compatible; curl + python3 required; jq NOT required.
 # Never prints or records the token; the report contains no token.
@@ -31,7 +37,6 @@ CLEANUP_ASSERT="not-run"
 M18_STATUS="FAIL"; M18_SUMMARY="not-run"
 M116_STATUS="FAIL"; M116_SUMMARY="not-run"
 M117_STATUS="FAIL"; M117_SUMMARY="not-run"
-M118_STATUS="FAIL"
 M120_STATUS="FAIL"; M120_SUMMARY="not-run"
 M121_STATUS="FAIL"; M121_SUMMARY="not-run"
 M123_STATUS="FAIL"; M123_SUMMARY="not-run"
@@ -60,7 +65,6 @@ kill_holders() {
         kill -9 "$pid" 2>/dev/null || true
     done
 }
-
 kill_poller() {
     if [ -n "${POLLER_PID:-}" ]; then
         kill "$POLLER_PID" 2>/dev/null || true
@@ -70,7 +74,6 @@ kill_poller() {
         POLLER_PID=""
     fi
 }
-
 cleanup_project() {
     if [ -z "$PROJECT$BUSY_PROJECT$LIST_PROJECT" ]; then
         CLEANUP_ASSERT="not-needed"
@@ -83,7 +86,7 @@ cleanup_project() {
     for name in "$LIST_PROJECT" "$PROJECT" "$BUSY_PROJECT"; do
         [ -n "$name" ] || continue
         EX=$(python3 "$CLI" exists "$name" 2>/dev/null || echo error)
-        if [ "$EX" = "no" ]; then continue; fi
+        [ "$EX" = "no" ] && continue
         CODE=$(python3 "$CLI" error_code delete_project "{\"name\":\"$name\"}" 2>/dev/null || echo error)
         if [ "$CODE" = "project_busy" ]; then
             echo
@@ -105,7 +108,6 @@ cleanup_project() {
     if [ -z "$BAD" ]; then CLEANUP_ASSERT="gone"; else CLEANUP_ASSERT="leftover:$BAD"; fi
     return 0
 }
-
 cleanup() {
     kill_poller 2>/dev/null || true
     kill_holders 2>/dev/null || true
@@ -118,9 +120,7 @@ record() {
     printf '| %s | %s | %s | %s |\n' "$1" "$2" "$3" "$4" >> "$ROWS"
     printf '[%s] %s: %s (%s)\n' "$2" "$1" "$3" "$4"
 }
-raw() {
-    printf '\n### %s\n```\n%s\n```\n' "$1" "$2" >> "$RAW"
-}
+raw() { printf '\n### %s\n```\n%s\n```\n' "$1" "$2" >> "$RAW"; }
 ask_yn() {
     printf '%s y/n: ' "$1"
     ASK=""
@@ -129,10 +129,11 @@ ask_yn() {
     [ -n "$ASK" ] || ASK="n"
     printf '%s' "$ASK"
 }
+banner() { python3 "$CLI" banner "$1" >/dev/null 2>&1 || true; }
 
 write_report() {
     {
-        printf '# Rusty MCP manual report — M2b (one guided pass)\n\n'
+        printf '# Rusty MCP manual report — M2b.1 (state-driven pass)\n\n'
         printf -- '- timestamp: %s\n' "$TS"
         printf -- '- uname: %s\n' "$(uname -a 2>/dev/null || echo unknown)"
         printf -- '- id: %s\n' "$(id 2>/dev/null || echo unknown)"
@@ -148,7 +149,7 @@ write_report() {
         printf 'M2-29L=%s M2-31=%s M2-32=%s M2-33=%s M2-34=%s M2-35=%s M2-36=%s M2-37=%s cleanup=%s\n' \
             "$M229L_STATUS" "$M231_STATUS" "$M232_STATUS" "$M233_STATUS" "$M234_STATUS" \
             "$M235_STATUS" "$M236_STATUS" "$M237_STATUS" "$CLEANUP_ASSERT"
-        if [ "$M116_STATUS" = "PASS" ] && [ "$M117_STATUS" = "PASS" ] && [ "$M118_STATUS" = "PASS" ] \
+        if [ "$M116_STATUS" = "PASS" ] && [ "$M117_STATUS" = "PASS" ] && [ "$M18_STATUS" = "PASS" ] \
             && [ "$M120_STATUS" = "PASS" ] && [ "$M121_STATUS" = "PASS" ] && [ "$M123_STATUS" = "PASS" ] \
             && [ "$M229L_STATUS" = "PASS" ] && [ "$M231_STATUS" = "PASS" ] \
             && [ "$M232_STATUS" = "PASS" ] && [ "$M233_STATUS" = "PASS" ] \
@@ -237,7 +238,7 @@ PY
 }
 
 cat > "$CLI" <<'PY'
-import concurrent.futures, http.client, json, os, sys
+import concurrent.futures, http.client, json, os, sys, time
 
 TOKEN_FILE = os.environ["RUSTY_MCP_TOKEN_FILE"]
 HOST = os.environ.get("RUSTY_MCP_HOST", "127.0.0.1")
@@ -332,9 +333,114 @@ def parse_args(s):
     except Exception:
         return None
 
+def ui_fetch():
+    code, data, _ = request("POST", PREFIX + "/test/ui", "{}")
+    if code != 200:
+        return None, f"http={code}"
+    try:
+        return json.loads(data), None
+    except Exception:
+        return None, "bad-json"
+
+def field(s, key):
+    aliases = {"content": "editorContent", "project": "editorProject", "file": "editorFile"}
+    k = aliases.get(key, key)
+    if key == "homeHas":
+        return None
+    if key == "homeNot":
+        return None
+    if key == "fileHas":
+        return None
+    if key == "fileNot":
+        return None
+    return s.get(k)
+
+def cond_ok(s, cond):
+    if "!~" in cond:
+        key, val = cond.split("!~", 1)
+        return val not in str(field(s, key) or "")
+    if "~" in cond:
+        key, val = cond.split("~", 1)
+        return val in str(field(s, key) or "")
+    if "=" in cond:
+        key, val = cond.split("=", 1)
+        if key == "homeHas":
+            return val in (s.get("homeProjects") or [])
+        if key == "homeNot":
+            return val not in (s.get("homeProjects") or [])
+        if key == "fileHas":
+            return val in (s.get("editorFiles") or [])
+        if key == "fileNot":
+            return val not in (s.get("editorFiles") or [])
+        actual = field(s, key)
+        if isinstance(actual, bool):
+            return actual == (val.lower() == "true")
+        if isinstance(actual, list):
+            return ",".join(str(x) for x in actual) == val
+        return str(actual) == val
+    return False
+
+def summary(s):
+    if s is None:
+        return "ui=unavailable"
+    return (
+        f"screen={s.get('screen')} project={s.get('editorProject')} file={s.get('editorFile')} "
+        f"dirty={s.get('dirty')} saveEnabled={s.get('saveEnabled')} missing={s.get('fileMissing')} "
+        f"notice={str(s.get('notice'))[:80]!r} restore={s.get('restoreButton')}/{s.get('restoreButtonShown')} "
+        f"chip={s.get('chip')}/{s.get('chipShown')} resumed={s.get('appResumed')} "
+        f"runStatus={str(s.get('runStatus'))[:40]!r} files={','.join(s.get('editorFiles') or [])}"
+    )
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     cli = Client()
+    if cmd == "ui_wait":
+        timeout = float(sys.argv[2])
+        conds = sys.argv[3:]
+        end = time.monotonic() + timeout
+        last = None; last_err = None
+        while True:
+            s, err = ui_fetch()
+            last = s; last_err = err
+            if s is not None and all(cond_ok(s, c) for c in conds):
+                print("OK " + summary(s))
+                return 0
+            if time.monotonic() >= end:
+                print("TIMEOUT " + summary(last) + (f" err={last_err}" if last_err else ""))
+                return 1
+            time.sleep(0.3)
+    if cmd == "ui_get":
+        s, err = ui_fetch()
+        if s is None:
+            print(f"error:{err}"); return 1
+        key = sys.argv[2] if len(sys.argv) > 2 else ""
+        val = field(s, key)
+        if isinstance(val, list):
+            print(",".join(str(x) for x in val))
+        elif isinstance(val, bool):
+            print("true" if val else "false")
+        elif val is None:
+            print("")
+        else:
+            print(str(val))
+        return 0
+    if cmd == "banner":
+        text = sys.argv[2] if len(sys.argv) > 2 else ""
+        code, data, _ = request("POST", PREFIX + "/test/fixture", json.dumps({"action": "set_banner", "text": text}))
+        return 0 if code == 200 else 1
+    if cmd == "wait_disk_equals_content":
+        project, path, timeout = sys.argv[2], sys.argv[3], float(sys.argv[4])
+        end = time.monotonic() + timeout
+        while True:
+            s, _ = ui_fetch()
+            ok, sc, _ = cli.call("read_file", {"project": project, "path": path})
+            if s is not None and ok and sc.get("content") == s.get("editorContent"):
+                print("OK disk_matches_editor=true")
+                return 0
+            if time.monotonic() >= end:
+                print("TIMEOUT disk_matches_editor=false")
+                return 1
+            time.sleep(0.3)
     if cmd == "trigger_non2xx":
         r1 = request("POST", PREFIX + "/nope", "{}")
         r2 = request("GET", PATH, None)
@@ -434,11 +540,11 @@ if __name__ == "__main__":
 PY
 export RUSTY_MCP_TOKEN_FILE="$TOKEN_FILE"
 
-echo "Rusty MCP M2b guided pass (M1 carried + M2a manual + M2b UI)"
+echo "Rusty MCP M2b.1 state-driven guided pass"
 echo "Environment: $(uname -a 2>/dev/null || echo unknown)"
 echo "uid=$(id -u 2>/dev/null || echo unknown)"
-echo "This pass takes several minutes (including a 3-minute background poller)."
-echo "Keep the Acode terminal running; switch to Rusty only for the TAP/LOOK prompts."
+echo "The script waits for your taps via the UI-state route; follow the TEST MODE banner in Rusty."
+echo "Keep the Acode terminal running in the background."
 
 # ---------------------------------------------------------------------------------
 # Initial server state + M1-17 toggle off/on
@@ -448,21 +554,17 @@ echo "TAP NOW: open Rusty → Settings → AI access (MCP) and make sure it is O
 M17_INIT_OK=0
 if wait_for_state "$URL_PORT" answering 60; then M17_INIT_OK=1; fi
 M17_INIT=$(probe_line)
-raw "M1-17 initial" "$M17_INIT"
-
 echo "TAP NOW: tap Disable AI access (MCP) in Rusty Settings."
 M17_OFF_OK=0
 if wait_for_state "$URL_PORT" refused 60; then M17_OFF_OK=1; fi
 M17_OFF=$(probe_line)
-raw "M1-17 after Disable (expect refused)" "$M17_OFF"
-
 echo "TAP NOW: tap Enable AI access (MCP) in Rusty Settings."
 M17_ON_OK=0
 if wait_for_state "$URL_PORT" answering 60; then M17_ON_OK=1; fi
 M17_ON=$(probe_line)
-raw "M1-17 after Enable (expect 401 on 8765)" "$M17_ON"
 if [ "$M17_INIT_OK" = "1" ] && [ "$M17_OFF_OK" = "1" ] && [ "$M17_ON_OK" = "1" ]; then M117_STATUS="PASS"; fi
 M117_SUMMARY="initial=[$M17_INIT] off=[$M17_OFF] on=[$M17_ON]"
+raw "M1-17" "$M117_SUMMARY"
 record "M1-17" "$M117_STATUS" "toggle off closes port; toggle on returns to 8765 (401)" "$M117_SUMMARY"
 
 # ---------------------------------------------------------------------------------
@@ -473,7 +575,6 @@ echo "TAP NOW: tap Disable AI access (MCP) in Rusty Settings (needed before the 
 M21_PRE_OK=0
 if wait_for_state "$URL_PORT" refused 60; then M21_PRE_OK=1; fi
 M21_PRE=$(probe_line)
-
 M21_HOLDER_OK=0; M21_TIMEOUT_OK=0; M21_NEW_PORT=""; M21_USER_PORT=""; M21_MATCH="n/a"; M21_KILL_OK=0
 M21_DISABLE_OK=0; M21_ENABLE_OK=0
 if ! command -v python3 >/dev/null 2>&1; then
@@ -496,8 +597,7 @@ time.sleep(600)
         sleep 1
     done
     M21_HOLDER=$(probe_line)
-    if [ "$M21_TIMEOUT_OK" = "1" ]; then M21_HOLDER_OK=1; fi
-
+    [ "$M21_TIMEOUT_OK" = "1" ] && M21_HOLDER_OK=1
     echo "TAP NOW: tap Enable AI access (MCP) in Rusty Settings (port 8765 is busy)."
     echo "  scanning loopback for Rusty's new active port..."
     S_END=$(( $(date +%s) + 60 ))
@@ -523,7 +623,6 @@ time.sleep(600)
     probe "$URL_PORT"
     M21_AFTER_KILL=$(probe_line)
     [ "$P_STATE" = "refused" ] && M21_KILL_OK=1
-
     echo "TAP NOW: tap Disable AI access (MCP) in Rusty Settings."
     if [ -n "$M21_NEW_PORT" ]; then
         D_END=$(( $(date +%s) + 60 ))
@@ -570,7 +669,7 @@ if wait_for_state "$URL_PORT" answering 45; then M20_RELAUNCH_OK=1; fi
 M20_AFTER=$(probe_line)
 if [ "$SWIPE_OUTCOME" != "unknown" ] && [ "$M20_RELAUNCH_OK" = "1" ]; then M120_STATUS="PASS"; fi
 M120_SUMMARY="swipe_outcome=$SWIPE_OUTCOME saw_401=$SWIPE_SAW_401 saw_refused=$SWIPE_SAW_7 relaunch=[$M20_AFTER]"
-raw "M1-20 swipe/relaunch" "$M120_SUMMARY"
+raw "M1-20" "$M120_SUMMARY"
 record "M1-20" "$M120_STATUS" "swipe away behavior documented; relaunch restores reachability" "$M120_SUMMARY"
 
 # ---------------------------------------------------------------------------------
@@ -582,31 +681,71 @@ M123_SUMMARY="${M23_OUT:-failed}"
 record "M1-23" "$M123_STATUS" "two clients concurrently call list_projects" "$M123_SUMMARY"
 
 # ---------------------------------------------------------------------------------
-# M2-37 (project list part): AI create/delete updates Home without reopening
+# Enable MCP test mode for the state-driven UI route + fixture busy polling
 # ---------------------------------------------------------------------------------
+echo
+echo "TAP NOW: open Rusty → Settings → AI access (MCP) and turn ON \"MCP test mode\"."
+echo "         The script waits for /test/ui to become available..."
+FM_END=$(( $(date +%s) + 120 ))
+FM_STATE="off"
+while [ "$(date +%s)" -lt "$FM_END" ]; do
+    FM_STATE=$(python3 "$CLI" fixture_mode 2>/dev/null || echo other)
+    [ "$FM_STATE" = "on" ] && break
+    sleep 1
+done
+if [ "$FM_STATE" != "on" ]; then
+    for pair in \
+        "M2-32|$M232_STATUS" "M2-33|$M233_STATUS" "M2-34|$M234_STATUS" \
+        "M2-35|$M235_STATUS" "M2-36|$M236_STATUS" "M2-37|$M237_STATUS" \
+        "M2-29L|$M229L_STATUS"; do
+        id=${pair%%|*}
+        record "$id" "FAIL" "state-driven UI check" "test_mode=$FM_STATE (not enabled)"
+    done
+    record "M1-16" "FAIL" "status screen check" "test_mode=$FM_STATE (not enabled)"
+    record "M2-31" "FAIL" "status screen check" "test_mode=$FM_STATE (not enabled)"
+    write_report
+    echo "report=$REPORT"
+    echo "FAIL: MCP test mode not enabled; state-driven checks skipped."
+    exit 1
+fi
+
 SUFFIX=$(date +%s 2>/dev/null || echo $$)
 LIST_PROJECT="mcp_test_list_$SUFFIX"
 PROJECT="mcp_test_ui_$SUFFIX"
 BUSY_PROJECT="mcp_test_busy_$SUFFIX"
-echo
-echo "TAP NOW: open Rusty to the Home project list. Script will create then delete a temporary"
-echo "         project in 5 seconds; watch it appear and disappear without reopening Home."
-sleep 5
-python3 "$CLI" create "$LIST_PROJECT" > "$TMP/list_create.out" 2>&1 || true
-sleep 4
-python3 "$CLI" delete_project "$LIST_PROJECT" > "$TMP/list_delete.out" 2>&1 || true
-LIST_GONE=$(python3 "$CLI" exists "$LIST_PROJECT" 2>/dev/null || echo error)
-sleep 2
-M37_LIST_CONFIRM=$(ask_yn "Did the temporary project appear and then disappear in the Home list without reopening it?")
-raw "M2-37 project list create/delete" "create=$(cat "$TMP/list_create.out" 2>/dev/null) delete=$(cat "$TMP/list_delete.out" 2>/dev/null) gone=$LIST_GONE confirm=$M37_LIST_CONFIRM"
-[ "$LIST_GONE" = "no" ] && LIST_PROJECT=""
+banner "MCP test mode ON — state-driven UI checks"
 
-# Prepare UI project and open it
+# ---------------------------------------------------------------------------------
+# M2-37 (Home list part) — state-driven
+# ---------------------------------------------------------------------------------
+banner "TAP: go to Rusty Home (Back if needed). Watch a temporary project appear then disappear."
+M37_HOME_OK=0
+if python3 "$CLI" ui_wait 90 "screen=home" > "$TMP/ui_home.out" 2>&1; then
+    python3 "$CLI" create "$LIST_PROJECT" > "$TMP/list_create.out" 2>&1 || true
+    if python3 "$CLI" ui_wait 15 "homeHas=$LIST_PROJECT" > "$TMP/ui_home_add.out" 2>&1; then
+        python3 "$CLI" delete_project "$LIST_PROJECT" > "$TMP/list_delete.out" 2>&1 || true
+        if python3 "$CLI" ui_wait 15 "homeNot=$LIST_PROJECT" > "$TMP/ui_home_remove.out" 2>&1; then
+            M37_HOME_OK=1
+        fi
+    fi
+fi
+LIST_GONE=$(python3 "$CLI" exists "$LIST_PROJECT" 2>/dev/null || echo error)
+[ "$LIST_GONE" = "no" ] && LIST_PROJECT=""
+raw "M2-37 Home list" "create=$(cat "$TMP/list_create.out" 2>/dev/null) delete=$(cat "$TMP/list_delete.out" 2>/dev/null) gone=$LIST_GONE add=$(cat "$TMP/ui_home_add.out" 2>/dev/null) remove=$(cat "$TMP/ui_home_remove.out" 2>/dev/null)"
+
+# ---------------------------------------------------------------------------------
+# Create and open UI project; start M1-18 poller
+# ---------------------------------------------------------------------------------
 printf 'fn main() {\n    println!("DISK_VERSION");\n}\n' > "$TMP/main_disk.rs"
 python3 "$CLI" create "$PROJECT" > "$TMP/ui_create.out" 2>&1 || true
 python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_disk.rs" > "$TMP/ui_write.out" 2>&1 || true
+banner "TAP: open project $PROJECT in Rusty"
+M_OPEN_OK=0
+if python3 "$CLI" ui_wait 120 "screen=editor" "editorProject=$PROJECT" > "$TMP/ui_open.out" 2>&1; then
+    M_OPEN_OK=1
+fi
+raw "Open UI project" "project=$PROJECT open=$(cat "$TMP/ui_open.out" 2>/dev/null)"
 
-# Start M1-18 background poller while user uses Rusty in the foreground for the UI checks.
 cat > "$TMP/poller.py" <<'PY'
 import sys, time, json, http.client
 token_file, log_file, duration = sys.argv[1], sys.argv[2], float(sys.argv[3])
@@ -680,164 +819,149 @@ M18_LOG="$TMP/m18.log"
 python3 "$TMP/poller.py" "$TOKEN_FILE" "$M18_LOG" "$M18_SECONDS" >/dev/null 2>&1 &
 POLLER_PID=$!
 
-echo
-echo "TAP NOW: in Rusty open project $PROJECT (editor)."
-echo "         The script is polling list_projects every 2 s in the background (M1-18)."
-sleep 8
-
 # ---------------------------------------------------------------------------------
-# M2-32 clean reload + on-resume reload
+# M2-32 reload while open + on resume — state-driven
 # ---------------------------------------------------------------------------------
-printf 'fn main() {\n    println!("RELOAD_1");\n}\n' > "$TMP/main_reload1.rs"
-echo
-echo "LOOK NOW: editor shows DISK_VERSION. In 6 seconds the script changes it to RELOAD_1;"
-echo "          the editor should update without any tap (~500 ms watcher)."
-sleep 6
-python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_reload1.rs" > "$TMP/reload1.out" 2>&1 || true
-sleep 2
-M32_A=$(ask_yn "Did the editor reload to RELOAD_1 without any tap (clean buffer)?")
-raw "M2-32 clean reload" "write=$(cat "$TMP/reload1.out" 2>/dev/null) confirm=$M32_A"
+M32_A="no"; M32_B="no"
+if [ "$M_OPEN_OK" = "1" ]; then
+    printf 'fn main() {\n    println!("RELOAD_1");\n}\n' > "$TMP/main_reload1.rs"
+    banner "WATCH EDITOR: AI is changing main.rs to RELOAD_1 (no tap needed)"
+    python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_reload1.rs" > "$TMP/reload1.out" 2>&1 || true
+    if python3 "$CLI" ui_wait 10 "content~RELOAD_1" > "$TMP/ui_reload1.out" 2>&1; then M32_A="yes"; fi
+    raw "M2-32 clean reload" "write=$(cat "$TMP/reload1.out" 2>/dev/null) ui=$(cat "$TMP/ui_reload1.out" 2>/dev/null)"
 
-printf 'fn main() {\n    println!("RELOAD_2");\n}\n' > "$TMP/main_reload2.rs"
-echo
-echo "TAP NOW: leave Rusty (tap Home or switch app). While Rusty is backgrounded the script"
-echo "         writes RELOAD_2; then reopen Rusty to the editor — it must reload immediately on resume."
-sleep 5
-python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_reload2.rs" > "$TMP/reload2.out" 2>&1 || true
-sleep 2
-echo "TAP NOW: reopen Rusty to the editor and look for RELOAD_2."
-sleep 7
-M32_B=$(ask_yn "After returning to Rusty, did the editor immediately show RELOAD_2 (on-resume check)?")
-raw "M2-32 on-resume reload" "write=$(cat "$TMP/reload2.out" 2>/dev/null) confirm=$M32_B"
-if [ "$M32_A" = "y" ] && [ "$M32_B" = "y" ]; then M232_STATUS="PASS"; fi
-M232_SUMMARY="clean_reload=$M32_A on_resume=$M32_B"
+    printf 'fn main() {\n    println!("RELOAD_2");\n}\n' > "$TMP/main_reload2.rs"
+    banner "TAP: leave Rusty (Home or another app). Script writes RELOAD_2 while backgrounded, then reopen Rusty."
+    echo "TAP NOW: leave Rusty (tap Home or switch app). Waiting for appResumed=false..."
+    if python3 "$CLI" ui_wait 90 "appResumed=false" > "$TMP/ui_paused.out" 2>&1; then
+        python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_reload2.rs" > "$TMP/reload2.out" 2>&1 || true
+        echo "TAP NOW: reopen Rusty to the editor; waiting for appResumed=true and RELOAD_2..."
+        if python3 "$CLI" ui_wait 120 "appResumed=true" "content~RELOAD_2" > "$TMP/ui_reload2.out" 2>&1; then M32_B="yes"; fi
+    fi
+    raw "M2-32 on-resume" "paused=$(cat "$TMP/ui_paused.out" 2>/dev/null) reload2=$(cat "$TMP/ui_reload2.out" 2>/dev/null)"
+fi
+if [ "$M32_A" = "yes" ] && [ "$M32_B" = "yes" ]; then M232_STATUS="PASS"; fi
+M232_SUMMARY="clean_reload=$M32_A on_resume=$M32_B open_project=$M_OPEN_OK"
 record "M2-32" "$M232_STATUS" "editor reloads on AI edit (~500 ms) and on resume" "$M232_SUMMARY"
 
 # ---------------------------------------------------------------------------------
-# M2-33 dirty buffer AI wins + inline notice + Restore my version
+# M2-33 dirty buffer AI wins + inline notice + Restore my version — state-driven
 # ---------------------------------------------------------------------------------
+M33_A="no"; M33_B="no"; M33_DISK_OK="no"
 printf 'fn main() {\n    println!("AI_DIRTY_VERSION");\n}\n' > "$TMP/main_ai_dirty.rs"
-echo
-echo "TAP NOW: in the Rusty editor tap a snippet button (e.g. \"fn \") to make the buffer dirty"
-echo "         (the unsaved marker should appear). In 8 seconds the script writes AI_DIRTY_VERSION."
-sleep 8
-python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_ai_dirty.rs" > "$TMP/dirty.out" 2>&1 || true
-sleep 2
-M33_A=$(ask_yn "Did the buffer switch to AI_DIRTY_VERSION, show the inline notice about unsaved edits discarded, and show Restore my version (no dialog/focus change)?")
-raw "M2-33 dirty reload" "write=$(cat "$TMP/dirty.out" 2>/dev/null) confirm=$M33_A"
-
-echo
-echo "TAP NOW: tap \"Restore my version\" in the inline notice. Your discarded text should come back"
-echo "         as unsaved (marker visible) and the disk file must still be AI_DIRTY_VERSION."
-sleep 8
-DISK_AFTER_RESTORE=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
-M33_B=$(ask_yn "Did your version return unsaved, while the disk still held AI_DIRTY_VERSION?")
-raw "M2-33 restore" "disk_after_restore=$(printf '%s' "$DISK_AFTER_RESTORE" | tr '\n' ' ' | cut -c1-120) confirm=$M33_B"
-if [ "$M33_A" = "y" ] && [ "$M33_B" = "y" ] && printf '%s' "$DISK_AFTER_RESTORE" | grep -q "AI_DIRTY_VERSION"; then
-    M233_STATUS="PASS"
+banner "TAP: tap a snippet button (e.g. \"fn \") to make the buffer dirty. Script waits for dirty=true."
+if python3 "$CLI" ui_wait 120 "dirty=true" > "$TMP/ui_dirty.out" 2>&1; then
+    banner "WATCH EDITOR: AI writes AI_DIRTY_VERSION; notice + Restore my version should appear"
+    python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_ai_dirty.rs" > "$TMP/dirty.out" 2>&1 || true
+    if python3 "$CLI" ui_wait 15 "content~AI_DIRTY_VERSION" "notice~unsaved edits discarded" "restoreButton=true" "restoreButtonShown=true" > "$TMP/ui_dirty_result.out" 2>&1; then
+        M33_A=$(ask_yn "Is the inline notice and Restore my version button visible on screen (no dialog/focus change)?")
+        if [ "$M33_A" = "y" ]; then
+            banner "TAP: tap Restore my version in the inline notice"
+            if python3 "$CLI" ui_wait 60 "dirty=true" "content!~AI_DIRTY_VERSION" "restoreButton=false" > "$TMP/ui_restore.out" 2>&1; then
+                DISK_AFTER_RESTORE=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
+                if printf '%s' "$DISK_AFTER_RESTORE" | grep -q "AI_DIRTY_VERSION"; then
+                    M33_DISK_OK="yes"; M33_B="yes"
+                fi
+            fi
+        fi
+    fi
 fi
-M233_SUMMARY="notice_and_restore_button=$M33_A restored_unsaved=$M33_B disk_still_ai=$(printf '%s' "$DISK_AFTER_RESTORE" | grep -q 'AI_DIRTY_VERSION' && echo yes || echo no)"
+raw "M2-33" "dirty=$(cat "$TMP/ui_dirty.out" 2>/dev/null) result=$(cat "$TMP/ui_dirty_result.out" 2>/dev/null) restore=$(cat "$TMP/ui_restore.out" 2>/dev/null) disk_still_ai=$M33_DISK_OK user_button_visible=$M33_A"
+if [ "$M33_A" = "y" ] && [ "$M33_B" = "yes" ] && [ "$M33_DISK_OK" = "yes" ]; then M233_STATUS="PASS"; fi
+M233_SUMMARY="button_visible_confirm=$M33_A restored_unsaved=$M33_B disk_still_ai=$M33_DISK_OK"
 record "M2-33" "$M233_STATUS" "dirty-buffer AI-wins reload + inline notice + Restore my version" "$M233_SUMMARY"
 
 # ---------------------------------------------------------------------------------
-# M2-34 Save/Run split: Run never saves, builds from disk; unsaved marker
+# M2-34 Save/Run split — state-driven
 # ---------------------------------------------------------------------------------
+M34_RUN="no"; M34_SAVE="no"
 printf 'fn main() {\n    println!("DISK_RUN_VERSION");\n}\n' > "$TMP/main_run.rs"
-echo
-echo "TAP NOW: the script now writes DISK_RUN_VERSION to disk; the editor should reload it clean."
+banner "WATCH EDITOR: AI resets main.rs to DISK_RUN_VERSION"
 python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_run.rs" > "$TMP/run_reset.out" 2>&1 || true
-sleep 5
-echo "TAP NOW: in the editor tap a snippet button (e.g. \"fn \") to make the buffer dirty;"
-echo "         confirm the unsaved marker appears, then tap RUN (not Save) and wait for Status: Finished."
-sleep 15
-DISK_AFTER_RUN=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
-M34_A=$(ask_yn "Did Run build/run the saved disk version (output DISK_RUN_VERSION), keep the unsaved marker visible, and NOT include the unsaved snippet text?")
-raw "M2-34 Run" "disk_after_run=$(printf '%s' "$DISK_AFTER_RUN" | tr '\n' ' ' | cut -c1-120) confirm=$M34_A"
+python3 "$CLI" ui_wait 15 "content~DISK_RUN_VERSION" "dirty=false" > "$TMP/ui_run_reset.out" 2>&1 || true
 
-echo
-echo "TAP NOW: tap Save. The unsaved marker should clear and no new build/run should start."
-sleep 8
-DISK_AFTER_SAVE=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
-SAVE_CHANGED=0
-if [ "$DISK_AFTER_SAVE" != "$DISK_AFTER_RUN" ]; then SAVE_CHANGED=1; fi
-M34_B=$(ask_yn "Did Save write the buffer, clear the marker, and not start a build/run?")
-raw "M2-34 Save" "save_changed_disk=$SAVE_CHANGED confirm=$M34_B"
-if [ "$M34_A" = "y" ] && [ "$M34_B" = "y" ] && printf '%s' "$DISK_AFTER_RUN" | grep -q "DISK_RUN_VERSION" && [ "$SAVE_CHANGED" = "1" ]; then
-    M234_STATUS="PASS"
+banner "TAP: tap a snippet button (e.g. \"fn \") to make the buffer dirty. Script waits for dirty=true."
+if python3 "$CLI" ui_wait 120 "dirty=true" "unsavedMarkerShown=true" > "$TMP/ui_run_dirty.out" 2>&1; then
+    banner "TAP: tap RUN (not Save) and wait for Status: Finished. Run must build disk; unsaved marker stays."
+    if python3 "$CLI" ui_wait 240 "runOutput~DISK_RUN_VERSION" "runStatus~Finished" "dirty=true" "unsavedMarkerShown=true" > "$TMP/ui_run_done.out" 2>&1; then
+        DISK_AFTER_RUN=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
+        if printf '%s' "$DISK_AFTER_RUN" | grep -q "DISK_RUN_VERSION"; then M34_RUN="yes"; fi
+        STATUS_BEFORE_SAVE=$(python3 "$CLI" ui_get runStatus 2>/dev/null || echo "")
+        banner "TAP: tap SAVE. The unsaved marker should clear and no new build/run should start."
+        if python3 "$CLI" ui_wait 60 "dirty=false" > "$TMP/ui_saved.out" 2>&1; then
+            if python3 "$CLI" wait_disk_equals_content "$PROJECT" "src/main.rs" 15 > "$TMP/ui_disk_saved.out" 2>&1; then
+                STATUS_AFTER_SAVE=$(python3 "$CLI" ui_get runStatus 2>/dev/null || echo "")
+                if [ "$STATUS_BEFORE_SAVE" = "$STATUS_AFTER_SAVE" ]; then M34_SAVE="yes"; fi
+            fi
+        fi
+    fi
 fi
-M234_SUMMARY="run_used_disk_and_kept_marker=$M34_A run_disk_unchanged=$(printf '%s' "$DISK_AFTER_RUN" | grep -q 'DISK_RUN_VERSION' && echo yes || echo no) save_wrote_buffer=$SAVE_CHANGED save_no_run=$M34_B"
+raw "M2-34" "run_reset=$(cat "$TMP/ui_run_reset.out" 2>/dev/null) dirty=$(cat "$TMP/ui_run_dirty.out" 2>/dev/null) run=$(cat "$TMP/ui_run_done.out" 2>/dev/null) saved=$(cat "$TMP/ui_saved.out" 2>/dev/null) disk_saved=$(cat "$TMP/ui_disk_saved.out" 2>/dev/null) run_disk_unchanged=$M34_RUN save_wrote_buffer_no_run=$M34_SAVE"
+if [ "$M34_RUN" = "yes" ] && [ "$M34_SAVE" = "yes" ]; then M234_STATUS="PASS"; fi
+M234_SUMMARY="run_built_disk_kept_marker=$M34_RUN save_wrote_buffer_no_new_run=$M34_SAVE"
 record "M2-34" "$M234_STATUS" "Save/Run split: Run never saves/builds disk; unsaved marker; Save writes buffer only" "$M234_SUMMARY"
 
-# Restore a clean main.rs for the remaining UI checks.
-printf 'fn main() {\n    println!("CLEAN_AGAIN");\n}\n' > "$TMP/main_clean.rs"
-python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_clean.rs" > /dev/null 2>&1 || true
-sleep 4
-
 # ---------------------------------------------------------------------------------
-# M2-35 AI active indicator (top bar, non-blocking)
+# M2-35 AI active indicator — state + one y/n while state on screen
 # ---------------------------------------------------------------------------------
-echo
-echo "LOOK NOW: in Rusty's top bar, watch for the \"● AI active\" chip while the script calls"
-echo "          MCP tools every second for 8 seconds. It must not block or change focus."
-sleep 4
-for i in 1 2 3 4 5 6 7 8; do
+M35="no"; M35_TAIL="no"
+banner "LOOK: top bar should show the ● AI active chip while the script calls tools"
+python3 "$CLI" projects >/dev/null 2>&1 || true
+if python3 "$CLI" ui_wait 15 "chip=true" "chipShown=true" > "$TMP/ui_chip.out" 2>&1; then
+    if python3 "$CLI" ui_wait 5 "chip=true" > "$TMP/ui_chip_tail.out" 2>&1; then M35_TAIL="yes"; fi
     python3 "$CLI" projects >/dev/null 2>&1 || true
-    sleep 1
-done
-sleep 2
-M35_A=$(ask_yn "Did the AI active chip appear in the top bar and stay non-blocking (no overlay/focus change)?")
-M35_B=$(ask_yn "Does the chip stay visible briefly after the last call and fade on its own (60 s tail)?")
-raw "M2-35 indicator" "visible_nonblocking=$M35_A tail=$M35_B"
-if [ "$M35_A" = "y" ] && [ "$M35_B" = "y" ]; then M235_STATUS="PASS"; fi
-M235_SUMMARY="visible_nonblocking=$M35_A tail_behavior=$M35_B"
+    M35=$(ask_yn "Is the ● AI active chip visible in the top bar without blocking or stealing focus?")
+fi
+raw "M2-35" "chip=$(cat "$TMP/ui_chip.out" 2>/dev/null) tail=$(cat "$TMP/ui_chip_tail.out" 2>/dev/null) user_chip_visible=$M35"
+if [ "$M35" = "y" ] && [ "$M35_TAIL" = "yes" ]; then M235_STATUS="PASS"; fi
+M235_SUMMARY="chip_rendered_state=$M35_TAIL user_visible_nonblocking=$M35"
 record "M2-35" "$M235_STATUS" "AI active indicator (60 s session tail + active call), non-blocking" "$M235_SUMMARY"
 
 # ---------------------------------------------------------------------------------
-# M2-36/M2-37: no takeover; dropdown updates; open-file rename/delete notices
+# M2-36 / M2-37 file dropdown + open-file rename/delete notices — state-driven
 # ---------------------------------------------------------------------------------
 printf 'fn ai_new() {}\n' > "$TMP/ai_new.rs"
-echo
-echo "LOOK NOW: script creates src/ai_new.rs, then after 5 s renames it to src/ai_renamed.rs."
-echo "          Tap the file dropdown while watching: ai_new.rs should appear, then be replaced by ai_renamed.rs."
-sleep 4
+banner "WATCH: AI creates src/ai_new.rs then renames it to src/ai_renamed.rs (dropdown list updates)"
 python3 "$CLI" create_file "$PROJECT" "src/ai_new.rs" "$TMP/ai_new.rs" > "$TMP/ai_new.out" 2>&1 || true
-sleep 4
-python3 "$CLI" rename "$PROJECT" "src/ai_new.rs" "src/ai_renamed.rs" > "$TMP/ai_rename.out" 2>&1 || true
-sleep 4
-M37_A=$(ask_yn "Did the file dropdown show src/ai_new.rs and then update to src/ai_renamed.rs without reopening the editor?")
-raw "M2-37 dropdown create/rename" "create=$(cat "$TMP/ai_new.out" 2>/dev/null) rename=$(cat "$TMP/ai_rename.out" 2>/dev/null) confirm=$M37_A"
-
-echo
-echo "TAP NOW: select src/ai_renamed.rs in the file dropdown so it is the open file."
-echo "         In 8 seconds the script renames it to src/ai_moved.rs; watch the inline notice"
-echo "         (file removed from disk, Save disabled, editor stays open, list updates)."
-sleep 8
-python3 "$CLI" rename "$PROJECT" "src/ai_renamed.rs" "src/ai_moved.rs" > "$TMP/ai_rename_open.out" 2>&1 || true
-sleep 3
-M37_B=$(ask_yn "Did the open file show the removed-from-disk notice, disable Save, stay open, and update the dropdown to src/ai_moved.rs?")
-raw "M2-37 open-file rename" "rename=$(cat "$TMP/ai_rename_open.out" 2>/dev/null) confirm=$M37_B"
-
-echo
-echo "TAP NOW: select src/ai_moved.rs in the file dropdown so it loads. In 8 seconds the script"
-echo "         deletes it; watch the inline notice and list update."
-sleep 8
-python3 "$CLI" delete_file "$PROJECT" "src/ai_moved.rs" > "$TMP/ai_delete_open.out" 2>&1 || true
-sleep 3
-M37_C=$(ask_yn "Did deleting the open file show the notice, disable Save, keep the editor open without crash, and update the dropdown?")
-raw "M2-37 open-file delete" "delete=$(cat "$TMP/ai_delete_open.out" 2>/dev/null) confirm=$M37_C"
-
-M36_A=$(ask_yn "During all AI create/edit/rename/delete operations above, was there NO dialog, navigation change, keyboard/focus jump, or screen takeover?")
-raw "M2-36 no takeover" "confirm=$M36_A"
-if [ "$M36_A" = "y" ]; then M236_STATUS="PASS"; fi
-M236_SUMMARY="no_dialog_navigation_focus_keyboard_takeover=$M36_A"
+M37_FILES1="no"; M37_FILES2="no"; M37_RENAME="no"; M37_DELETE="no"
+if python3 "$CLI" ui_wait 15 "fileHas=src/ai_new.rs" > "$TMP/ui_file_new.out" 2>&1; then
+    python3 "$CLI" rename "$PROJECT" "src/ai_new.rs" "src/ai_renamed.rs" > "$TMP/ai_rename.out" 2>&1 || true
+    if python3 "$CLI" ui_wait 15 "fileHas=src/ai_renamed.rs" "fileNot=src/ai_new.rs" > "$TMP/ui_file_renamed.out" 2>&1; then
+        M37_FILES1="yes"
+    fi
+fi
+banner "TAP: open the file dropdown and select src/ai_renamed.rs"
+if python3 "$CLI" ui_wait 120 "editorFile=src/ai_renamed.rs" "fileMissing=false" > "$TMP/ui_open_renamed.out" 2>&1; then
+    M37_FILES2="yes"
+    banner "WATCH: AI renames the open file to src/ai_moved.rs; notice + Save disabled + list update"
+    python3 "$CLI" rename "$PROJECT" "src/ai_renamed.rs" "src/ai_moved.rs" > "$TMP/ai_rename_open.out" 2>&1 || true
+    if python3 "$CLI" ui_wait 15 "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_renamed.rs" "fileHas=src/ai_moved.rs" "fileNot=src/ai_renamed.rs" > "$TMP/ui_rename_open.out" 2>&1; then
+        M37_RENAME="yes"
+    fi
+    banner "TAP: open the file dropdown and select src/ai_moved.rs"
+    if python3 "$CLI" ui_wait 120 "editorFile=src/ai_moved.rs" "fileMissing=false" "saveEnabled=true" > "$TMP/ui_open_moved.out" 2>&1; then
+        banner "WATCH: AI deletes the open file src/ai_moved.rs; notice + Save disabled + list update"
+        python3 "$CLI" delete_file "$PROJECT" "src/ai_moved.rs" > "$TMP/ai_delete_open.out" 2>&1 || true
+        if python3 "$CLI" ui_wait 15 "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_moved.rs" "fileNot=src/ai_moved.rs" > "$TMP/ui_delete_open.out" 2>&1; then
+            M37_DELETE="yes"
+        fi
+    fi
+fi
+raw "M2-37 files" "new=$(cat "$TMP/ui_file_new.out" 2>/dev/null) renamed=$(cat "$TMP/ui_file_renamed.out" 2>/dev/null) open_renamed=$(cat "$TMP/ui_open_renamed.out" 2>/dev/null) rename_open=$(cat "$TMP/ui_rename_open.out" 2>/dev/null) open_moved=$(cat "$TMP/ui_open_moved.out" 2>/dev/null) delete_open=$(cat "$TMP/ui_delete_open.out" 2>/dev/null)"
+M36=$(ask_yn "During the AI create/rename/delete operations, did NO dialog open, no navigation happen, and no keyboard/focus jump occur?")
+raw "M2-36" "user_no_takeover=$M36"
+if [ "$M36" = "y" ]; then M236_STATUS="PASS"; fi
+M236_SUMMARY="no_dialog_navigation_focus_keyboard_takeover=$M36"
 record "M2-36" "$M236_STATUS" "no focus/keyboard/screen takeover while AI creates/edits/renames/deletes" "$M236_SUMMARY"
 
-if [ "$M37_A" = "y" ] && [ "$M37_B" = "y" ] && [ "$M37_C" = "y" ]; then M237_STATUS="PASS"; fi
-M237_SUMMARY="project_list=$M37_LIST_CONFIRM dropdown_create_rename=$M37_A open_rename_notice=$M37_B open_delete_notice=$M37_C"
+if [ "$M37_HOME_OK" = "1" ] && [ "$M37_FILES1" = "yes" ] && [ "$M37_FILES2" = "yes" ] && [ "$M37_RENAME" = "yes" ] && [ "$M37_DELETE" = "yes" ]; then
+    M237_STATUS="PASS"
+fi
+M237_SUMMARY="home_list=$M37_HOME_OK dropdown_create_rename=$M37_FILES1 select_renamed=$M37_FILES2 open_rename_notice=$M37_RENAME open_delete_notice=$M37_DELETE"
 record "M2-37" "$M237_STATUS" "project tree/dropdown updates + open-file delete/rename notices" "$M237_SUMMARY"
 
 # ---------------------------------------------------------------------------------
-# M1-16 + M2-31: status screen last call/error + non-2xx/auth + Copy report paste
+# M1-16 + M2-31 status screen summary/newest-first + Copy report paste
 # ---------------------------------------------------------------------------------
 echo
 echo "Preparing recent calls/errors/non-2xx/auth entries for the status screen..."
@@ -845,11 +969,10 @@ python3 "$CLI" projects >/dev/null 2>&1 || true
 python3 "$CLI" error_code read_file "{\"project\":\"$PROJECT\",\"path\":\"src/missing.rs\"}" >/dev/null 2>&1 || true
 TRIGGER_SUMMARY=$(python3 "$CLI" trigger_non2xx 2>/dev/null || true)
 raw "M1-16/M2-31 triggered" "non2xx=[${TRIGGER_SUMMARY:-failed}] last_error=read_file_missing"
-echo
-echo "TAP NOW: in Rusty open Settings → MCP status / report. Check: last call and last error"
-echo "         show recent entries; non-2xx rows show POST /nope 404, GET /mcp 405, POST /mcp 401;"
-echo "         auth shows missing/invalid/malformed counts + timestamps. Tap Copy report, return"
-echo "         here, paste the copied report, then type a line containing only END."
+banner "TAP: Settings → MCP status / report. Check the summary at the top; tap Copy report, paste in terminal, type END."
+echo "TAP NOW: open Settings → MCP status / report. Check the summary at the top (last call, last error,"
+echo "         auth counts, latest non-2xx), tap Copy report, return here, paste, then type a line END."
+python3 "$CLI" ui_wait 180 "screen=mcp" > "$TMP/ui_mcp.out" 2>&1 || true
 PASTE="$TMP/status.paste"
 : > "$PASTE"
 while IFS= read -r P_LINE; do
@@ -859,8 +982,7 @@ while IFS= read -r P_LINE; do
 done
 PASTE_LINES=$(wc -l < "$PASTE" 2>/dev/null | tr -d ' ')
 PASTE_LINES=${PASTE_LINES:-0}
-raw "M1-16/M2-31 paste" "lines=$PASTE_LINES (content intentionally not copied to this report)"
-
+raw "M1-16/M2-31 paste" "lines=$PASTE_LINES screen=$(cat "$TMP/ui_mcp.out" 2>/dev/null) (content intentionally not copied to this report)"
 M16_CHECK_OK=0; M31_CHECK_OK=0
 if python3 - "$PASTE" "$TOKEN_FILE" > "$TMP/status.check" <<'PY'
 import sys, re
@@ -879,6 +1001,7 @@ m16 = {
     "server_state": section("server"),
     "port": section("port"),
     "last_error": found(r"(?m)^last error:\s*(?!none\b)\S+"),
+    "summary": section("summary"),
     "sessions": section("sessions"),
     "tool_calls": tool_calls > 0,
 }
@@ -890,6 +1013,7 @@ m31 = {
     "non2xx_get_mcp_405": found(r"(?m)^\s*-\s+\d+\s+GET\s+/mcp\s+status=405\b"),
     "non2xx_post_mcp_401": found(r"(?m)^\s*-\s+\d+\s+POST\s+/mcp\s+status=401\b"),
     "non2xx_section": found(r"(?m)^non-2xx responses:\s*\d+"),
+    "summary_latest_non2xx": found(r"(?m)^\s+non-2xx:\s*[1-9]\d*\s+latest=POST /mcp status=401"),
 }
 miss16 = [k for k, v in m16.items() if not v]
 miss31 = [k for k, v in m31.items() if not v]
@@ -907,38 +1031,27 @@ then
 fi
 STATUS_CHECK=$(tr '\n' ' ' < "$TMP/status.check")
 raw "M1-16/M2-31 report verification" "$STATUS_CHECK"
-M16_ANSWER=$(ask_yn "Do the last call, last error, non-2xx rows, and auth counts on the status screen look correct?")
+M16_ANSWER=$(ask_yn "Does the top summary show the correct last call, last error, auth counts and latest non-2xx?")
 if [ "$M16_CHECK_OK" = "1" ] && [ "$M16_ANSWER" = "y" ]; then
     M116_STATUS="PASS"; M231_STATUS="PASS"
 fi
 M116_SUMMARY="paste_lines=$PASTE_LINES $STATUS_CHECK user_confirm=$M16_ANSWER"
 M231_SUMMARY="triggered=[${TRIGGER_SUMMARY:-failed}] $STATUS_CHECK user_confirm=$M16_ANSWER"
-record "M1-16" "$M116_STATUS" "status screen last call/error + Copy report sections and token redaction" "$M116_SUMMARY"
-record "M2-31" "$M231_STATUS" "status screen non-2xx method/path + auth counts; Copy report redacts token" "$M231_SUMMARY"
+record "M1-16" "$M116_STATUS" "status screen summary/last call/error + Copy report sections and token redaction" "$M116_SUMMARY"
+record "M2-31" "$M231_STATUS" "status screen non-2xx method/path + auth counts summary; Copy report redacts token" "$M231_SUMMARY"
 
 # ---------------------------------------------------------------------------------
-# M2-29L live busy on the final APK (requires MCP test mode for busy polling only)
+# M2-29L live busy on the final APK (test mode already ON for busy polling)
 # ---------------------------------------------------------------------------------
-echo
-echo "TAP NOW: in Rusty Settings turn ON \"MCP test mode\" (needed only to poll busy state)."
-echo "         Script is waiting for /test/fixture to answer 200..."
-FM_END=$(( $(date +%s) + 60 ))
-FM_STATE="off"
-while [ "$(date +%s)" -lt "$FM_END" ]; do
-    FM_STATE=$(python3 "$CLI" fixture_mode 2>/dev/null || echo other)
-    [ "$FM_STATE" = "on" ] && break
-    sleep 1
-done
-if [ "$FM_STATE" = "on" ]; then
-    printf 'fn main() {\n    loop {\n        std::thread::sleep(std::time::Duration::from_millis(500));\n    }\n}\n' > "$TMP/busy_main.rs"
-    python3 "$CLI" create "$BUSY_PROJECT" > "$TMP/busy_create.out" 2>&1 || true
-    python3 "$CLI" write "$BUSY_PROJECT" "src/main.rs" "$TMP/busy_main.rs" > /dev/null 2>&1 || true
-    python3 "$CLI" create_file "$BUSY_PROJECT" "src/live.rs" "$TMP/busy_main.rs" > /dev/null 2>&1 || true
-    python3 "$CLI" tree "$BUSY_PROJECT" > "$TMP/busy_tree.before" 2>&1 || true
-    python3 "$CLI" projects > "$TMP/busy_projects.before" 2>&1 || true
-    echo
-    echo "TAP NOW: in Rusty open project $BUSY_PROJECT and tap RUN once (wait until it is running;"
-    echo "         the program loops forever). Do NOT tap Stop yet. Script polls busy state..."
+printf 'fn main() {\n    loop {\n        std::thread::sleep(std::time::Duration::from_millis(500));\n    }\n}\n' > "$TMP/busy_main.rs"
+python3 "$CLI" create "$BUSY_PROJECT" > "$TMP/busy_create.out" 2>&1 || true
+python3 "$CLI" write "$BUSY_PROJECT" "src/main.rs" "$TMP/busy_main.rs" > /dev/null 2>&1 || true
+python3 "$CLI" create_file "$BUSY_PROJECT" "src/live.rs" "$TMP/busy_main.rs" > /dev/null 2>&1 || true
+python3 "$CLI" tree "$BUSY_PROJECT" > "$TMP/busy_tree.before" 2>&1 || true
+python3 "$CLI" projects > "$TMP/busy_projects.before" 2>&1 || true
+banner "TAP: open project $BUSY_PROJECT in Rusty and tap RUN once; wait until it is running"
+if python3 "$CLI" ui_wait 120 "screen=editor" "editorProject=$BUSY_PROJECT" > "$TMP/ui_busy_open.out" 2>&1; then
+    banner "TAP: tap RUN once (infinite loop). Do NOT tap Stop yet; script polls busy state."
     WAIT_S="${RUSTY_MCP_M2B_BUSY_WAIT:-600}"
     B_END=$(( $(date +%s) + WAIT_S ))
     BUSY_KIND="none"
@@ -957,8 +1070,8 @@ if [ "$FM_STATE" = "on" ]; then
         python3 "$CLI" projects > "$TMP/busy_projects.busy" 2>&1 || true
         tree_same="no"; cmp -s "$TMP/busy_tree.before" "$TMP/busy_tree.busy" && tree_same="yes"
         list_same="no"; cmp -s "$TMP/busy_projects.before" "$TMP/busy_projects.busy" && list_same="yes"
-        echo
-        echo "TAP NOW: in Rusty tap STOP to stop the running program."
+        banner "TAP: tap STOP now to stop the running program"
+        echo "TAP NOW: tap STOP in Rusty. Waiting for the project to become idle..."
         IDLE_OK=0
         I_END=$(( $(date +%s) + 180 ))
         while [ "$(date +%s)" -lt "$I_END" ]; do
@@ -983,11 +1096,13 @@ if [ "$FM_STATE" = "on" ]; then
         M229L_SUMMARY="project=$BUSY_PROJECT busy-not-observed-within=${WAIT_S}s"
     fi
 else
-    M229L_SUMMARY="fixture_mode=$FM_STATE (test mode not enabled)"
+    M229L_SUMMARY="project=$BUSY_PROJECT could-not-open-in-editor ($(cat "$TMP/ui_busy_open.out" 2>/dev/null))"
 fi
-echo
+
+# Disable test mode (also clears the banner)
+banner "TAP: turn OFF MCP test mode in Rusty Settings"
 echo "TAP NOW: in Rusty Settings turn OFF \"MCP test mode\" (leave AI access ON)."
-FM_END=$(( $(date +%s) + 60 ))
+FM_END=$(( $(date +%s) + 90 ))
 FM_OFF="no"
 while [ "$(date +%s)" -lt "$FM_END" ]; do
     FM_STATE=$(python3 "$CLI" fixture_mode 2>/dev/null || echo other)

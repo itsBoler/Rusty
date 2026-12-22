@@ -118,4 +118,20 @@ class McpStatusStoreTest {
         store.callFinished("list_projects")
     }
 
+    @Test
+    fun reportSummaryAtTopAndNewestEntriesFirst() {
+        val store = McpStatusStore(clock = { 1000L })
+        store.recordCall("first_tool", "{}", ok = true, durationMs = 1, error = null)
+        store.recordCall("second_tool", "{}", ok = false, durationMs = 2, error = "boom")
+        store.recordNon2xx("POST", "/old", 404, null, "old")
+        store.recordNon2xx("POST", "/new", 404, null, "new")
+        val report = store.reportText("0.3.4-m2b1", "arm64-v8a")
+        assertTrue(report.contains("summary:"))
+        assertTrue(report.contains("last call: #2 second_tool error 2ms"))
+        assertTrue(report.contains("non-2xx: 2 latest=POST /new status=404"))
+        assertTrue(report.indexOf("#2 second_tool") < report.indexOf("#1 first_tool"))
+        assertTrue(report.indexOf("/new status=404") < report.indexOf("/old status=404"))
+        assertTrue(report.indexOf("summary:") < report.indexOf("tool calls: 2"))
+    }
+
 }

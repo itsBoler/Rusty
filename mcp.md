@@ -6,10 +6,12 @@ the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, t
 **M2a** (tag `v0.3.2-m2a`, no editor UI behavior changes) and **M2b** (tag
 `v0.3.3-m2b`, UI behavior); see `docs/specs/2026-12-20-mcp-server-m2-design.md`.
 **M2a APPROVED on `v0.3.2-m2a`** (run report `PASS=51 FAIL=0 BLOCKED=0 NOT_TESTED=0`;
-manual M2-31/M2-29L PASS; see `docs/device-test-mcp-m2a.md`). **M2b implemented, awaiting
-device verification on `v0.3.3-m2b`** (Save/Run split, watcher/reload, dirty-buffer
-AI-wins + Restore my version, AI-active indicator, test-mode fixture hardening,
-cumulative `run.sh m2b` + one-pass `manual-m2b.sh`; see `docs/device-test-mcp-m2b.md`).
+manual M2-31/M2-29L PASS; see `docs/device-test-mcp-m2a.md`). **M2b was NOT APPROVED on
+`v0.3.3-m2b`; M2b.1 patch (`v0.3.4-m2b1`) is ready for device re-verification** — the
+manual pass was redesigned to be state-driven (read-only `/test/ui`, in-app TEST MODE
+banner, no fixed user-action timers), the status report now has a top summary and
+newest-first entries, and emulator UI tests cover M2-32..M2-37. See
+`docs/device-test-mcp-m2b.md`.
 
 ## 1. Goal
 
@@ -172,14 +174,19 @@ manual rows M1-16/17/18/20/21/23 were not re-verified on v0.3.2-m2a). SAF import
 behavior unchanged (`ProjectImporterTest` 10 tests before/after). The unreproduced M1 404
 observation remains open; non-2xx method/path logging captures it if it recurs.
 
-**M2b status (2026-12-21): implemented, awaiting device verification on `v0.3.3-m2b`.**
-Includes MCP test mode switch (OFF by default, auto-off on service/app restart; test
-routes return unknown-path 404 when OFF), Save/Run split, unsaved marker, ~500 ms
-polling watcher + on-resume reload, dirty-buffer AI-wins reload + inline notice +
-Restore my version, AI-active indicator, tree/dropdown/open-file notices; cumulative
-`run.sh m2b` with test-mode TAPs and must checks M2-38..M2-40; one-pass
-`manual-m2b.sh` re-verifying carried M1 manual rows, M2-29L, M2-31 and M2-32..M2-37.
-**No M3 work.**
+**M2b status (2026-12-22): `v0.3.3-m2b` NOT APPROVED; M2b.1 (`v0.3.4-m2b1`) awaiting
+device re-verification.** The v0.3.3 manual pass failed M1-16/M2-31 (status report too
+long/oldest-first), M2-32..M2-37 (fixed user-action timers let the script edit before the
+user reached Rusty; M2-33 could not prove dirty; M2-34 Save was not tapped). M2b.1 adds a
+read-only `/test/ui` state route (test-mode only), an in-app TEST MODE banner, state-driven
+manual waits with no fixed 5/6/8 s timers, a status summary at the top + newest-first
+lists, and emulator UI tests that drive the real screens for M2-32..M2-37. Includes MCP
+test mode switch (OFF by default, auto-off on service/app restart; test routes return
+unknown-path 404 when OFF), Save/Run split, unsaved marker, ~500 ms polling watcher +
+on-resume reload, dirty-buffer AI-wins reload + inline notice + Restore my version,
+AI-active indicator, tree/dropdown/open-file notices; cumulative `run.sh m2b` with
+test-mode TAPs and must checks M2-38..M2-40; one-pass `manual-m2b.sh` re-verifying carried
+M1 manual rows, M2-29L, M2-31 and M2-32..M2-37. **No M3 work.**
 
 Tools:
 

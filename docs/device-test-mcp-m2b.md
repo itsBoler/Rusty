@@ -1,18 +1,27 @@
 # Device test checklist — MCP Phase M2b
 
-**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.3-m2b`** — no device PASS recorded yet.
-M2b implements the editor UI behavior: Save/Run split, unsaved marker, ~500 ms polling
-file watcher + on-resume reload, dirty-buffer AI-wins reload + inline notice + “Restore
-my version”, “AI active” indicator, and project/file-list updates; plus the user-requested
-**MCP test mode** fixture hardening and the one-pass guided re-verification of carried
-manual rows.
+**Status:** **`v0.3.3-m2b` is NOT APPROVED**; M2b.1 patch ready for device
+re-verification on **`v0.3.4-m2b1`**. M2b implements the editor UI behavior: Save/Run
+split, unsaved marker, ~500 ms polling file watcher + on-resume reload, dirty-buffer
+AI-wins reload + inline notice + “Restore my version”, “AI active” indicator, and
+project/file-list updates; plus **MCP test mode** fixture hardening and the one-pass
+guided re-verification of carried manual rows.
+
+**M2b.1 fixes (2026-12-22):** the v0.3.3-m2b manual pass used fixed 5/6/8 s timers while
+the user was still in the terminal, so the AI write often happened before the user
+reached Rusty (and M2-33 could not prove the buffer was dirty). The manual pass is now
+state-driven: while MCP test mode is ON it reads the read-only `/test/ui` route, shows
+the current step as a banner inside Rusty, waits for the user's action (for example
+`dirty=true`), then writes and verifies the resulting UI state. `/test/ui` returns the
+unknown-path 404 when test mode is OFF. The status report now has a summary at the top and
+newest-first lists. Emulator UI tests drive the real screens for M2-32..M2-37.
 
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; **M2a APPROVED on `v0.3.2-m2a`** (run report
 `PASS=51 FAIL=0 BLOCKED=0 NOT_TESTED=0`; manual M2-31/M2-29L PASS after the harness fix;
 see `docs/device-test-mcp-m2a.md`). The unreproduced M1 404 observation remains **open**;
 non-2xx method/path logging is how we capture it if it recurs.
 
-**Build:** release-signed `rusty-v0.3.3-m2b-arm64.apk` (prerelease).
+**Build:** release-signed `rusty-v0.3.4-m2b1-arm64.apk` (prerelease patch).
 **Device:** Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a.
 **Client environment:** OpenCode 2.5.1 inside the Alpine terminal of the Acode app.
 
@@ -47,7 +56,8 @@ sh scripts/mcp-test/run.sh m2b
 
 `run.sh m2b` is **cumulative**: it runs all M1 checks (including the 10-minute background
 timer/screen-off prompt), all M2a checks, and the new M2b test-mode must checks. It writes
-`mcp-report-m2b-<app-version>-<abi>-<timestamp>.md`.
+`mcp-report-m2b-<app-version>-<abi>-<timestamp>.md`. M2-38/M2-39/M2-40 also cover
+`/test/ui` (404 when test mode is OFF, 200 when ON, 404 after service restart).
 
 **MCP test mode TAP prompts in `run.sh m2b`:**
 
@@ -67,9 +77,9 @@ timer/screen-off prompt), all M2a checks, and the new M2b test-mode must checks.
 
 | ID | Check | Expected | Result |
 |---|---|---|---|
-| M2-38 | Fixture/status 404 with MCP test mode OFF | Both return 404 with `error=not_found` (same as unknown path) | |
-| M2-39 | Fixture/status work with MCP test mode ON | Both return 200 after the user enables the switch | |
-| M2-40 | MCP test mode auto-off after service restart | After disable-then-enable of AI access, fixture/status return 404 and `/mcp` is up (401 without token) | |
+| M2-38 | Fixture/status/ui 404 with MCP test mode OFF | All return 404 with `error=not_found` (same as unknown path) | |
+| M2-39 | Fixture/status/ui work with MCP test mode ON | All return 200 after the user enables the switch | |
+| M2-40 | MCP test mode auto-off after service restart | After disable-then-enable of AI access, fixture/status/ui return 404 and `/mcp` is up (401 without token) | |
 
 All cumulative M1 (M1-01..M1-27) and M2a (M2-01..M2-31) automated rows are re-run by
 `run.sh m2b`; the M2a fixture-dependent checks (M2-17/M2-18/M2-19/M2-29) run while test
@@ -84,10 +94,15 @@ sh scripts/mcp-test/manual-m2b.sh
 ```
 
 The script reads the token file internally (never prints it), performs the MCP file
-operations itself, prints short `TAP NOW:` / `LOOK NOW:` prompts, polls where possible,
-and writes `mcp-manual-m2b-<timestamp>.md`. Keep the Acode terminal running in the
-background while tapping/looking in Rusty. It takes several minutes (includes the
-3-minute M1-18 background poller and a live busy run).
+operations itself, and writes `mcp-manual-m2b-<timestamp>.md`. **M2b.1 has no fixed
+5/6/8 s user-action timers:** it enables MCP test mode, reads the read-only `/test/ui`
+route, shows the current step as a **banner inside Rusty**, and waits until the user's
+tap/action is detected (for example `screen=editor`, `dirty=true`, `editorFile=...`)
+before writing/verifying. y/n is asked only for state that cannot prove visual rendering
+(Restore button visible, AI-active chip visible/non-blocking, no focus/keyboard takeover,
+status summary correctness), and only while that state is still on screen. Keep the Acode
+terminal running in the background while tapping/looking in Rusty. It takes several
+minutes (includes the 3-minute M1-18 background poller and a live busy run).
 
 ### Re-verified carried M1/M2a manual rows in the same pass
 
@@ -106,7 +121,7 @@ background while tapping/looking in Rusty. It takes several minutes (includes th
 | ID | Step | Expected | Result |
 |---|---|---|---|
 | M2-32 | Script edits open `src/main.rs` while editor visible (clean buffer), then again while Rusty is backgrounded; reopen Rusty | Editor reloads within ~500 ms without tapping; on resume it reloads immediately | |
-| M2-33 | Tap a snippet button to dirty the buffer; script writes AI version; tap **Restore my version** | Buffer switches to AI version, inline notice says unsaved edits discarded, Restore button visible (no dialog/focus change); tapping Restore puts old text back unsaved and disk remains AI version | |
+| M2-33 | Tap a snippet button; **wait for the banner/state to confirm dirty=true**; script writes AI version; tap **Restore my version** | Buffer switches to AI version, inline notice says unsaved edits discarded, Restore button visible (no dialog/focus change); tapping Restore puts old text back unsaved and disk remains AI version | |
 | M2-34 | Dirty buffer via snippet; tap **Run**; wait for `Status: Finished`; then tap **Save** | Run builds disk (`DISK_RUN_VERSION`), unsaved marker remains, snippet not included, disk unchanged; Save writes buffer, clears marker, starts no build/run | |
 | M2-35 | Script calls tools every second for 8 s; look at top bar | `● AI active` chip appears, non-blocking; stays briefly after last call and fades on its own (~60 s tail) | |
 | M2-36 | During AI create/edit/rename/delete operations, watch Rusty | No dialog, navigation change, keyboard/focus jump, or screen takeover | |

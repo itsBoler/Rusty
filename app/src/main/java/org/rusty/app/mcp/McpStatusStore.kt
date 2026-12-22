@@ -252,12 +252,34 @@ class McpStatusStore(
             appendLine("port: $portText ($fixedNote)")
             appendLine("last error: ${s.error ?: s.lastError ?: "none"}")
             val activeTools = _activeCalls.value
+            val a = auth.value
+            val lastCall = calls.value.lastOrNull()
+            val latestNon2xx = non2xx.value.lastOrNull()
+            val activeSessions = sessions.value.count { now - it.lastSeenMs <= ACTIVE_SESSION_MS }
+            appendLine("summary:")
+            appendLine(
+                "  last call: " + (lastCall?.let {
+                    "#${it.id} ${it.tool} ${if (it.ok) "ok" else "error"} ${it.durationMs}ms"
+                } ?: "none"),
+            )
+            appendLine(
+                "  auth: missing=${a.missing} invalid=${a.invalid} malformed=${a.malformed}",
+            )
+            appendLine(
+                "  non-2xx: ${non2xx.value.size}" + (latestNon2xx?.let {
+                    " latest=${it.method} ${it.path} status=${it.status}"
+                } ?: ""),
+            )
+            appendLine(
+                "  active sessions: $activeSessions; active tool calls: ${activeTools.size}" +
+                    if (activeTools.isNotEmpty()) " (${activeTools.joinToString(",")})" else "",
+            )
             appendLine(
                 "ai active: ${isAiActive(now)}" +
                     if (activeTools.isNotEmpty()) " active tool calls: ${activeTools.size} (${activeTools.joinToString(",")})" else "",
             )
             appendLine("sessions: ${sessions.value.size}")
-            sessions.value.forEach { session ->
+            sessions.value.sortedByDescending { it.lastSeenMs }.forEach { session ->
                 val active = now - session.lastSeenMs <= ACTIVE_SESSION_MS
                 appendLine(
                     "  - id=${session.id.take(8)}… client=${session.clientName} " +
@@ -265,22 +287,21 @@ class McpStatusStore(
                         "active=$active",
                 )
             }
-            val a = auth.value
             appendLine(
                 "auth: missing=${a.missing} (last=${a.lastMissingMs ?: "never"}) " +
                     "invalid=${a.invalid} (last=${a.lastInvalidMs ?: "never"}) " +
                     "malformed=${a.malformed} (last=${a.lastMalformedMs ?: "never"})",
             )
-            appendLine("non-2xx responses: ${non2xx.value.size}")
-            non2xx.value.forEach { r ->
+            appendLine("non-2xx responses: ${non2xx.value.size} (newest first)")
+            non2xx.value.asReversed().forEach { r ->
                 appendLine(
                     "  - ${r.timestampMs} ${r.method} ${r.path} status=${r.status}" +
                         (if (r.code != null) " code=${r.code}" else "") +
                         (if (r.message != null) " message=${r.message}" else ""),
                 )
             }
-            appendLine("tool calls: ${calls.value.size}")
-            calls.value.forEach { call ->
+            appendLine("tool calls: ${calls.value.size} (newest first)")
+            calls.value.asReversed().forEach { call ->
                 appendLine(
                     "  - #${call.id} ${call.tool} ${if (call.ok) "ok" else "error"} " +
                         "${call.durationMs}ms args=${call.argsSummary}" +

@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,12 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.UiProbe
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.projects.ProjectImporter
 import org.rusty.app.projects.ProjectManager
@@ -94,6 +97,7 @@ fun ProjectsScreen(
     val warming by WarmUpState.running.collectAsState()
     val warmCompiled by WarmUpState.compiled.collectAsState()
     val isResumed by rememberIsResumed()
+    SideEffect { UiProbe.setHome(projects.map { it.name }) }
 
     // M2b: refresh the project list/recent chips while Home is visible so AI
     // create/import/delete changes appear without reopening the screen.
@@ -336,11 +340,14 @@ fun ProjectsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        TextButton(onClick = {
+                        TextButton(
+                            modifier = Modifier.testTag("open_project_${project.name}"),
+                            onClick = {
                                 manager.markOpened(project)
                                 recent = manager.recent()
                                 onOpen(project)
-                            }) { Text("Open") }
+                            },
+                        ) { Text("Open") }
                             TextButton(onClick = {
                                 renameTarget = project
                                 renameName = project.name

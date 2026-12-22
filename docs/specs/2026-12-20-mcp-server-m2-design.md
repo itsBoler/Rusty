@@ -2,8 +2,9 @@
 
 **Status:** **APPROVED (2026-12-20) with amendments** — implementation split into two
 slices, **M2a** (no editor UI behavior changes) and **M2b** (editor UI behavior).
-**M2a APPROVED on `v0.3.2-m2a` (2026-12-21)**; **M2b implemented, awaiting device
-verification on `v0.3.3-m2b`** (see `docs/device-test-mcp-m2b.md`).
+**M2a APPROVED on `v0.3.2-m2a` (2026-12-21)**; **M2b NOT APPROVED on `v0.3.3-m2b`;
+M2b.1 patch (`v0.3.4-m2b1`) awaiting device re-verification** (see
+`docs/device-test-mcp-m2b.md`).
 **Date:** 2026-12-20
 **Baseline:** M1 APPROVED on `v0.3.1-m1` (all 27 M1 checks PASS; see `mcp.md` and
 `docs/device-test-mcp-m1.md`).
@@ -602,3 +603,23 @@ These are folded into M2b (`v0.3.3-m2b`) and do not change M2a tool contracts:
    (generated wrapper); editable set is `Cargo.toml` + `src/**/*.rs` except
    `src/lib.rs`; protected rename/delete set is `Cargo.toml`, `src/main.rs`,
    `src/lib.rs` (documented in `docs/device-test-mcp-m2a.md` §2b).
+
+
+---
+
+## 13. M2b.1 patch amendments (2026-12-22)
+
+1. **State-driven manual test.** Replace fixed user-action timers with a read-only
+   `/test/ui` route (MCP test mode ON only; otherwise unknown-path 404) exposing open
+   project/file, dirty, content, notice, Restore-button state, chip state, run status,
+   dropdown/Home lists, app-resumed, and a step banner. `manual-m2b.sh` waits for the
+   user's actual action, shows the step in an in-app TEST MODE banner, and asks y/n only
+   for visual/no-focus facts while that state is still on screen.
+2. **Status screen usability.** Copy report has a top summary (last call, last error,
+   auth counts, latest non-2xx, active sessions/tool calls) and newest-first non-2xx/tool
+   call lists, so M1-16/M2-31 can be checked without scrolling through 50 entries.
+3. **Emulator UI tests.** Drive the real Compose screens for M2-32..M2-37 (reload while
+   open/on resume, dirty AI-wins + Restore, Save/Run split, AI-active chip, Home/file
+   dropdown updates, open-file rename/delete notices, no dialogs/focus takeover).
+4. **Release.** Signed patch APK `v0.3.4-m2b1`; full cumulative `run.sh m2b` + state-driven
+   `manual-m2b.sh` must run again on that APK.

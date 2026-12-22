@@ -4,13 +4,24 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.projects.ProjectManager
@@ -38,6 +49,13 @@ class MainActivity : ComponentActivity() {
         // phone-only user can inspect crashes via Diagnostics without adb.
         org.rusty.app.diagnostics.CrashStore.installUncaughtHandler(applicationContext)
         org.rusty.app.diagnostics.CrashStore.capturePreviousExits(applicationContext)
+        lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> UiProbe.setAppResumed(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> UiProbe.setAppResumed(false)
+                else -> Unit
+            }
+        })
         McpRuntime.ensureStartedIfEnabled(applicationContext)
         val validation = ValidationController(applicationContext)
         val domain = (application as RustyApp).domain
@@ -46,8 +64,26 @@ class MainActivity : ComponentActivity() {
         val provisioner = ToolchainProvisioner(applicationContext)
 
         setContent {
+            val testMode by McpRuntime.testMode.collectAsState()
+            val banner by UiProbe.banner.collectAsState()
             MaterialTheme {
                 Surface {
+                    Column(Modifier.fillMaxSize()) {
+                        if (testMode) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    "TEST MODE — " +
+                                        banner.ifBlank { "MCP test mode ON (test-only routes active)" },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
                     // On startup, sync the SDK and record (and act on) the cache-key decision. If this
                     // app update changed the SDK or the cache is otherwise stale, a warm-up
                     // runs in the background with "Preparing graphics…" progress.
@@ -105,6 +141,8 @@ class MainActivity : ComponentActivity() {
                             onOpenDiagnostics = { screen = "diagnostics" },
                             onOpenSettings = { screen = "settings" },
                         )
+                    }
+                        }
                     }
                 }
             }

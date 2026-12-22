@@ -22,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.UiProbe
 import org.rusty.app.diagnostics.ResourceStats
 import org.rusty.app.mcp.McpAuth
 import org.rusty.app.mcp.McpRuntime
@@ -71,6 +73,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val warming by WarmUpState.running.collectAsState()
     var refresh by remember { mutableStateOf(0) }
     var confirm by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        UiProbe.setScreen("settings")
+        onDispose { }
+    }
 
     val abi = ToolchainManager.abiFor(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
     val production = remember(abi) { abi?.let { ToolchainManager(context.filesDir, it) } }

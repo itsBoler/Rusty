@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import org.rusty.app.UiProbe
 import org.rusty.app.projects.ProjectBusyRegistry
 
 /** Token-protected deterministic test fixtures for run.sh m2a (not MCP tools). */
@@ -14,6 +15,7 @@ interface McpTestFixture {
     fun createSymlink(project: String, path: String, target: String): Boolean
     fun writeRaw(project: String, path: String, base64: String): Boolean
     fun writeSized(project: String, path: String, size: Int): Boolean
+    fun setBanner(text: String): Boolean
 }
 
 class McpTestFixtureImpl(
@@ -36,6 +38,11 @@ class McpTestFixtureImpl(
     }
 
     override fun busyKind(project: String): String? = busy.kindOf(project)
+
+    override fun setBanner(text: String): Boolean {
+        UiProbe.setBanner(text)
+        return true
+    }
 
     private fun targetFile(project: String, path: String): File? {
         val dir = File(projectsDir, project)
