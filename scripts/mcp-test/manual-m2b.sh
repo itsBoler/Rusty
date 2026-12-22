@@ -76,7 +76,9 @@ kill_poller() {
 }
 cleanup_project() {
     if [ -z "$PROJECT$BUSY_PROJECT$LIST_PROJECT" ]; then
-        CLEANUP_ASSERT="not-needed"
+        # All throwaway projects were already deleted and asserted absent during the
+        # pass (e.g. UI project before M2-29L, busy project after idle delete).
+        CLEANUP_ASSERT="gone"
         return 0
     fi
     if [ ! -f "$CLI" ] || [ ! -f "$TOKEN_FILE" ]; then
