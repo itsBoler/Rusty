@@ -238,11 +238,14 @@ fun EditorScreen(
     val dirty = editor.text != savedText
     val canRestore = snapshotPath == currentPath &&
         EditorSync.canRestore(snapshotText, snapshotDiskText, savedText, fileMissing)
+    // Read files in the composition (not only inside the closed dropdown menu) so an AI
+    // create/rename/delete triggers recomposition and the UI-state probe/list update.
+    val filesSnapshot = files
     SideEffect {
         UiProbe.updateEditor(
             project = project.name,
             file = currentPath,
-            files = files,
+            files = filesSnapshot,
             content = editor.text,
             dirty = dirty,
             saveEnabled = !fileMissing,
