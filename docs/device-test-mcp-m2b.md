@@ -2,9 +2,10 @@
 
 **Status:** **`v0.3.3-m2b` is NOT APPROVED**; M2b.2 patch ready for device
 re-verification on **`v0.3.4-m2b2`**. **M2b.2 fix:** the editor buffer/notice/Restore
-snapshot is kept in an app-scoped in-memory store (`EditorBufferStore`) so it survives
-MainActivity recreation when switching to the terminal; the manual script also waits for
-the user's restored-state confirmation before the next AI write (no overwrite race). M2b implements the editor UI behavior: Save/Run
+snapshot is kept in an app-scoped in-memory store (`EditorBufferStore`) and MainActivity's
+editor/navigation state is saved, so both survive Activity recreation when switching to
+the terminal; the manual script no longer asks a y/n before the user taps Restore and
+waits for the restored-state confirmation before the next AI write (no overwrite race). M2b implements the editor UI behavior: Save/Run
 split, unsaved marker, ~500 ms polling file watcher + on-resume reload, dirty-buffer
 AI-wins reload + inline notice + “Restore my version”, “AI active” indicator, and
 project/file-list updates; plus **MCP test mode** fixture hardening and the one-pass

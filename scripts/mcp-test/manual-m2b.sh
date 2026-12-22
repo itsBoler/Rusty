@@ -854,19 +854,19 @@ if python3 "$CLI" ui_wait 120 "dirty=true" > "$TMP/ui_dirty.out" 2>&1; then
     banner "WATCH EDITOR: AI writes AI_DIRTY_VERSION; notice + Restore my version should appear"
     python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_ai_dirty.rs" > "$TMP/dirty.out" 2>&1 || true
     if python3 "$CLI" ui_wait 15 "content~AI_DIRTY_VERSION" "notice~unsaved edits discarded" "restoreButton=true" "restoreButtonShown=true" > "$TMP/ui_dirty_result.out" 2>&1; then
-        M33_A=$(ask_yn "Is the inline notice and Restore my version button visible on screen (no dialog/focus change)?")
-        if [ "$M33_A" = "y" ]; then
-            banner "TAP: tap Restore my version in the inline notice"
-            if python3 "$CLI" ui_wait 60 "dirty=true" "content!~AI_DIRTY_VERSION" "notice~restored your version" "unsavedMarkerShown=true" "restoreButton=false" > "$TMP/ui_restore.out" 2>&1; then
-                DISK_AFTER_RESTORE=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
-                if printf '%s' "$DISK_AFTER_RESTORE" | grep -q "AI_DIRTY_VERSION"; then
-                    M33_DISK_OK="yes"; M33_B="yes"
-                    # Do NOT immediately write DISK_RUN_VERSION: let the user see the
-                    # restored buffer and confirm while that state is still on screen.
-                    banner "Restored! Your version is back (unsaved). Confirm in terminal before the next step."
-                    M33_CONFIRM=$(ask_yn "Did your version come back in the editor as unsaved (Restore button gone, disk still AI)?")
-                    if [ "$M33_CONFIRM" != "y" ]; then M33_B="no"; fi
-                fi
+        # State proves the notice + Restore button are rendered. Do NOT require a y/n
+        # trip to the terminal before tapping: the user naturally taps the visible button.
+        M33_A="yes"
+        banner "TAP: tap Restore my version in the inline notice"
+        if python3 "$CLI" ui_wait 180 "dirty=true" "content!~AI_DIRTY_VERSION" "notice~restored your version" "unsavedMarkerShown=true" "restoreButton=false" > "$TMP/ui_restore.out" 2>&1; then
+            DISK_AFTER_RESTORE=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
+            if printf '%s' "$DISK_AFTER_RESTORE" | grep -q "AI_DIRTY_VERSION"; then
+                M33_DISK_OK="yes"; M33_B="yes"
+                # Keep the restored state on screen until the user confirms; only then
+                # does the next step write a new disk version.
+                banner "Restored! Your version is back (unsaved). Confirm in terminal before the next step."
+                M33_CONFIRM=$(ask_yn "Did Restore my version bring your version back in the editor as unsaved (Restore button disappeared)?")
+                if [ "$M33_CONFIRM" != "y" ]; then M33_B="no"; fi
             fi
         fi
     fi
