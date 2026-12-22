@@ -25,7 +25,7 @@ object GraphicsTestSupport {
 
     /** Launch the viewport for [program], optionally auto-stopping after [autoStopMs]. */
     fun launch(program: File, result: File, autoStopMs: Long = 0) {
-        runCatching { awaitGfxGone(5_000) }
+        runCatching { awaitGfxGone(30_000) }
         result.delete()
         File("${result.absolutePath}.hb").delete()
         val intent = Intent(context, GraphicsActivity::class.java)
