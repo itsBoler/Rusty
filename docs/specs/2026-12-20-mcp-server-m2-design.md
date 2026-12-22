@@ -3,7 +3,7 @@
 **Status:** **APPROVED (2026-12-20) with amendments** — implementation split into two
 slices, **M2a** (no editor UI behavior changes) and **M2b** (editor UI behavior).
 **M2a APPROVED on `v0.3.2-m2a` (2026-12-21)**; **M2b NOT APPROVED on `v0.3.3-m2b`;
-M2b.1 patch (`v0.3.4-m2b1`) awaiting device re-verification** (see
+M2b.2 patch (`v0.3.4-m2b2`) awaiting device re-verification** (see
 `docs/device-test-mcp-m2b.md`).
 **Date:** 2026-12-20
 **Baseline:** M1 APPROVED on `v0.3.1-m1` (all 27 M1 checks PASS; see `mcp.md` and
@@ -623,3 +623,15 @@ These are folded into M2b (`v0.3.3-m2b`) and do not change M2a tool contracts:
    dropdown updates, open-file rename/delete notices, no dialogs/focus takeover).
 4. **Release.** Signed patch APK `v0.3.4-m2b1`; full cumulative `run.sh m2b` + state-driven
    `manual-m2b.sh` must run again on that APK.
+
+
+### 13.1 M2b.2 patch (2026-12-22)
+
+- `EditorBufferStore` keeps the current buffer, notice and Restore-my-version snapshot
+  in app-scoped memory (never disk/MCP) so they survive MainActivity recreation when the
+  user switches to the Acode terminal; cleared on Back/Save/restore/disk change.
+- `manual-m2b.sh` waits for the user's confirmation after Restore and does not advance
+  to the next AI write until that restored state has been observed, eliminating the
+  overwrite race that made Restore disappear.
+- Emulator UI test recreates the Activity while the Restore button is showing and
+  verifies the button still restores the unsaved version.

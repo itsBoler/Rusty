@@ -17,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -101,8 +102,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    var screen by remember { mutableStateOf("projects") }
-                    var editing by remember { mutableStateOf<ProjectManager.Project?>(null) }
+                    var screen by rememberSaveable { mutableStateOf("projects") }
+                    var editingName by rememberSaveable { mutableStateOf<String?>(null) }
+                    val editing = editingName?.let { name ->
+                        projectManager.list().firstOrNull { it.name == name }
+                    }
 
                     when (screen) {
                         "validation" -> ValidationScreen(validation, onBack = { screen = "projects" })
@@ -115,6 +119,7 @@ class MainActivity : ComponentActivity() {
                         "editor" -> {
                             val project = editing
                             if (project == null) {
+                                editingName = null
                                 screen = "projects"
                             } else {
                                 EditorScreen(
@@ -123,6 +128,7 @@ class MainActivity : ComponentActivity() {
                                     project = project,
                                     onBack = {
                                         runner.onEditorClosed()
+                                        editingName = null
                                         screen = "projects"
                                     },
                                 )
@@ -132,7 +138,7 @@ class MainActivity : ComponentActivity() {
                             manager = projectManager,
                             provisioner = provisioner,
                             onOpen = { project ->
-                                editing = project
+                                editingName = project.name
                                 screen = "editor"
                             },
                             graphicsSdkDir = { runner.graphicsSdkDir() },

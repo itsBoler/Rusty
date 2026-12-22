@@ -7,7 +7,7 @@ the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, t
 `v0.3.3-m2b`, UI behavior); see `docs/specs/2026-12-20-mcp-server-m2-design.md`.
 **M2a APPROVED on `v0.3.2-m2a`** (run report `PASS=51 FAIL=0 BLOCKED=0 NOT_TESTED=0`;
 manual M2-31/M2-29L PASS; see `docs/device-test-mcp-m2a.md`). **M2b was NOT APPROVED on
-`v0.3.3-m2b`; M2b.1 patch (`v0.3.4-m2b1`) is ready for device re-verification** — the
+`v0.3.3-m2b`; M2b.2 patch (`v0.3.4-m2b2`) is ready for device re-verification** — the
 manual pass was redesigned to be state-driven (read-only `/test/ui`, in-app TEST MODE
 banner, no fixed user-action timers), the status report now has a top summary and
 newest-first entries, and emulator UI tests cover M2-32..M2-37. See
@@ -174,7 +174,7 @@ manual rows M1-16/17/18/20/21/23 were not re-verified on v0.3.2-m2a). SAF import
 behavior unchanged (`ProjectImporterTest` 10 tests before/after). The unreproduced M1 404
 observation remains open; non-2xx method/path logging captures it if it recurs.
 
-**M2b status (2026-12-22): `v0.3.3-m2b` NOT APPROVED; M2b.1 (`v0.3.4-m2b1`) awaiting
+**M2b status (2026-12-22): `v0.3.3-m2b` NOT APPROVED; M2b.2 (`v0.3.4-m2b2`) awaiting
 device re-verification.** The v0.3.3 manual pass failed M1-16/M2-31 (status report too
 long/oldest-first), M2-32..M2-37 (fixed user-action timers let the script edit before the
 user reached Rusty; M2-33 could not prove dirty; M2-34 Save was not tapped). M2b.1 adds a

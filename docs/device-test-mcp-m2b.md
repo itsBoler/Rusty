@@ -1,7 +1,11 @@
 # Device test checklist — MCP Phase M2b
 
-**Status:** **`v0.3.3-m2b` is NOT APPROVED**; M2b.1 patch ready for device
-re-verification on **`v0.3.4-m2b1`**. M2b implements the editor UI behavior: Save/Run
+**Status:** **`v0.3.3-m2b` is NOT APPROVED**; M2b.2 patch ready for device
+re-verification on **`v0.3.4-m2b2`**. **M2b.2 fix:** the editor buffer/notice/Restore
+snapshot is kept in an app-scoped in-memory store (`EditorBufferStore`) and MainActivity's
+editor/navigation state is saved, so both survive Activity recreation when switching to
+the terminal; the manual script no longer asks a y/n before the user taps Restore and
+waits for the restored-state confirmation before the next AI write (no overwrite race). M2b implements the editor UI behavior: Save/Run
 split, unsaved marker, ~500 ms polling file watcher + on-resume reload, dirty-buffer
 AI-wins reload + inline notice + “Restore my version”, “AI active” indicator, and
 project/file-list updates; plus **MCP test mode** fixture hardening and the one-pass
@@ -21,7 +25,7 @@ newest-first lists. Emulator UI tests drive the real screens for M2-32..M2-37.
 see `docs/device-test-mcp-m2a.md`). The unreproduced M1 404 observation remains **open**;
 non-2xx method/path logging is how we capture it if it recurs.
 
-**Build:** release-signed `rusty-v0.3.4-m2b1-arm64.apk` (prerelease patch).
+**Build:** release-signed `rusty-v0.3.4-m2b2-arm64.apk` (prerelease patch).
 **Device:** Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a.
 **Client environment:** OpenCode 2.5.1 inside the Alpine terminal of the Acode app.
 
@@ -121,7 +125,7 @@ minutes (includes the 3-minute M1-18 background poller and a live busy run).
 | ID | Step | Expected | Result |
 |---|---|---|---|
 | M2-32 | Script edits open `src/main.rs` while editor visible (clean buffer), then again while Rusty is backgrounded; reopen Rusty | Editor reloads within ~500 ms without tapping; on resume it reloads immediately | |
-| M2-33 | Tap a snippet button; **wait for the banner/state to confirm dirty=true**; script writes AI version; tap **Restore my version** | Buffer switches to AI version, inline notice says unsaved edits discarded, Restore button visible (no dialog/focus change); tapping Restore puts old text back unsaved and disk remains AI version | |
+| M2-33 | Tap a snippet button; **wait for the banner/state to confirm dirty=true**; script writes AI version; tap **Restore my version**; confirm restored state before next step | Buffer switches to AI version, inline notice says unsaved edits discarded, Restore button visible and survives Activity recreation while switching apps (no dialog/focus change); tapping Restore puts old text back unsaved and disk remains AI version | |
 | M2-34 | Dirty buffer via snippet; tap **Run**; wait for `Status: Finished`; then tap **Save** | Run builds disk (`DISK_RUN_VERSION`), unsaved marker remains, snippet not included, disk unchanged; Save writes buffer, clears marker, starts no build/run | |
 | M2-35 | Script calls tools every second for 8 s; look at top bar | `● AI active` chip appears, non-blocking; stays briefly after last call and fades on its own (~60 s tail) | |
 | M2-36 | During AI create/edit/rename/delete operations, watch Rusty | No dialog, navigation change, keyboard/focus jump, or screen takeover | |

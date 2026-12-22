@@ -847,28 +847,33 @@ record "M2-32" "$M232_STATUS" "editor reloads on AI edit (~500 ms) and on resume
 # ---------------------------------------------------------------------------------
 # M2-33 dirty buffer AI wins + inline notice + Restore my version — state-driven
 # ---------------------------------------------------------------------------------
-M33_A="no"; M33_B="no"; M33_DISK_OK="no"
+M33_A="no"; M33_B="no"; M33_DISK_OK="no"; M33_CONFIRM="none"
 printf 'fn main() {\n    println!("AI_DIRTY_VERSION");\n}\n' > "$TMP/main_ai_dirty.rs"
 banner "TAP: tap a snippet button (e.g. \"fn \") to make the buffer dirty. Script waits for dirty=true."
 if python3 "$CLI" ui_wait 120 "dirty=true" > "$TMP/ui_dirty.out" 2>&1; then
     banner "WATCH EDITOR: AI writes AI_DIRTY_VERSION; notice + Restore my version should appear"
     python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_ai_dirty.rs" > "$TMP/dirty.out" 2>&1 || true
     if python3 "$CLI" ui_wait 15 "content~AI_DIRTY_VERSION" "notice~unsaved edits discarded" "restoreButton=true" "restoreButtonShown=true" > "$TMP/ui_dirty_result.out" 2>&1; then
-        M33_A=$(ask_yn "Is the inline notice and Restore my version button visible on screen (no dialog/focus change)?")
-        if [ "$M33_A" = "y" ]; then
-            banner "TAP: tap Restore my version in the inline notice"
-            if python3 "$CLI" ui_wait 60 "dirty=true" "content!~AI_DIRTY_VERSION" "restoreButton=false" > "$TMP/ui_restore.out" 2>&1; then
-                DISK_AFTER_RESTORE=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
-                if printf '%s' "$DISK_AFTER_RESTORE" | grep -q "AI_DIRTY_VERSION"; then
-                    M33_DISK_OK="yes"; M33_B="yes"
-                fi
+        # State proves the notice + Restore button are rendered. Do NOT require a y/n
+        # trip to the terminal before tapping: the user naturally taps the visible button.
+        M33_A="yes"
+        banner "TAP: tap Restore my version in the inline notice"
+        if python3 "$CLI" ui_wait 180 "dirty=true" "content!~AI_DIRTY_VERSION" "notice~restored your version" "unsavedMarkerShown=true" "restoreButton=false" > "$TMP/ui_restore.out" 2>&1; then
+            DISK_AFTER_RESTORE=$(python3 "$CLI" read "$PROJECT" "src/main.rs" 2>/dev/null || echo error)
+            if printf '%s' "$DISK_AFTER_RESTORE" | grep -q "AI_DIRTY_VERSION"; then
+                M33_DISK_OK="yes"; M33_B="yes"
+                # Keep the restored state on screen until the user confirms; only then
+                # does the next step write a new disk version.
+                banner "Restored! Your version is back (unsaved). Confirm in terminal before the next step."
+                M33_CONFIRM=$(ask_yn "Did Restore my version bring your version back in the editor as unsaved (Restore button disappeared)?")
+                if [ "$M33_CONFIRM" != "y" ]; then M33_B="no"; fi
             fi
         fi
     fi
 fi
-raw "M2-33" "dirty=$(cat "$TMP/ui_dirty.out" 2>/dev/null) result=$(cat "$TMP/ui_dirty_result.out" 2>/dev/null) restore=$(cat "$TMP/ui_restore.out" 2>/dev/null) disk_still_ai=$M33_DISK_OK user_button_visible=$M33_A"
+raw "M2-33" "dirty=$(cat "$TMP/ui_dirty.out" 2>/dev/null) result=$(cat "$TMP/ui_dirty_result.out" 2>/dev/null) restore=$(cat "$TMP/ui_restore.out" 2>/dev/null) disk_still_ai=$M33_DISK_OK user_button_visible=$M33_A user_restore_confirm=${M33_CONFIRM:-none}"
 if [ "$M33_A" = "y" ] && [ "$M33_B" = "yes" ] && [ "$M33_DISK_OK" = "yes" ]; then M233_STATUS="PASS"; fi
-M233_SUMMARY="button_visible_confirm=$M33_A restored_unsaved=$M33_B disk_still_ai=$M33_DISK_OK"
+M233_SUMMARY="button_visible_confirm=$M33_A restored_unsaved=$M33_B restore_confirm=${M33_CONFIRM:-none} disk_still_ai=$M33_DISK_OK"
 record "M2-33" "$M233_STATUS" "dirty-buffer AI-wins reload + inline notice + Restore my version" "$M233_SUMMARY"
 
 # ---------------------------------------------------------------------------------
