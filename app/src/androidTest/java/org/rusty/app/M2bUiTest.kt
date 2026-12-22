@@ -208,6 +208,13 @@ class M2bUiTest {
         composeRule.onNodeWithText("Restore my version").assertIsDisplayed()
         assertTrue(UiProbe.current().restoreButtonShown)
 
+        // Switching to another app can destroy/recreate MainActivity while the MCP
+        // process stays alive; the in-memory snapshot must survive so Restore still works.
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitUntil(15_000) {
+            hasText("Restore my version") && UiProbe.current().restoreButtonShown
+        }
+        composeRule.onNodeWithText("Restore my version").assertIsDisplayed()
         composeRule.onNodeWithText("Restore my version").performClick()
         composeRule.waitUntil(5_000) { editorText() == dirtyText }
         assertEquals(

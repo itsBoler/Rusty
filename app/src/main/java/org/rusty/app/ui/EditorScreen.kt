@@ -61,6 +61,7 @@ import kotlinx.coroutines.withContext
 import org.rusty.app.GraphicsActivity
 import org.rusty.app.GraphicsExit
 import org.rusty.app.UiProbe
+import org.rusty.app.projects.EditorBufferStore
 import org.rusty.app.projects.EditorLogic
 import org.rusty.app.projects.EditorSync
 import org.rusty.app.projects.ProjectManager
@@ -109,18 +110,21 @@ fun EditorScreen(
     val isResumed by rememberIsResumed()
     val highlight = remember { RustSyntaxHighlight() }
     val isGraphics = project.kind == ProjectManager.Kind.Graphics
+    val restored = remember(project) { EditorBufferStore.get(project.name) }
+    val initialPath = restored?.path ?: "src/main.rs"
     val initialText = remember(project) {
-        runCatching { manager.readFile(project, "src/main.rs") }.getOrElse { "" }
+        restored?.editorText
+            ?: runCatching { manager.readFile(project, initialPath) }.getOrElse { "" }
     }
     var files by remember(project) { mutableStateOf(manager.listFiles(project)) }
-    var currentPath by remember(project) { mutableStateOf("src/main.rs") }
+    var currentPath by remember(project) { mutableStateOf(initialPath) }
     var editor by remember(project) { mutableStateOf(TextFieldValue(initialText)) }
-    var savedText by remember(project) { mutableStateOf(initialText) }
-    var notice by remember(project) { mutableStateOf("") }
-    var fileMissing by remember(project) { mutableStateOf(false) }
-    var snapshotText by remember(project) { mutableStateOf<String?>(null) }
-    var snapshotDiskText by remember(project) { mutableStateOf<String?>(null) }
-    var snapshotPath by remember(project) { mutableStateOf<String?>(null) }
+    var savedText by remember(project) { mutableStateOf(restored?.savedText ?: initialText) }
+    var notice by remember(project) { mutableStateOf(restored?.notice ?: "") }
+    var fileMissing by remember(project) { mutableStateOf(restored?.fileMissing ?: false) }
+    var snapshotText by remember(project) { mutableStateOf(restored?.snapshotText) }
+    var snapshotDiskText by remember(project) { mutableStateOf(restored?.snapshotDiskText) }
+    var snapshotPath by remember(project) { mutableStateOf(restored?.snapshotPath) }
     var fileMenu by remember { mutableStateOf(false) }
     var showNewFile by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("") }
@@ -242,6 +246,19 @@ fun EditorScreen(
     // create/rename/delete triggers recomposition and the UI-state probe/list update.
     val filesSnapshot = files
     SideEffect {
+        EditorBufferStore.save(
+            EditorBufferStore.State(
+                project = project.name,
+                path = currentPath,
+                editorText = editor.text,
+                savedText = savedText,
+                notice = notice,
+                fileMissing = fileMissing,
+                snapshotText = snapshotText,
+                snapshotDiskText = snapshotDiskText,
+                snapshotPath = snapshotPath,
+            ),
+        )
         UiProbe.updateEditor(
             project = project.name,
             file = currentPath,
@@ -280,7 +297,10 @@ fun EditorScreen(
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back") }
+            TextButton(onClick = {
+                EditorBufferStore.clear()
+                onBack()
+            }) { Text("← Back") }
             Text(project.name, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.weight(1f))
             AiActiveIndicator()
