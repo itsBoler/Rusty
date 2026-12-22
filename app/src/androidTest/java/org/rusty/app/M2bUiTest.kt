@@ -132,6 +132,18 @@ class M2bUiTest {
         composeRule.waitUntil(timeout) { editorText().contains(marker) }
     }
 
+    private fun waitProbe(message: String, timeout: Long = 15_000, condition: () -> Boolean) {
+        ensureResumed()
+        try {
+            composeRule.waitUntil(timeout) { condition() }
+        } catch (e: Throwable) {
+            throw AssertionError(
+                "$message; probe=${UiProbe.snapshotJson()} state=${composeRule.activity.lifecycle.currentState}",
+                e,
+            )
+        }
+    }
+
     private fun hasText(text: String, substring: Boolean = false): Boolean =
         runCatching {
             composeRule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true)
@@ -297,7 +309,9 @@ class M2bUiTest {
             JSONObject().put("project", name).put("path", "src/ai_new.rs")
                 .put("content", "fn ai_new() { let _ = 1; }\n"),
         )
-        composeRule.waitUntil(15_000) { UiProbe.current().editorFiles.contains("src/ai_new.rs") }
+        waitProbe("editor file list should include src/ai_new.rs") {
+            UiProbe.current().editorFiles.contains("src/ai_new.rs")
+        }
         composeRule.onNodeWithTag("editor_field").assertIsFocused()
         assertFalse(hasText("New source file"))
         assertFalse(hasText("Rename src/ai_new.rs"))
@@ -308,25 +322,25 @@ class M2bUiTest {
         composeRule.waitUntil(10_000) { UiProbe.current().screen == "home" }
         tool("create_project", JSONObject().put("name", tempName).put("template", "terminal"))
         created += tempName
-        composeRule.waitUntil(15_000) { nodeCount("open_project_$tempName") > 0 }
+        waitProbe("Home should show temp project $tempName") { nodeCount("open_project_$tempName") > 0 }
         composeRule.onNodeWithTag("open_project_$tempName").assertIsDisplayed()
         tool("delete_project", JSONObject().put("name", tempName))
         created.remove(tempName)
-        composeRule.waitUntil(15_000) { nodeCount("open_project_$tempName") == 0 }
+        waitProbe("Home should remove temp project $tempName") { nodeCount("open_project_$tempName") == 0 }
         openProject(name)
         waitForEditorText("fn main() {}")
 
         // M2-37 dropdown create + open-file rename notice.
         composeRule.onNodeWithTag("file_dropdown").performClick()
-        composeRule.waitUntil(15_000) { nodeCount("file_item_src/ai_new.rs") > 0 }
+        waitProbe("file dropdown should list src/ai_new.rs") { nodeCount("file_item_src/ai_new.rs") > 0 }
         composeRule.onNodeWithTag("file_item_src/ai_new.rs").performClick()
-        composeRule.waitUntil(5_000) { UiProbe.current().editorFile == "src/ai_new.rs" }
+        waitProbe("selecting src/ai_new.rs should open it") { UiProbe.current().editorFile == "src/ai_new.rs" }
 
         tool(
             "rename_file",
             JSONObject().put("project", name).put("from", "src/ai_new.rs").put("to", "src/ai_renamed.rs"),
         )
-        composeRule.waitUntil(5_000) {
+        waitProbe("open-file rename notice + list update") {
             UiProbe.current().fileMissing &&
                 UiProbe.current().notice.contains("file removed from disk") &&
                 UiProbe.current().editorFiles.contains("src/ai_renamed.rs") &&
@@ -337,9 +351,9 @@ class M2bUiTest {
         assertTrue(nodeCount("editor_field") > 0)
 
         composeRule.onNodeWithTag("file_dropdown").performClick()
-        composeRule.waitUntil(15_000) { nodeCount("file_item_src/ai_renamed.rs") > 0 }
+        waitProbe("file dropdown should list src/ai_renamed.rs") { nodeCount("file_item_src/ai_renamed.rs") > 0 }
         composeRule.onNodeWithTag("file_item_src/ai_renamed.rs").performClick()
-        composeRule.waitUntil(5_000) {
+        waitProbe("selecting src/ai_renamed.rs should load it") {
             UiProbe.current().editorFile == "src/ai_renamed.rs" && !UiProbe.current().fileMissing
         }
         composeRule.onNodeWithTag("save_button").assertIsEnabled()
@@ -349,7 +363,7 @@ class M2bUiTest {
             "delete_file",
             JSONObject().put("project", name).put("path", "src/ai_renamed.rs"),
         )
-        composeRule.waitUntil(5_000) {
+        waitProbe("open-file delete notice + list update") {
             UiProbe.current().fileMissing &&
                 UiProbe.current().notice.contains("file removed from disk") &&
                 !UiProbe.current().editorFiles.contains("src/ai_renamed.rs")
