@@ -58,16 +58,20 @@ class ToolchainManager(
         else prefix.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     /**
-     * Verify [bundle] against [expectedSha256] and extract it to [prefix].
+     * Verify [bundle] against [expectedSha256] (when provided) and extract it to [prefix].
      * Throws [ToolchainException] on checksum mismatch, corrupt zip, or bad layout.
+     * A null/blank expected hash is used only for user-selected local import files; the
+     * zip layout and manifest (rust version + ABI) are still verified atomically.
      */
-    fun installFromZip(bundle: File, expectedSha256: String) {
+    fun installFromZip(bundle: File, expectedSha256: String?) {
         if (!bundle.isFile) throw ToolchainException("Bundle not found: ${bundle.path}")
-        val actual = sha256(bundle)
-        if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
-            throw ToolchainException(
-                "Toolchain checksum mismatch (expected $expectedSha256, got $actual).",
-            )
+        if (!expectedSha256.isNullOrBlank()) {
+            val actual = sha256(bundle)
+            if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
+                throw ToolchainException(
+                    "Toolchain checksum mismatch (expected $expectedSha256, got $actual).",
+                )
+            }
         }
 
         val temp = File(prefix.parentFile, "${prefix.name}.partial")
@@ -79,9 +83,15 @@ class ToolchainManager(
             temp.deleteRecursively()
             throw ToolchainException("Failed to extract toolchain: ${e.message}")
         }
-        if (!File(temp, "bin/rustc").isFile) {
+        for (required in listOf("bin/rustc", "bin/cargo", "bin/rust-analyzer")) {
+            if (!File(temp, required).isFile) {
+                temp.deleteRecursively()
+                throw ToolchainException("Bundle is missing $required; refusing to install.")
+            }
+        }
+        if (!File(temp, "lib/rustlib/src/rust/library").isDirectory) {
             temp.deleteRecursively()
-            throw ToolchainException("Bundle is missing bin/rustc; refusing to install.")
+            throw ToolchainException("Bundle is missing rust-src (lib/rustlib/src/rust/library); refusing to install.")
         }
         verifyManifest(temp)
 

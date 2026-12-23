@@ -15,8 +15,8 @@ tools), each with its own device gate. **M3a APPROVED on `v0.3.5-m3a1`** (cumula
 NOT_TESTED=0`; manual M3a-M1..M4 PASS, `cleanup=gone`; see
 `docs/device-test-mcp-m3a.md`; patch `v0.3.5-m3a1` fixed the `BuildService` start/stop
 race crash from `v0.3.5-m3a`). **M3b implemented, awaiting device verification on
-`v0.3.6-m3b`** (loads `rust-analyzer` + `rust-src` from the toolchain bundle; reinstall
-the toolchain once); no M4 work.
+`v0.3.6-m3b1`** (loads `rust-analyzer` + `rust-src` from the toolchain bundle; import or
+reinstall the toolchain once); no M4 work.
 
 ## 1. Goal
 

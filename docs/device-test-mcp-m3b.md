@@ -1,6 +1,12 @@
 # Device test checklist — MCP Phase M3b
 
-**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.6-m3b`** — no device PASS yet.
+**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.6-m3b1`** — no device PASS yet.
+**Patch `v0.3.6-m3b1`:** adds release-visible **Import toolchain** in Settings (pick a
+downloaded .zip; no network; manifest/layout verified) for users who already have the
+bundle, exposes the developer/validation UI in release builds, fixes the resumable
+toolchain download cache (keyed by bundle SHA; HTTP 416 now restarts cleanly; failed
+checksum deletes the bad cache) and makes Reinstall keep the working toolchain until the
+new bundle is verified.
 M3b adds the three rust-analyzer tools: `get_diagnostics`, `complete`,
 `goto_definition`, plus a managed headless rust-analyzer child process (LSP over stdio,
 lazy per project, idle-stopped, bounded timeouts/output, sanitized results). M4 is not
@@ -9,21 +15,25 @@ started.
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED on
 `v0.3.4-m2b2`; **M3a APPROVED on `v0.3.5-m3a1`**.
 
-**Build:** release-signed `rusty-v0.3.6-m3b-arm64.apk` (prerelease).
+**Build:** release-signed `rusty-v0.3.6-m3b1-arm64.apk` (prerelease patch).
 **Device:** Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a.
 **Client environment:** OpenCode 2.5.1 in Acode Alpine.
 
 ## 0. Install + required toolchain reinstall
 
 1. Install the M3b APK in place over `v0.3.5-m3a1` (same release key; tokens/config kept).
-2. **Reinstall the toolchain once** so it includes `rust-analyzer` + `rust-src`:
-   Rusty → **Settings → Reinstall toolchain** → confirm **Reinstall**. The embedded new
-   bundle is ~490 MB; the app deletes the old toolchain, downloads the M3b bundle and
-   extracts it. Build cache is kept (the wrapper fingerprint changes once, so the first
-   graphics check may re-warm the cache). **If the Reinstall button is disabled, a
-   `Preparing graphics…` warm-up is still running — wait for it to finish first.**
-   `run.sh m3b` now aborts immediately with a clear BLOCKED message if the analyzer is
-   still missing, so you do not wait through the 10-minute timer first.
+2. **Install the M3b toolchain once** so it includes `rust-analyzer` + `rust-src`, either:
+   - **Import (no network):** Rusty → **Settings → Import toolchain** → pick the
+     `rusty-toolchain-aarch64-1.100.1.zip` bundle you already downloaded (from the M3b
+     release assets); it installs from the file directly, or
+   - **Reinstall (network):** Rusty → **Settings → Reinstall toolchain** → confirm
+     **Reinstall** (~490 MB download; the working toolchain is kept until the new bundle
+     verifies, and stale partial downloads/HTTP 416 are handled).
+   Build cache is kept (the wrapper fingerprint changes once, so the first graphics
+   check may re-warm the cache). If a button is disabled, a `Preparing graphics…` warm-up
+   is still running — wait for it to finish first. `run.sh m3b` aborts immediately with a
+   clear BLOCKED message if the analyzer is still missing, so you do not wait through the
+   10-minute timer first.
 3. `get_toolchain_info` must show `rustAnalyzerPresent: true` and `rustSrcPresent: true`.
    If not, analyzer tools return clear `analyzer_unavailable` instead of crashing.
 4. Keep **AI access (MCP)** enabled; token files remain from M1/M2/M3a.

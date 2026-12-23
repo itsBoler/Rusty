@@ -36,6 +36,8 @@ class ToolchainManagerTest {
             "valid",
             "bin/rustc" to "fake-rustc",
             "bin/cargo" to "fake-cargo",
+            "bin/rust-analyzer" to "fake-ra",
+            "lib/rustlib/src/rust/library/" to "",
             "rusty-manifest.json" to manifest(rust, abi),
         )
 
@@ -49,7 +51,36 @@ class ToolchainManagerTest {
         m.installFromZip(zip, ToolchainManager.sha256(zip))
         assertTrue(m.isInstalled())
         assertTrue(File(m.prefix, "bin/rustc").isFile)
+        assertTrue(File(m.prefix, "bin/rust-analyzer").isFile)
         assertTrue(m.installedSizeBytes() > 0)
+    }
+
+    @Test
+    fun importsLocalBundleWithoutExpectedHashAfterManifestChecks() {
+        val zip = validZip()
+        val m = manager()
+        m.installFromZip(zip, null)
+        assertTrue(m.isInstalled())
+        assertTrue(m.installedOrNull()!!.hasAnalyzer)
+    }
+
+    @Test
+    fun rejectsBundleMissingAnalyzer() {
+        val zip = makeZip(
+            "nora",
+            "bin/rustc" to "fake-rustc",
+            "bin/cargo" to "fake-cargo",
+            "lib/rustlib/src/rust/library/" to "",
+            "rusty-manifest.json" to manifest(),
+        )
+        val m = manager()
+        try {
+            m.installFromZip(zip, null)
+            throw AssertionError("expected ToolchainException")
+        } catch (expected: ToolchainException) {
+            assertTrue(expected.message!!.contains("rust-analyzer"))
+            assertFalse(m.isInstalled())
+        }
     }
 
     @Test
