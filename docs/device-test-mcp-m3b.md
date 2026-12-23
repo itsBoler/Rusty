@@ -1,6 +1,11 @@
 # Device test checklist — MCP Phase M3b
 
-**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.6-m3b2`** — no device PASS yet.
+**Status (2026-12-24): M3b APPROVED on `v0.3.6-m3b2`** — cumulative `run.sh m3b`
+`PASS=86 FAIL=0 BLOCKED=0 NOT_TESTED=0`
+(`mcp-report-m3b-0.3.6-m3b2-arm64-v8a-20261223-192455.md`); manual pass all rows PASS
+incl. M3a-M1..M4, `cleanup=gone` (`mcp-manual-m3a-20261223-192535.md`). `v0.3.6-m3b` and
+`v0.3.6-m3b1` were not approved; `v0.3.6-m3b2` is the approved M3b build. **M3 is
+complete; no M4 work.**
 **Patch `v0.3.6-m3b2`:** refreshes the persisted warm-up project manifest to the active
 toolchain SDK path (fixes M3a-15 after a toolchain import/reinstall), rejects missing
 `line`/`column` in `complete`/`goto_definition` as `invalid_argument`, and makes analyzer

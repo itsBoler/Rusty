@@ -788,7 +788,7 @@ version impact before implementing.
 | R10 | `:gfxshot` vs visible `:gfx` GPU/memory contention | Flicker/OOM/device loss | Separate process; cap size/memory; busy error if needed; never touch visible surface | Implementer | M4 | Open |
 | R11 | Frame stats instrumentation misses arbitrary programs | Incomplete M4 contract | Document SDK-loop contract; explicit error for unsupported programs; add stats for `run_wgpu` | Implementer | M4 | Open |
 | R12 | 3.1 cold start cannot be fully agent-run | M5 acceptance ambiguity | Assist with app-recorded timing + user swipe/launch; or debug-only harness; record limitation | Device owner | M5 | Open |
-| R13 | rust-analyzer absent from toolchain bundle | M3 analyzer tools unavailable | Audit toolchain bundle in M3; return actionable `unavailable` or bundle it | Implementer | M3 | Open |
+| R13 | rust-analyzer absent from toolchain bundle | M3 analyzer tools unavailable | Audit toolchain bundle in M3; return actionable `unavailable` or bundle it | Implementer | M3 | **Closed:** bundled rust-analyzer + rust-src in toolchain; analyzer tools approved on `v0.3.6-m3b2` |
 | R14 | MCP import cannot use SAF picker | M2 import tool unclear | Use file-map/base64 import or approved import folder; no UI automation | Implementer | M2 | Open |
 | R15 | PNG/image memory spike | `:gfxshot` OOM | Separate process; cap dimensions; reject oversized; stream/copy carefully | Implementer | M4 | Open |
 | R16 | Benchmark noise/thermal variance | Misleading numbers | `clean` flag + raw samples + device context; idle criteria; repeat runs | Implementer + device owner | M5 | Open |

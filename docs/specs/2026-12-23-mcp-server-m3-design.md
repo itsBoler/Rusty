@@ -2,7 +2,7 @@
 
 **Status:** APPROVED IN PRINCIPLE (2026-12-23) by the user's M3 brief; implementation
 split into **M3a** (build/run/jobs/diagnostics; approved on **`v0.3.5-m3a1`**) and
-**M3b** (rust-analyzer tools; tag **`v0.3.6-m3b`**, awaiting device verification).
+**M3b** (rust-analyzer tools; approved on **`v0.3.6-m3b2`**). M3 complete; M4 not started.
 Stop after each slice's device gate.
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED on
 `v0.3.4-m2b2`.
@@ -248,7 +248,8 @@ release, add_dependency Cargo.toml + no wgpu rebuild (warm-cache assume when not
 `run.sh m3a` PASS + manual-m3a PASS on the signed `v0.3.5-m3a` APK; paste both reports.
 **M3a APPROVED on `v0.3.5-m3a1`** (`PASS=72 FAIL=0 BLOCKED=0 NOT_TESTED=0`; manual
 M3a-M1..M4 PASS, `cleanup=gone`).
-M3b gate: on `v0.3.6-m3b`, reinstall the toolchain once (adds rust-analyzer + rust-src),
-run cumulative `run.sh m3b` (all M1/M2a/M2b/M3a/M3b rows PASS) and re-run carried
-`manual-m3a.sh` (M3a-M1..M4 PASS, `cleanup=gone`); paste both reports on the M3b APK.
-M4 offscreen rendering does not start until M3b is approved.
+**M3b APPROVED on `v0.3.6-m3b2`** (`PASS=86 FAIL=0 BLOCKED=0 NOT_TESTED=0`; manual
+M3a-M1..M4 PASS, `cleanup=gone`; reports
+`mcp-report-m3b-0.3.6-m3b2-arm64-v8a-20261223-192455.md`,
+`mcp-manual-m3a-20261223-192535.md`). M3 is complete; M4 offscreen rendering does not
+start until separately approved.
