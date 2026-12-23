@@ -30,6 +30,7 @@ class ExecutionController(
     private val sampleLib: File,
     private val launcher: ProcessLauncher = SystemProcessLauncher,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val onOutput: ((String) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow<ExecutionState>(ExecutionState.Idle)
     val state: StateFlow<ExecutionState> = _state.asStateFlow()
@@ -114,11 +115,13 @@ class ExecutionController(
                 val read = stream.read(chunk)
                 if (read < 0) break
                 if (read == 0) continue
+                val text = String(chunk, 0, read, Charsets.UTF_8)
                 outputMutex.withLock {
-                    buffer.append(String(chunk, 0, read, Charsets.UTF_8))
+                    buffer.append(text)
                     if (buffer.length > MAX_OUTPUT_CHARS) {
                         buffer.delete(0, buffer.length - MAX_OUTPUT_CHARS)
                     }
+                    runCatching { onOutput?.invoke(text) }
                 }
                 publish(force = false)
             }

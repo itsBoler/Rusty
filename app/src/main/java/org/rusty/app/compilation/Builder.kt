@@ -234,7 +234,7 @@ class Builder(
     private val env: BuildEnvironment,
     private val runner: ProcessRunner = SystemProcessRunner,
 ) {
-    private inner class BuildSink {
+    private inner class BuildSink(private val onLine: ((String, String) -> Unit)? = null) {
         val counter = ArtifactCounter()
         private val diagnostics = ArrayList<Diagnostic>()
         private val stdout = BoundedLog()
@@ -249,6 +249,7 @@ class Builder(
         }
 
         fun onStdout(line: String) {
+            onLine?.invoke("stdout", line)
             DiagnosticParser.parseLine(line)?.let {
                 if (diagnostics.size < MAX_DIAGNOSTICS) diagnostics.add(it)
             }
@@ -275,12 +276,19 @@ class Builder(
                 lastCompileAt = now
             }
             stderr.append(line)
+            onLine?.invoke("stderr", line)
         }
 
         /** Log-only variants for the `cargo fetch` phase (not parsed as build diagnostics). */
-        fun logStdout(line: String) = stdout.append(line)
+        fun logStdout(line: String) {
+            stdout.append(line)
+            onLine?.invoke("stdout", line)
+        }
         fun logStderr(line: String) {
-            if (!isFingerprintTrace(line)) stderr.append(line)
+            if (!isFingerprintTrace(line)) {
+                stderr.append(line)
+                onLine?.invoke("stderr", line)
+            }
         }
 
         fun diagnostics(): List<Diagnostic> = diagnostics.toList()
@@ -293,9 +301,10 @@ class Builder(
         crateDir: File,
         crateName: String? = null,
         onCompiling: ((Int) -> Unit)? = null,
+        onLine: ((String, String) -> Unit)? = null,
     ): BuildResult {
         val hasLock = File(crateDir, "Cargo.lock").isFile
-        val sink = BuildSink()
+        val sink = BuildSink(onLine)
         var cargoMs = 0L
 
         val outputSink = object : OutputSink {
@@ -442,16 +451,25 @@ object SystemProcessRunner : ProcessRunner {
         val process = pb.start()
 
         val outThread = Thread {
-            process.inputStream.bufferedReader().forEachLine { sink.stdout(it) }
+            runCatching { process.inputStream.bufferedReader().forEachLine { sink.stdout(it) } }
         }
         val errThread = Thread {
-            process.errorStream.bufferedReader().forEachLine { sink.stderr(it) }
+            runCatching { process.errorStream.bufferedReader().forEachLine { sink.stderr(it) } }
         }
         outThread.start()
         errThread.start()
-        val exit = process.waitFor()
-        outThread.join()
-        errThread.join()
+        val exit = try {
+            process.waitFor()
+        } catch (e: InterruptedException) {
+            // Cancellation: kill cargo and unblock the drain threads.
+            runCatching { process.destroyForcibly() }
+            Thread.currentThread().interrupt()
+            -1
+        } finally {
+            runCatching { outThread.join(1000) }
+            runCatching { errThread.join(1000) }
+            if (process.isAlive) runCatching { process.destroyForcibly() }
+        }
         return exit
     }
 }

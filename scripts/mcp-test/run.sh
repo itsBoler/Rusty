@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rusty MCP test kit — cumulative M1 / M2a / M2b checks.
+# Rusty MCP test kit — cumulative M1 / M2a / M2b / M3a checks.
 # Client environment: OpenCode 2.5.1 inside Acode's Alpine terminal.
 # POSIX sh / busybox ash compatible; requires curl (present in Acode Alpine) and
 # python3 for M2a; jq NOT required.
@@ -7,6 +7,7 @@
 # Usage: scripts/mcp-test/run.sh m1
 #        scripts/mcp-test/run.sh m2a   (cumulative: M1 + M2a)
 #        scripts/mcp-test/run.sh m2b   (cumulative: M1 + M2a + M2b, with MCP test mode TAPs)
+#        scripts/mcp-test/run.sh m3a   (cumulative: M1 + M2a + M2b + M3a build/run/diagnostics)
 # Reads env from ~/.rusty-mcp.env (or RUSTY_MCP_ENV_FILE):
 #   export RUSTY_MCP_URL="http://127.0.0.1:8765/mcp"
 #   export RUSTY_MCP_TOKEN="..."
@@ -19,9 +20,9 @@ set -u
 
 PHASE="${1:-m1}"
 case "$PHASE" in
-    m1|m2a|m2b) ;;
+    m1|m2a|m2b|m3a) ;;
     *)
-        echo "Usage: scripts/mcp-test/run.sh [m1|m2a|m2b]" >&2
+        echo "Usage: scripts/mcp-test/run.sh [m1|m2a|m2b|m3a]" >&2
         exit 2
         ;;
 esac
@@ -529,11 +530,11 @@ else
 fi
 
 # --- M2a/M2b cumulative checks ------------------------------------------------------
-if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ]; then
+if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ]; then
     if ! command -v python3 >/dev/null 2>&1; then
-        record "M2-00" "M2a/M2b automated checks" "BLOCKED" "python3-missing (in Alpine: apk add python3)"
+        record "M2-00" "M2a/M2b/M3a automated checks" "BLOCKED" "python3-missing (in Alpine: apk add python3)"
     else
-        if [ "$PHASE" = "m2b" ]; then
+        if [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ]; then
             # M2-38: test mode must be OFF by default; /test/* must be indistinguishable
             # from an unknown path (404 + error=not_found).
             probe_fixture
@@ -588,7 +589,24 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ]; then
             raw_failure "M2-00" "m2a_checks.py failure" "${M2A_ERR_TEXT:-no output}"
         fi
 
-        if [ "$PHASE" = "m2b" ]; then
+        if [ "$PHASE" = "m3a" ]; then
+            M3A_OUT="$TMP/m3a.out"
+            M3A_ERR="$TMP/m3a.err"
+            python3 "$ROOT/scripts/mcp-test/m3a_checks.py" > "$M3A_OUT" 2> "$M3A_ERR" || true
+            while IFS="$TAB" read -r KIND CID STATUS DESC EV; do
+                case "$KIND" in
+                    RESULT) record "$CID" "$DESC" "$STATUS" "$EV" ;;
+                    RAW) raw_failure "$CID" "$EV" ;;
+                esac
+            done < "$M3A_OUT"
+            if ! grep -q "^RESULT${TAB}M3a-01${TAB}" "$M3A_OUT" 2>/dev/null; then
+                M3A_ERR_TEXT=$(tr '\n' ' ' < "$M3A_ERR" 2>/dev/null | cut -c1-300)
+                record "M3a-00" "M3a checks produced results" "FAIL" "${M3A_ERR_TEXT:-no-results}"
+                raw_failure "M3a-00" "m3a_checks.py failure" "${M3A_ERR_TEXT:-no output}"
+            fi
+        fi
+
+        if [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ]; then
             echo
             echo "TAP NOW: in Rusty Settings turn OFF \"MCP test mode\" (leave AI access ON)."
             echo "         Script is waiting for /test/fixture to return 404..."
@@ -634,7 +652,9 @@ REPORT="$REPORT_DIR/mcp-report-${PHASE}-${SAFE_VER}-${SAFE_ABI}-${TS}.md"
 
 write_report() {
     {
-        if [ "$PHASE" = "m2b" ]; then
+        if [ "$PHASE" = "m3a" ]; then
+            printf '# Rusty MCP report — M3a (cumulative M1 + M2a + M2b + M3a)\n\n'
+        elif [ "$PHASE" = "m2b" ]; then
             printf '# Rusty MCP report — M2b (cumulative M1 + M2a + M2b)\n\n'
         elif [ "$PHASE" = "m2a" ]; then
             printf '# Rusty MCP report — M2a (cumulative M1 + M2a)\n\n'
@@ -662,7 +682,13 @@ write_report() {
         if [ -s "$RAW" ]; then
             printf '\n## Raw failure evidence\n%s\n' "$(cat "$RAW")"
         fi
-        if [ "$PHASE" = "m2b" ]; then
+        if [ "$PHASE" = "m3a" ]; then
+            printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m3a.md)\n'
+            printf -- '- M3a-M1 headless/no visual disturbance (scripts/mcp-test/manual-m3a.sh): MCP build+run leaves screen/focus/keyboard unchanged\n'
+            printf -- '- M3a-M2 conflict takeover: user-started Run is stopped by AI job; non-blocking AI notice shown; AI job succeeds\n'
+            printf -- '- M3a-M3 screen-off build persistence: clear cache + warm_up job completes while screen is off\n'
+            printf -- '- M3a-M4 Diagnostics screen cache values match get_cache_status/get_diagnostics_screen\n'
+        elif [ "$PHASE" = "m2b" ]; then
             printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m2b.md)\n'
             printf -- '- M2-32..M2-37 guided M2b UI checks (scripts/mcp-test/manual-m2b.sh): reload, dirty AI-wins + Restore my version, Save/Run split + unsaved marker, AI-active indicator, no focus takeover, tree/dropdown + open-file delete/rename notices\n'
             printf -- '- Carried M1 manual rows re-verified in the same manual-m2b pass: M1-16, M1-17, M1-18, M1-20, M1-21, M1-23 (plus M2-29L live busy and M2-31 status screen in the same pass)\n'
@@ -689,11 +715,18 @@ write_report
 # --- token-redaction self-checks on the generated report -----------------------------
 TOKEN_HITS=$(grep -F -c -- "$TOKEN" "$REPORT" 2>/dev/null || true)
 [ -n "$TOKEN_HITS" ] || TOKEN_HITS="0"
-if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ]; then
+if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ]; then
     if [ "$TOKEN_HITS" = "0" ]; then
         record "M2-28" "token-redaction self-check on generated M2 report" "PASS" "token occurrences=0"
     else
         record "M2-28" "token-redaction self-check on generated M2 report" "FAIL" "token occurrences=$TOKEN_HITS"
+    fi
+fi
+if [ "$PHASE" = "m3a" ]; then
+    if [ "$TOKEN_HITS" = "0" ]; then
+        record "M3a-18" "token-redaction self-check on generated M3a report" "PASS" "token occurrences=0"
+    else
+        record "M3a-18" "token-redaction self-check on generated M3a report" "FAIL" "token occurrences=$TOKEN_HITS"
     fi
 fi
 if [ "$TOKEN_HITS" = "0" ]; then

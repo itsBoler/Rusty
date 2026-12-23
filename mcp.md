@@ -8,7 +8,11 @@ the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, t
 **M2a APPROVED on `v0.3.2-m2a`** (run report `PASS=51 FAIL=0 BLOCKED=0 NOT_TESTED=0`;
 manual M2-31/M2-29L PASS; see `docs/device-test-mcp-m2a.md`). **M2b APPROVED on `v0.3.4-m2b2`** (cumulative `run.sh m2b` `PASS=54 FAIL=0
 BLOCKED=0 NOT_TESTED=0`; manual pass all rows PASS incl. M2-29L/M2-31/M2-32..M2-37,
-`cleanup=gone`; see `docs/device-test-mcp-m2b.md`). **M3 not started.**
+`cleanup=gone`; see `docs/device-test-mcp-m2b.md`). **M3 design written** in
+`docs/specs/2026-12-23-mcp-server-m3-design.md`; M3 is split into **M3a** (tag
+`v0.3.5-m3a`: build/run/jobs/diagnostics) and **M3b** (tag `v0.3.6-m3b`: rust-analyzer
+tools), each with its own device gate. **M3a implemented, awaiting device verification
+on `v0.3.5-m3a`**; **M3b not started**; no M4 work.
 
 ## 1. Goal
 
@@ -218,13 +222,33 @@ Behavior:
 - Structured results (JSON) with file:line:column for diagnostics.
 - Builds started by MCP use the same shared cache and background foreground-service path as UI builds.
 
+**Rules (M3):**
+
+- **Headless:** an MCP build or run never navigates, opens a screen, takes focus or shows
+  the keyboard. MCP jobs call the shared build/run domain directly.
+- **Graphics projects are build-only in M3:** `build` works for graphics, while `run`
+  returns a clear `graphics_run_unsupported` error until M4 offscreen rendering exists.
+- **Conflict with user-started build/run:** AI has priority. Because UI and MCP share the
+  cargo target/cache and project busy handle, a separate execution slot is not safe on
+  this phone; the AI cancels/stops the UI job, takes over, and shows a non-blocking
+  notice (no modal/focus/keyboard).
+- **Jobs:** build/run/add_dependency/clear_build_cache/warm_up return job ids; long work
+  is polled via `get_logs` (paginated) and cancelled with `stop`; MCP jobs register in the
+  busy registry and release it on every path; builds keep running with the screen off via
+  the foreground service.
+
 **Acceptance:**
 
-1. AI builds and runs a terminal project and a wgpu project; results match what the UI shows.
-2. Adding a dependency to a graphics project does not trigger a full wgpu rebuild (regression guard for the cache behavior already fixed).
-3. Diagnostics for a deliberate type error return the correct location.
-4. `stop` terminates `loop {}` programs reliably.
+1. AI builds and runs a terminal project; graphics projects build headless (build-only in
+   M3; run returns a clear error until M4). Results match what the UI shows.
+2. Adding `cfg-if` to a graphics project does not trigger a full wgpu rebuild
+   (regression guard for the cache behavior already fixed).
+3. Diagnostics for a deliberate type error return the correct `file:line:column`.
+4. `stop` terminates `loop {}` programs reliably and cancels in-progress jobs; busy state
+   is released on success/failure/stop/crash.
 5. Cache-related tools return the same values as the Diagnostics screen.
+6. MCP build/run is headless and does not disturb UI focus/keyboard/screen; UI build/run
+   conflict is taken over by AI with a non-blocking notice.
 
 ### Phase M4 — Graphics Tools (Offscreen Screenshot)
 

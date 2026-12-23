@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.rusty.app.BuildConfig
+import org.rusty.app.UiProbe
 import org.rusty.app.diagnostics.CrashStore
 import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.projects.ProjectBuilder
@@ -58,6 +60,10 @@ fun DiagnosticsScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) {
+        UiProbe.setScreen("diagnostics")
+        onDispose { }
+    }
     var refresh by remember { mutableStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
     val warming by WarmUpState.running.collectAsState()

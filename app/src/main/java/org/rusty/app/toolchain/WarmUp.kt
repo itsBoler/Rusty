@@ -2,11 +2,13 @@ package org.rusty.app.toolchain
 
 import android.content.Context
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -45,7 +47,7 @@ object WarmUp {
         WarmUpState.begin()
         scope.launch {
             try {
-                mutex.withLock { doWarmUp(context, toolchain, force = false, ignoreBattery = false) }
+                mutex.withLock { doWarmUp(context, toolchain, force = false, ignoreBattery = false, onLine = null) }
             } finally {
                 WarmUpState.end()
             }
@@ -62,11 +64,12 @@ object WarmUp {
         toolchain: ToolchainManager.Installed,
         force: Boolean = false,
         ignoreBattery: Boolean = false,
+        onLine: ((String, String) -> Unit)? = null,
     ): Boolean {
         WarmUpState.begin()
         return try {
             withContext(Dispatchers.IO) {
-                mutex.withLock { doWarmUp(context, toolchain, force, ignoreBattery) }
+                mutex.withLock { doWarmUp(context, toolchain, force, ignoreBattery, onLine) }
             }
         } finally {
             WarmUpState.end()
@@ -83,6 +86,7 @@ object WarmUp {
         toolchain: ToolchainManager.Installed,
         force: Boolean,
         ignoreBattery: Boolean,
+        onLine: ((String, String) -> Unit)?,
     ): Boolean {
         // Always bring the SDK current first: user builds must compile against this app's SDK.
         val sdk = File(toolchain.prefix, "sdk")
@@ -119,14 +123,17 @@ object WarmUp {
         WarmUpState.append("warm-up start")
         BuildForeground.start(context, "Preparing graphics…")
         return try {
-            val result = ProjectBuilder.build(
-                context,
-                toolchain,
-                project,
-                onCompiling = { n -> WarmUpState.setCompiled(n) },
-                // Trace capture is debug-only (off in release) and bounded even when on.
-                captureFingerprint = BuildConfig.DEBUG && BuildOptions.fingerprintTrace,
-            )
+            val result = runInterruptible(Dispatchers.IO) {
+                ProjectBuilder.build(
+                    context,
+                    toolchain,
+                    project,
+                    onCompiling = { n -> WarmUpState.setCompiled(n) },
+                    // Trace capture is debug-only (off in release) and bounded even when on.
+                    captureFingerprint = BuildConfig.DEBUG && BuildOptions.fingerprintTrace,
+                    onLine = onLine,
+                )
+            }
             val wall = System.currentTimeMillis() - startedAt
             WarmUpState.setExpected(result.compiled + result.fresh)
             DiagnosticsStore.appendWarmUp(
@@ -177,6 +184,9 @@ object WarmUp {
             )
             WarmUpState.setFailed(!result.success)
             result.success
+        } catch (e: CancellationException) {
+            WarmUpState.append("warm-up cancelled")
+            throw e
         } catch (e: Exception) {
             WarmUpState.append("warm-up error: ${e.message}")
             WarmUpState.setFailed(true)

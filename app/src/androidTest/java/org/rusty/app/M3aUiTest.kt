@@ -1,0 +1,132 @@
+package org.rusty.app
+
+import android.content.Context
+import android.view.WindowManager
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.rusty.app.projects.ProjectManager
+
+/** M3a emulator UI tests: headless build/run, UI conflict takeover notice, diagnostics screen. */
+@RunWith(AndroidJUnit4::class)
+class M3aUiTest {
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private lateinit var context: Context
+    private lateinit var domain: RustyDomain
+    private val created = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        context = InstrumentationRegistry.getInstrumentation().targetContext
+        domain = (context.applicationContext as RustyApp).domain
+        domain.clearAiNotice()
+        composeRule.activityRule.scenario.onActivity {
+            it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    @After
+    fun tearDown() {
+        domain.mcpJobs.cancelAll()
+        for (name in created.reversed()) {
+            domain.projects.list().firstOrNull { it.name == name }?.let { runCatching { domain.projects.delete(it) } }
+        }
+    }
+
+    private fun nodeCount(tag: String): Int =
+        runCatching { composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
+
+    private fun hasText(text: String, substring: Boolean = false): Boolean =
+        runCatching {
+            composeRule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }.getOrDefault(false)
+
+    private fun ensureResumed() {
+        if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun waitTerminal(jobId: String, timeoutMs: Long = 240_000): JSONObject {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val j = domain.mcpJobs.getLogs(jobId, 0, 1000, "all")
+            if (j.getString("status") in setOf("succeeded", "failed", "cancelled", "stopped")) return j
+            Thread.sleep(100)
+        }
+        error("job timed out: $jobId")
+    }
+
+    @Test
+    fun headlessBuildRunLeavesUiUnchanged() {
+        assumeTrue("toolchain unavailable", TestToolchain.ensure(context) != null)
+        val name = "m3a_ui_h_${System.currentTimeMillis()}"
+        val p = domain.projects.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        domain.projects.writeFile(p, "src/main.rs", "fn main() {\n    println!(\"UI_HEADLESS_OK\");\n}\n")
+        ensureResumed()
+        val before = UiProbe.current()
+        assertEquals("home", before.screen)
+        val b = domain.mcpJobs.startBuild(name)
+        assertEquals("succeeded", waitTerminal(b.getString("jobId")).getString("status"))
+        val r = domain.mcpJobs.startRun(name)
+        assertEquals("succeeded", waitTerminal(r.getString("jobId")).getString("status"))
+        composeRule.waitForIdle()
+        val after = UiProbe.current()
+        assertEquals("home", after.screen)
+        assertEquals(before.editorProject, after.editorProject)
+        assertEquals(before.editorFile, after.editorFile)
+        assertEquals(null, after.aiNotice)
+    }
+
+    @Test
+    fun aiJobTakesOverUserRunWithNonBlockingNotice() {
+        assumeTrue("toolchain unavailable", TestToolchain.ensure(context) != null)
+        val name = "m3a_ui_c_${System.currentTimeMillis()}"
+        val p = domain.projects.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        domain.projects.writeFile(p, "src/main.rs", "fn main() {\n    loop {}\n}\n")
+        composeRule.waitUntil(15_000) { nodeCount("open_project_$name") > 0 }
+        composeRule.onNodeWithTag("open_project_$name").performClick()
+        composeRule.waitUntil(15_000) { nodeCount("run_button") > 0 }
+        composeRule.onNodeWithTag("run_button").performClick()
+        val deadline = System.currentTimeMillis() + 120_000
+        while (System.currentTimeMillis() < deadline && domain.busy.kindOf(name) != "terminal") {
+            Thread.sleep(100)
+        }
+        assertEquals("terminal", domain.busy.kindOf(name))
+        val b = domain.mcpJobs.startBuild(name)
+        assertEquals("succeeded", waitTerminal(b.getString("jobId")).getString("status"))
+        composeRule.waitUntil(15_000) {
+            val n = UiProbe.current().aiNotice
+            n != null && n.contains("AI stopped your")
+        }
+        assertTrue(hasText("AI:", substring = true))
+        composeRule.onNodeWithText("AI:", substring = true).assertIsDisplayed()
+        assertFalse(domain.busy.isBusy(name))
+        domain.clearAiNotice()
+        assertTrue(domain.projects.list().firstOrNull { it.name == name } != null)
+    }
+}

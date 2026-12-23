@@ -284,6 +284,7 @@ object ProjectBuilder {
         onCompiling: ((Int) -> Unit)? = null,
         captureFingerprint: Boolean = false,
         manageCache: Boolean = true,
+        onLine: ((String, String) -> Unit)? = null,
     ): BuildResult {
         if (project.kind == ProjectManager.Kind.Graphics) {
             prepareGraphics(context, toolchain, project)
@@ -312,7 +313,12 @@ object ProjectBuilder {
             cargoHome = File(context.filesDir, "rusty/cargo"),
             captureFingerprint = captureFingerprint,
         )
-        val result = Builder(env).compile(project.dir, project.name.replace('-', '_'), onCompiling)
+        val result = Builder(env).compile(
+            project.dir,
+            project.name.replace('-', '_'),
+            onCompiling,
+            onLine,
+        )
         if (project.kind == ProjectManager.Kind.Graphics) {
             // Lock the dependency set, re-stamp the key, and — only on success — record that
             // the warm-up is complete for this key.
