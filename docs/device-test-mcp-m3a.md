@@ -1,6 +1,11 @@
 # Device test checklist — MCP Phase M3a
 
-**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.5-m3a`** — no device PASS yet.
+**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.5-m3a1`** — no device PASS yet.
+**Patch `v0.3.5-m3a1`:** fixes a `BuildService` start/stop race that could crash the app
+with `ForegroundServiceDidNotStartInTimeException` during `M3a-15` after the rapid
+`warm_up` start/cancel checks (`M3a-10`). `BuildForeground` now never calls `stopService`
+while a start is still pending; the service always calls `startForeground` and then
+stops itself if the last build was already cancelled.
 M3a adds headless async build/run jobs (`build`, `run`, `stop`, `get_logs`,
 `add_dependency`) and read-only/async app diagnostics tools (`get_diagnostics_screen`,
 `get_cache_status`, `get_last_exits`, `get_toolchain_info`, `get_settings`,
@@ -10,7 +15,7 @@ M3a adds headless async build/run jobs (`build`, `run`, `stop`, `get_logs`,
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED
 on `v0.3.4-m2b2`.
 
-**Build:** release-signed `rusty-v0.3.5-m3a-arm64.apk` (prerelease).
+**Build:** release-signed `rusty-v0.3.5-m3a1-arm64.apk` (prerelease patch).
 **Device:** Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a.
 **Client environment:** OpenCode 2.5.1 in Acode Alpine.
 **Prerequisite:** the on-device Rust toolchain (and its graphics/wgpu cache) is installed.
