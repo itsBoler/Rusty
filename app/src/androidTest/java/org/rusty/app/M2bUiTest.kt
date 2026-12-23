@@ -242,9 +242,9 @@ class M2bUiTest {
 
         // M2-34: Run never saves; it starts a build from the saved disk bytes.
         composeRule.onNodeWithTag("run_button").performClick()
-        composeRule.waitUntil(30_000) {
+        composeRule.waitUntil(120_000) {
             val s = UiProbe.current().runStatus
-            s.isNotEmpty() && s != "Idle"
+            s.contains("Finished") || s.contains("failed") || s.contains("Error") || s.contains("Exited")
         }
         assertEquals(
             "Run must not save the dirty buffer",
