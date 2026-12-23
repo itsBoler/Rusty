@@ -32,6 +32,11 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
 
+        <activity
+            android:name=".M4SpikeActivity"
+            android:process=":gfx"
+            android:exported="false" />
+
         <service
             android:name=".BuildService"
             android:exported="false" />
