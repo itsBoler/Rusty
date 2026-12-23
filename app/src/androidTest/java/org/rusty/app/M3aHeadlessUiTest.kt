@@ -45,6 +45,7 @@ class M3aHeadlessUiTest {
         composeRule.activityRule.scenario.onActivity {
             it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        wakeAndUnlock()
         @Suppress("DEPRECATION")
         wakeLock = context.getSystemService(PowerManager::class.java)
             .newWakeLock(
@@ -52,8 +53,6 @@ class M3aHeadlessUiTest {
                 "Rusty:M3aUiTest",
             )
             .apply { acquire(15 * 60 * 1000L) }
-        wakeAndUnlock()
-        ensureResumed()
     }
 
     @After
@@ -81,12 +80,16 @@ class M3aHeadlessUiTest {
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
     }
 
-    private fun ensureResumed() {
-        wakeAndUnlock()
-        if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    private fun waitResumed(timeoutMs: Long = 15_000) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                composeRule.waitForIdle()
+                return
+            }
+            wakeAndUnlock()
+            Thread.sleep(100)
         }
-        composeRule.waitForIdle()
     }
 
     private fun waitTerminal(jobId: String, timeoutMs: Long = 240_000): JSONObject {
@@ -106,7 +109,8 @@ class M3aHeadlessUiTest {
         val p = domain.projects.create(name, ProjectManager.Template.TerminalHello)
         created += p.name
         domain.projects.writeFile(p, "src/main.rs", "fn main() {\n    println!(\"UI_HEADLESS_OK\");\n}\n")
-        ensureResumed()
+        waitResumed()
+        composeRule.waitUntil(15_000) { hasText("Rusty") }
         val before = UiProbe.current()
         assertEquals("home", before.screen)
         val b = domain.mcpJobs.startBuild(name)
@@ -128,7 +132,6 @@ class M3aHeadlessUiTest {
         val p = domain.projects.create(name, ProjectManager.Template.TerminalHello)
         created += p.name
         domain.projects.writeFile(p, "src/main.rs", "fn main() {\n    loop {}\n}\n")
-        ensureResumed()
         composeRule.waitUntil(15_000) { nodeCount("open_project_$name") > 0 }
         composeRule.onNodeWithTag("open_project_$name").performClick()
         composeRule.waitUntil(15_000) { nodeCount("run_button") > 0 }
