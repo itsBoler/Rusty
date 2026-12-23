@@ -519,7 +519,6 @@ class McpJobManager(
             )
             return
         }
-        domain.busy.setKind(busyHandle, "terminal")
         store.appendLine(jobId, "info", "Build succeeded; running program…")
         val runtime = File(context.applicationInfo.nativeLibraryDir, "librusty_runtime.so")
         val assembler = LineAssembler { line -> appendSanitized(jobId, "stdout", line, project) }
@@ -531,8 +530,18 @@ class McpJobManager(
         activeExecutions[jobId] = controller
         val runStarted = System.currentTimeMillis()
         controller.run(so)
-        val state = controller.state.first {
-            it is ExecutionState.Finished || it is ExecutionState.Failed
+        // stop() can race with the launch window between registering the controller and
+        // the process actually starting; honor a stop request as soon as it's running.
+        if (jobId in stopRequested) runCatching { controller.stop() }
+        domain.busy.setKind(busyHandle, "terminal")
+        val state = try {
+            controller.state.first {
+                it is ExecutionState.Finished || it is ExecutionState.Failed
+            }
+        } catch (e: CancellationException) {
+            // cancelAll()/service shutdown cancelled the job while the program was running.
+            runCatching { controller.stop() }
+            throw e
         }
         assembler.flush()
         val runMs = System.currentTimeMillis() - runStarted
