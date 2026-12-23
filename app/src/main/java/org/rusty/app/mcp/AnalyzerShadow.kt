@@ -26,5 +26,5 @@ internal object AnalyzerShadow {
 
     /** Editable source files copied into the analyzer shadow (Cargo.toml handled separately). */
     fun sourceFiles(editableFiles: List<String>): List<String> =
-        editableFiles.filter { it.endsWith(".rs") && it.startsWith("src/") }.sorted()
+        editableFiles.filter { it.endsWith(".rs") && it.startsWith("src/") && it != "src/lib.rs" }.sorted()
 }
