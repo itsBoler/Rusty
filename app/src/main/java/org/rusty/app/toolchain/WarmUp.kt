@@ -93,6 +93,13 @@ object WarmUp {
         val manager = ProjectManager(File(File(context.filesDir, "rusty/warmup"), "projects"))
         val project = manager.list().firstOrNull()
             ?: manager.create("warmup", ProjectManager.Template.GraphicsTriangle, sdk)
+        // The warm-up project persists across toolchain reinstalls/imports. Keep its
+        // manifest pointing at the active toolchain's SDK path so a stale path (removed
+        // production toolchain or validation import) never breaks warm-up resolution.
+        val wantManifest = ProjectManager.graphicsCargoToml(project.name, sdk)
+        if (!project.cargoToml.isFile || project.cargoToml.readText() != wantManifest) {
+            project.cargoToml.writeText(wantManifest)
+        }
         ProjectBuilder.prepareGraphics(context, toolchain, project)
 
         val needed = force || ProjectBuilder.needsWarmUp(context, toolchain)
