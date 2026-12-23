@@ -1,6 +1,7 @@
 package org.rusty.app
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
@@ -74,8 +75,26 @@ class M3aHeadlessUiTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }.getOrDefault(false)
 
+    private fun dismissAnrIfPresent() {
+        runCatching {
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val pfd = automation.executeShellCommand(
+                "dumpsys window windows | grep -iE 'Application Not Responding|isn.t responding'",
+            )
+            val text = ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+            if (text.contains("Not Responding", ignoreCase = true) ||
+                text.contains("isn't responding", ignoreCase = true)
+            ) {
+                // Emulator Pixel Launcher ANR dialog: tap Wait (1080x2340 emulator).
+                automation.executeShellCommand("input tap 300 1365").close()
+                Thread.sleep(300)
+            }
+        }
+    }
+
     private fun wakeAndUnlock() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        dismissAnrIfPresent()
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
     }
@@ -132,6 +151,7 @@ class M3aHeadlessUiTest {
         val p = domain.projects.create(name, ProjectManager.Template.TerminalHello)
         created += p.name
         domain.projects.writeFile(p, "src/main.rs", "fn main() {\n    loop {}\n}\n")
+        waitResumed()
         composeRule.waitUntil(15_000) { nodeCount("open_project_$name") > 0 }
         composeRule.onNodeWithTag("open_project_$name").performClick()
         composeRule.waitUntil(15_000) { nodeCount("run_button") > 0 }
