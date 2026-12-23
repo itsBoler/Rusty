@@ -43,6 +43,7 @@ class M3aUiTest {
         composeRule.activityRule.scenario.onActivity {
             it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        wakeAndUnlock()
     }
 
     @After
@@ -62,7 +63,14 @@ class M3aUiTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }.getOrDefault(false)
 
+    private fun wakeAndUnlock() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
+        runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
+    }
+
     private fun ensureResumed() {
+        wakeAndUnlock()
         if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         }
