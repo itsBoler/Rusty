@@ -100,8 +100,8 @@ class McpM3bTools(
         val project = projectArg(args)
         val toolchain = requireAnalyzer()
         val path = validateSourceFile(project, stringArg(args, "path"))
-        val line = intArg(args, "line", 1, 1, Int.MAX_VALUE)
-        val column = intArg(args, "column", 1, 1, Int.MAX_VALUE)
+        val line = requiredIntArg(args, "line", 1, Int.MAX_VALUE)
+        val column = requiredIntArg(args, "column", 1, Int.MAX_VALUE)
         val limit = intArg(args, "limit", 50, 1, 100)
         val timeoutMs = longArg(args, "timeoutMs", RustAnalyzerClient.DEFAULT_TIMEOUT_MS, 1000, RustAnalyzerClient.MAX_TIMEOUT_MS)
         validatePosition(project, path, line, column)
@@ -113,8 +113,8 @@ class McpM3bTools(
         val project = projectArg(args)
         val toolchain = requireAnalyzer()
         val path = validateSourceFile(project, stringArg(args, "path"))
-        val line = intArg(args, "line", 1, 1, Int.MAX_VALUE)
-        val column = intArg(args, "column", 1, 1, Int.MAX_VALUE)
+        val line = requiredIntArg(args, "line", 1, Int.MAX_VALUE)
+        val column = requiredIntArg(args, "column", 1, Int.MAX_VALUE)
         val timeoutMs = longArg(args, "timeoutMs", RustAnalyzerClient.DEFAULT_TIMEOUT_MS, 1000, RustAnalyzerClient.MAX_TIMEOUT_MS)
         validatePosition(project, path, line, column)
         val result = analyzer.gotoDefinition(project, toolchain, path, line, column, timeoutMs)
@@ -124,8 +124,12 @@ class McpM3bTools(
     private fun requireAnalyzer(): ToolchainManager.Installed {
         val abi = ToolchainManager.abiFor(android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "")
             ?: throw McpToolException("toolchain_not_installed", "Unsupported device ABI")
-        val tc = ToolchainManager(context.filesDir, abi).installedOrNull()
-            ?: ToolchainManager(File(context.filesDir, "validation"), abi).installedOrNull()
+        val production = ToolchainManager(context.filesDir, abi).installedOrNull()
+        val validation = ToolchainManager(File(context.filesDir, "validation"), abi).installedOrNull()
+        // Prefer whichever installed toolchain actually ships rust-analyzer (an older
+        // production install may coexist with an imported validation toolchain).
+        val tc = listOfNotNull(production, validation).firstOrNull { it.hasAnalyzer }
+            ?: production ?: validation
             ?: throw McpToolException("toolchain_not_installed", "Rust toolchain is not installed; install it in Rusty first.")
         if (!analyzer.isAvailable(tc)) {
             throw McpToolException("analyzer_unavailable", sanitizeText(analyzer.unavailableMessage(tc), null, tc))
@@ -245,6 +249,13 @@ class McpM3bTools(
         }
         if (i < min || i > max) throw McpToolException("invalid_argument", "$name out of range")
         return i
+    }
+
+    private fun requiredIntArg(args: JSONObject, name: String, min: Int, max: Int): Int {
+        if (!args.has(name) || args.isNull(name)) {
+            throw McpToolException("invalid_argument", "Missing integer argument: $name")
+        }
+        return intArg(args, name, min, min, max)
     }
 
     private fun longArg(args: JSONObject, name: String, default: Long, min: Long, max: Long): Long {

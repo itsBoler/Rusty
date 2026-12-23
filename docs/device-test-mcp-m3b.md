@@ -1,6 +1,10 @@
 # Device test checklist — MCP Phase M3b
 
-**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.6-m3b1`** — no device PASS yet.
+**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.6-m3b2`** — no device PASS yet.
+**Patch `v0.3.6-m3b2`:** refreshes the persisted warm-up project manifest to the active
+toolchain SDK path (fixes M3a-15 after a toolchain import/reinstall), rejects missing
+`line`/`column` in `complete`/`goto_definition` as `invalid_argument`, and makes analyzer
+tools prefer the installed toolchain that actually ships rust-analyzer.
 **Patch `v0.3.6-m3b1`:** adds release-visible **Import toolchain** in Settings (pick a
 downloaded .zip; no network; manifest/layout verified) for users who already have the
 bundle, exposes the developer/validation UI in release builds, fixes the resumable
@@ -15,7 +19,7 @@ started.
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED on
 `v0.3.4-m2b2`; **M3a APPROVED on `v0.3.5-m3a1`**.
 
-**Build:** release-signed `rusty-v0.3.6-m3b1-arm64.apk` (prerelease patch).
+**Build:** release-signed `rusty-v0.3.6-m3b2-arm64.apk` (prerelease patch).
 **Device:** Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a.
 **Client environment:** OpenCode 2.5.1 in Acode Alpine.
 
