@@ -27,7 +27,7 @@ import org.rusty.app.projects.ProjectManager
 
 /** M3a emulator UI tests: headless build/run, UI conflict takeover notice, diagnostics screen. */
 @RunWith(AndroidJUnit4::class)
-class M3aUiTest {
+class M3aHeadlessUiTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
