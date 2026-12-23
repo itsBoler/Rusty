@@ -405,13 +405,18 @@ done
 M2_JOB_OK="no"; M2_NOTICE="no"; M2_USER="n"
 if [ "$M2_BUSY" = "terminal" ]; then
     banner "AI is taking over your Run on $CONFLICT; watch for the non-blocking AI notice."
+    M2_NOTICE_PROBE="no"
     C2=$(python3 "$CLI" job_start build "{\"project\":\"$CONFLICT\"}" 2>/dev/null || true)
     if [ -n "$C2" ] && ! printf '%s' "$C2" | grep -q '^ERROR'; then
-        # Wait for the notice while the takeover job is starting/running, before the user
-        # can dismiss it; then wait for the job to finish.
-        if python3 "$CLI" ui_wait 30 "aiNotice~AI stopped your" > "$TMP/ui_m2_notice.out" 2>&1; then M2_NOTICE="yes"; fi
         if python3 "$CLI" job_wait "$C2" 300 > "$TMP/m2_job.json" 2>&1; then M2_JOB_OK="yes"; fi
+        # Authoritative notice-state evidence: the takeover job logs the same notice that
+        # is posted to the UI, even if the user backgrounded Rusty while the job ran.
+        if grep -q "AI stopped your" "$TMP/m2_job.json" 2>/dev/null; then M2_NOTICE="yes"; fi
     fi
+    # Probe the UI field best-effort (Compose only mirrors it while the app is composing;
+    # it may be absent if the user is currently in the terminal).
+    PROBE_TEXT=$(python3 "$CLI" ui_get aiNotice 2>/dev/null || true)
+    if printf '%s' "$PROBE_TEXT" | grep -q "AI stopped your"; then M2_NOTICE_PROBE="yes"; fi
     M2_USER=$(ask_yn "Did you see the non-blocking AI notice saying it stopped your Run, with no dialog/focus/keyboard takeover?")
     if [ "$M2_USER" = "y" ]; then banner "Tap Dismiss on the AI notice if still shown; cleanup will delete $CONFLICT"; fi
 fi
@@ -421,7 +426,7 @@ if [ "$DEL2" = "ok" ] && [ "$EX2" = "no" ]; then CONFLICT=""; fi
 if [ "$M2_BUSY" = "terminal" ] && [ "$M2_JOB_OK" = "yes" ] && [ "$M2_NOTICE" = "yes" ] && [ "$M2_USER" = "y" ] && [ "$DEL2" = "ok" ] && [ "$EX2" = "no" ]; then
     M2_STATUS="PASS"
 fi
-M2_SUMMARY="ui_busy_kind=$M2_BUSY ai_job=$M2_JOB_OK notice=$M2_NOTICE user=$M2_USER delete_after=$DEL2 exists_after=$EX2"
+M2_SUMMARY="ui_busy_kind=$M2_BUSY ai_job=$M2_JOB_OK notice=$M2_NOTICE notice_probe=$M2_NOTICE_PROBE user=$M2_USER delete_after=$DEL2 exists_after=$EX2"
 raw "M3a-M2 takeover" "$M2_SUMMARY"
 record "M3a-M2" "$M2_STATUS" "conflict takeover: AI stops user Run, non-blocking notice, AI job succeeds" "$M2_SUMMARY"
 
