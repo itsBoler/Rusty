@@ -394,27 +394,34 @@ echo "TAP NOW: in Rusty open project $CONFLICT and tap RUN once; waiting for the
 M2_BUSY="none"
 M2_END=$(( $(date +%s) + 240 ))
 while [ "$(date +%s)" -lt "$M2_END" ]; do
-    M2_BUSY=$(python3 "$CLI" busy_query "$CONFLICT" 2>/dev/null || echo error)
-    case "$M2_BUSY" in build|terminal|graphics) break ;; *) M2_BUSY="none"; sleep 1 ;; esac
+    CUR=$(python3 "$CLI" busy_query "$CONFLICT" 2>/dev/null || echo error)
+    case "$CUR" in
+        terminal) M2_BUSY="terminal"; break ;;
+        build|graphics) M2_BUSY="$CUR" ;;
+        *) M2_BUSY="none" ;;
+    esac
+    sleep 1
 done
 M2_JOB_OK="no"; M2_NOTICE="no"; M2_USER="n"
-if [ "$M2_BUSY" != "none" ]; then
+if [ "$M2_BUSY" = "terminal" ]; then
     banner "AI is taking over your Run on $CONFLICT; watch for the non-blocking AI notice."
     C2=$(python3 "$CLI" job_start build "{\"project\":\"$CONFLICT\"}" 2>/dev/null || true)
     if [ -n "$C2" ] && ! printf '%s' "$C2" | grep -q '^ERROR'; then
+        # Wait for the notice while the takeover job is starting/running, before the user
+        # can dismiss it; then wait for the job to finish.
+        if python3 "$CLI" ui_wait 30 "aiNotice~AI stopped your" > "$TMP/ui_m2_notice.out" 2>&1; then M2_NOTICE="yes"; fi
         if python3 "$CLI" job_wait "$C2" 300 > "$TMP/m2_job.json" 2>&1; then M2_JOB_OK="yes"; fi
     fi
-    if python3 "$CLI" ui_wait 15 "aiNotice~AI stopped your" > "$TMP/ui_m2_notice.out" 2>&1; then M2_NOTICE="yes"; fi
     M2_USER=$(ask_yn "Did you see the non-blocking AI notice saying it stopped your Run, with no dialog/focus/keyboard takeover?")
     if [ "$M2_USER" = "y" ]; then banner "Tap Dismiss on the AI notice if still shown; cleanup will delete $CONFLICT"; fi
 fi
 DEL2=$(python3 "$CLI" error_code delete_project "{\"name\":\"$CONFLICT\"}")
 EX2=$(python3 "$CLI" exists "$CONFLICT" 2>/dev/null || echo error)
 if [ "$DEL2" = "ok" ] && [ "$EX2" = "no" ]; then CONFLICT=""; fi
-if [ "$M2_BUSY" != "none" ] && [ "$M2_JOB_OK" = "yes" ] && [ "$M2_NOTICE" = "yes" ] && [ "$M2_USER" = "y" ] && [ "$DEL2" = "ok" ]; then
+if [ "$M2_BUSY" = "terminal" ] && [ "$M2_JOB_OK" = "yes" ] && [ "$M2_NOTICE" = "yes" ] && [ "$M2_USER" = "y" ] && [ "$DEL2" = "ok" ] && [ "$EX2" = "no" ]; then
     M2_STATUS="PASS"
 fi
-M2_SUMMARY="ui_busy_kind=$M2_BUSY ai_job=$M2_JOB_OK notice=$M2_NOTICE user=$M2_USER delete_after=$DEL2 absent=$(python3 "$CLI" exists "$CONFLICT" 2>/dev/null || echo gone)"
+M2_SUMMARY="ui_busy_kind=$M2_BUSY ai_job=$M2_JOB_OK notice=$M2_NOTICE user=$M2_USER delete_after=$DEL2 exists_after=$EX2"
 raw "M3a-M2 takeover" "$M2_SUMMARY"
 record "M3a-M2" "$M2_STATUS" "conflict takeover: AI stops user Run, non-blocking notice, AI job succeeds" "$M2_SUMMARY"
 
