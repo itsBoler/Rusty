@@ -11,9 +11,10 @@ BLOCKED=0 NOT_TESTED=0`; manual pass all rows PASS incl. M2-29L/M2-31/M2-32..M2-
 `cleanup=gone`; see `docs/device-test-mcp-m2b.md`). **M3 design written** in
 `docs/specs/2026-12-23-mcp-server-m3-design.md`; M3 is split into **M3a** (tag
 `v0.3.5-m3a`: build/run/jobs/diagnostics) and **M3b** (tag `v0.3.6-m3b`: rust-analyzer
-tools), each with its own device gate. **M3a implemented, awaiting device verification
-on `v0.3.5-m3a1`** (patch fixes the `BuildService` start/stop race crash seen on device
-in `v0.3.5-m3a`); **M3b not started**; no M4 work.
+tools), each with its own device gate. **M3a APPROVED on `v0.3.5-m3a1`** (cumulative `run.sh m3a` `PASS=72 FAIL=0 BLOCKED=0
+NOT_TESTED=0`; manual M3a-M1..M4 PASS, `cleanup=gone`; see
+`docs/device-test-mcp-m3a.md`; patch `v0.3.5-m3a1` fixed the `BuildService` start/stop
+race crash from `v0.3.5-m3a`); **M3b not started**; no M4 work.
 
 ## 1. Goal
 

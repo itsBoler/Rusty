@@ -200,5 +200,6 @@ release, add_dependency Cargo.toml + no wgpu rebuild (warm-cache assume when not
 ### Device gate
 
 `run.sh m3a` PASS + manual-m3a PASS on the signed `v0.3.5-m3a` APK; paste both reports.
-M3b does not start until M3a is approved. M4 offscreen rendering does not start until
-M3b is approved.
+**M3a APPROVED on `v0.3.5-m3a1`** (`PASS=72 FAIL=0 BLOCKED=0 NOT_TESTED=0`; manual
+M3a-M1..M4 PASS, `cleanup=gone`). M3b does not start until M3a is approved. M4 offscreen
+rendering does not start until M3b is approved.

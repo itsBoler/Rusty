@@ -1,11 +1,15 @@
 # Device test checklist — MCP Phase M3a
 
-**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.5-m3a1`** — no device PASS yet.
-**Patch `v0.3.5-m3a1`:** fixes a `BuildService` start/stop race that could crash the app
-with `ForegroundServiceDidNotStartInTimeException` during `M3a-15` after the rapid
-`warm_up` start/cancel checks (`M3a-10`). `BuildForeground` now never calls `stopService`
-while a start is still pending; the service always calls `startForeground` and then
-stops itself if the last build was already cancelled.
+**Status (2026-12-23): M3a APPROVED on `v0.3.5-m3a1`** — cumulative `run.sh m3a`
+`PASS=72 FAIL=0 BLOCKED=0 NOT_TESTED=0`
+(`mcp-report-m3a-0.3.5-m3a1-arm64-v8a-20261223-124454.md`); manual pass all rows PASS
+incl. M3a-M1..M4, `cleanup=gone` (`mcp-manual-m3a-20261223-134331.md`).
+`v0.3.5-m3a` was not approved (device crash in `M3a-15`); `v0.3.5-m3a1` is the approved
+M3a build. **Patch `v0.3.5-m3a1`:** fixes the `BuildService` start/stop race that could
+crash the app with `ForegroundServiceDidNotStartInTimeException` during `M3a-15` after
+the rapid `warm_up` start/cancel checks (`M3a-10`). `BuildForeground` now never calls
+`stopService` while a start is still pending; the service always calls `startForeground`
+and then stops itself if the last build was already cancelled.
 M3a adds headless async build/run jobs (`build`, `run`, `stop`, `get_logs`,
 `add_dependency`) and read-only/async app diagnostics tools (`get_diagnostics_screen`,
 `get_cache_status`, `get_last_exits`, `get_toolchain_info`, `get_settings`,
