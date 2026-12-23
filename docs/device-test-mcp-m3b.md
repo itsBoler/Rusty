@@ -20,7 +20,10 @@ started.
    Rusty → **Settings → Reinstall toolchain** → confirm **Reinstall**. The embedded new
    bundle is ~490 MB; the app deletes the old toolchain, downloads the M3b bundle and
    extracts it. Build cache is kept (the wrapper fingerprint changes once, so the first
-   graphics check may re-warm the cache).
+   graphics check may re-warm the cache). **If the Reinstall button is disabled, a
+   `Preparing graphics…` warm-up is still running — wait for it to finish first.**
+   `run.sh m3b` now aborts immediately with a clear BLOCKED message if the analyzer is
+   still missing, so you do not wait through the 10-minute timer first.
 3. `get_toolchain_info` must show `rustAnalyzerPresent: true` and `rustSrcPresent: true`.
    If not, analyzer tools return clear `analyzer_unavailable` instead of crashing.
 4. Keep **AI access (MCP)** enabled; token files remain from M1/M2/M3a.

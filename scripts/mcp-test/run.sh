@@ -196,6 +196,25 @@ else
     raw_failure "M1-01" "POST /mcp initialize" "code=$HTTP_CODE body=$HTTP_BODY"
 fi
 
+# --- M3b preflight: analyzer must be installed in the toolchain ----------------------
+if [ "$PHASE" = "m3b" ] && [ -n "$SESSION" ]; then
+    printf '%s' '{"jsonrpc":"2.0","id":901,"method":"tools/call","params":{"name":"get_toolchain_info","arguments":{}}}' > "$TMP/req.json"
+    curl -sS --max-time 15 -o "$BODY_FILE" -X POST -H 'Content-Type: application/json'         --data-binary "@$TMP/req.json" -H "Authorization: Bearer $TOKEN"         -H "Mcp-Session-Id: $SESSION" -H 'Accept: application/json, text/event-stream'         "$URL" >/dev/null 2>&1 || true
+    PREFLIGHT_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
+    if ! printf '%s' "$PREFLIGHT_BODY" | grep -q '"rustAnalyzerPresent":true' \
+        || ! printf '%s' "$PREFLIGHT_BODY" | grep -q '"rustSrcPresent":true'; then
+        echo
+        echo "BLOCKED: the installed toolchain is missing rust-analyzer / rust-src."
+        echo "TAP NOW: Rusty → Settings → Reinstall toolchain → confirm Reinstall."
+        echo "         If the Reinstall button is disabled, wait for the 'Preparing graphics…'"
+        echo "         warm-up to finish first, then tap Reinstall toolchain."
+        echo "         The M3b bundle is ~490 MB; wait until Settings shows the toolchain installed."
+        echo "Then rerun: sh scripts/mcp-test/run.sh m3b"
+        echo
+        exit 2
+    fi
+fi
+
 # --- M1-02 tools/list ---------------------------------------------------------------
 HTTP_CODE="000"
 HTTP_TIME="99"
@@ -635,8 +654,17 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
             wait_fixture_code 200 90
             REON_CODE="$PROBE_CODE"
 
-            echo "TAP NOW: in Rusty Settings tap \"Disable AI access (MCP)\" and then"
-            echo "         \"Enable AI access (MCP)\" to restart the service."
+            echo "TAP NOW: in Rusty Settings tap \"Disable AI access (MCP)\" (wait until the server stops)."
+            DISABLED_OK=0
+            DIS_END=$(( $(date +%s) + 90 ))
+            while [ "$(date +%s)" -lt "$DIS_END" ]; do
+                OFF_CODE=$(curl -sS --max-time 2 -o "$BODY_FILE" -w '%{http_code}' -X POST \
+                    -H 'Content-Type: application/json' --data-binary '{}' "$BASE/mcp" 2>/dev/null || true)
+                [ -n "$OFF_CODE" ] || OFF_CODE="000"
+                if [ "$OFF_CODE" = "000" ]; then DISABLED_OK=1; break; fi
+                sleep 1
+            done
+            echo "TAP NOW: in Rusty Settings tap \"Enable AI access (MCP)\" to restart the service."
             echo "         Script is waiting for the restarted server to answer with /test/fixture 404..."
             RESTART_OK=0
             if wait_fixture_code 404 120; then RESTART_OK=1; fi
@@ -649,13 +677,13 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
                 -H 'Content-Type: application/json' --data-binary '{}' "$BASE/mcp" 2>/dev/null || true)
             [ -n "$MCP_CODE" ] || MCP_CODE="000"
             RESTART_PASS=0
-            if [ "$DISABLE_CODE" = "404" ] && [ "$REON_CODE" = "200" ] && [ "$RESTART_OK" = "1" ] \
+            if [ "$DISABLE_CODE" = "404" ] && [ "$REON_CODE" = "200" ] && [ "$DISABLED_OK" = "1" ] && [ "$RESTART_OK" = "1" ] \
                 && [ "$RESTART_STATUS" = "404" ] && [ "$RESTART_UI" = "404" ] && [ "$MCP_CODE" = "401" ]; then
                 RESTART_PASS=1
             fi
             record "M2-40" "MCP test mode auto-off after service restart; fixture/status/ui return 404" \
                 "$([ "$RESTART_PASS" = "1" ] && echo PASS || echo FAIL)" \
-                "after_disable=$DISABLE_CODE reenabled=$REON_CODE after_restart=$RESTART_CODE status=$RESTART_STATUS ui=$RESTART_UI mcp_unauth=$MCP_CODE"
+                "after_disable=$DISABLE_CODE reenabled=$REON_CODE server_stopped=$DISABLED_OK after_restart=$RESTART_CODE status=$RESTART_STATUS ui=$RESTART_UI mcp_unauth=$MCP_CODE"
         fi
     fi
 fi
