@@ -29,7 +29,8 @@ import zipfile
 
 REPO_BASE = "https://packages.termux.dev/apt/termux-main"
 # Root packages (dependencies are resolved transitively from the index).
-ROOTS = ["rust", "rust-std-{triple}", "clang", "lld", "libllvm", "libc++", "zlib",
+ROOTS = ["rust", "rust-std-{triple}", "rust-analyzer", "rust-src", "clang", "lld", "libllvm",
+         "libc++", "zlib",
          "libffi", "libxml2", "ncurses", "libedit", "openssl", "zstd",
          "libandroid-execinfo", "ndk-sysroot", "libcompiler-rt", "libandroid-support",
          "termux-licenses", "ca-certificates", "libiconv", "libandroid-glob"]
@@ -269,7 +270,8 @@ def main() -> int:
                 fdst.write(fsrc.read())
 
     # Sanity check the essentials.
-    for required in ("bin/rustc", "bin/cargo", "bin/clang", "bin/ld.lld"):
+    for required in ("bin/rustc", "bin/cargo", "bin/rust-analyzer", "bin/clang", "bin/ld.lld",
+                     "lib/rustlib/src/rust/library/core/Cargo.toml"):
         if not os.path.exists(os.path.join(prefix, required)):
             print(f"  WARNING: expected {required} missing from bundle", file=sys.stderr)
 

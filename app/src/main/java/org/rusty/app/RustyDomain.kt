@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.rusty.app.mcp.McpJobManager
+import org.rusty.app.mcp.RustAnalyzerClient
 import org.rusty.app.projects.ProjectBusyRegistry
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
@@ -31,4 +32,12 @@ class RustyDomain(context: Context) {
     }
 
     val mcpJobs: McpJobManager by lazy { McpJobManager(context.applicationContext, this) }
+
+    private val analyzerLazy = lazy { RustAnalyzerClient(context.applicationContext, projects) }
+    val analyzer: RustAnalyzerClient get() = analyzerLazy.value
+
+    /** Stop analyzer child processes only if the analyzer was used. */
+    fun closeAnalyzer() {
+        if (analyzerLazy.isInitialized()) analyzerLazy.value.closeAll()
+    }
 }

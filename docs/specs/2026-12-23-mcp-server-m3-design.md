@@ -1,8 +1,9 @@
 # Rusty MCP Server — Phase M3 Design and Test Plan
 
 **Status:** APPROVED IN PRINCIPLE (2026-12-23) by the user's M3 brief; implementation
-split into **M3a** (build/run/jobs/diagnostics; tag **`v0.3.5-m3a`**) and **M3b**
-(rust-analyzer tools; tag **`v0.3.6-m3b`**). Stop after each slice's device gate.
+split into **M3a** (build/run/jobs/diagnostics; approved on **`v0.3.5-m3a1`**) and
+**M3b** (rust-analyzer tools; tag **`v0.3.6-m3b`**, awaiting device verification).
+Stop after each slice's device gate.
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED on
 `v0.3.4-m2b2`.
 **Client:** OpenCode 2.5.1 in Acode Alpine; loopback HTTP + Bearer token, legacy MCP
@@ -33,7 +34,7 @@ App diagnostics tools (read-only unless stated):
 - `clear_build_cache` — async job: delete shared target cache, record cleared decision.
 - `warm_up` — async job: run the shared graphics warm-up (force optional).
 
-### M3b (design only; not implemented until M3a is approved)
+### M3b (implemented; device verification pending on `v0.3.6-m3b`)
 
 - `get_diagnostics` — rust-analyzer diagnostics for a project/file, normalized to
   project-relative `file:line:column`.
@@ -42,6 +43,31 @@ App diagnostics tools (read-only unless stated):
 - A managed headless `rust-analyzer` child process (LSP over stdio, JSON-RPC), started
   lazily per project, idle-stopped, never touching UI/focus; bounded timeouts and
   output; no absolute app-private paths in results.
+
+Toolchain bundle adds Termux `rust-analyzer` + `rust-src`. The analyzer works in a
+shadow copy of the project (Cargo.toml with the `[lib]` cdylib wrapper removed) so
+`src/main.rs` is a normal binary crate root; the real project is untouched. `WrapperBin`
+adds `rustc`/`cargo` PATH aliases (launcher Cargo mode) so rust-analyzer can run the
+toolchain through `/system/bin/linker64`. Older installed toolchains without analyzer
+return `analyzer_unavailable` until reinstalled via Settings → Reinstall toolchain.
+
+#### M3b tool contracts
+
+- `get_diagnostics {project, path?, timeoutMs?=60000}` → validates project/file; diagnostics
+  for the given editable `.rs` file or all editable `.rs` files:
+  `{project, path?, diagnostics:[{file,line,column,endLine,endColumn,severity("error"|
+  "warning"|"info"|"hint"),code?,source,message}], summary:{errors,warnings,total},
+  elapsedMs}`. 1-based line/column, project-relative file.
+- `complete {project, path, line, column, limit?=50, timeoutMs?=60000}` → 1-based
+  line/column; `{project,path,line,column,items:[{label,kind?,kindCode?,detail?,
+  documentation?,insertText?,sortText?}],truncated,elapsedMs}`; limit 1..100.
+- `goto_definition {project, path, line, column, timeoutMs?=60000}` → `{project,path,line,
+  column,definitions:[{file,line,column,endLine,endColumn}],found,elapsedMs}`; files
+  project-relative, `<toolchain>/…` or `<external>`.
+- Errors: `project_not_found`, `toolchain_not_installed`, `analyzer_unavailable`,
+  `not_editable`, `path_escape`, `symlink_not_allowed`, `file_not_found`, `invalid_argument`,
+  `analyzer_timeout`, `analyzer_failed`. Bounded timeout 1s..120s; idle session stops
+  after 45s; outputs/messages sanitized and never contain the token or absolute app paths.
 
 **Non-goals:** M4 offscreen graphics run/screenshot/frame stats; M5 benchmarks;
 accessibility/click simulation; UI navigation/focus/keyboard from MCP.
@@ -197,9 +223,32 @@ release, add_dependency Cargo.toml + no wgpu rebuild (warm-cache assume when not
   screen off; script polls job to completion; user confirms screen was off; job
   succeeded and busy released. No fixed timers; script waits for state.
 
+### M3b automated (`scripts/mcp-test/run.sh m3b`, cumulative M1 + M2a + M2b + M3a + M3b)
+
+`m3b_checks.py` runs while test mode is ON after the M3a rows; report
+`mcp-report-m3b-<version>-<abi>-<timestamp>.md`.
+
+| ID | Check |
+|---|---|
+| M3b-01 | tools/list includes `get_diagnostics`, `complete`, `goto_definition`; `get_toolchain_info` shows `rustAnalyzerPresent`/`rustSrcPresent` true |
+| M3b-02 | clean project `get_diagnostics` returns no diagnostics |
+| M3b-03 | deliberate type error returns correct project-relative `file:line:column` (E0308) with summary errors |
+| M3b-04 | analyzer path validation errors (`path_escape`, `file_not_found`, `not_editable`, `project_not_found`) |
+| M3b-05 | `complete` returns the expected local symbol and honors `limit`/`truncated` |
+| M3b-06 | `complete` rejects out-of-range line/column, bad timeout and missing arguments |
+| M3b-07 | `goto_definition` returns the correct project-relative definition target |
+| M3b-08 | `goto_definition` on an unresolved symbol returns `found:false`, empty list |
+| M3b-09 | `goto_definition` path errors |
+| M3b-10 | analyzer tools are headless: `/test/ui` screen/editor/banner/notice unchanged |
+| M3b-11 | analyzer responses sanitized (no app-private paths or token) |
+| M3b-12 | repeated analyzer calls reuse the session and stay consistent |
+
 ### Device gate
 
 `run.sh m3a` PASS + manual-m3a PASS on the signed `v0.3.5-m3a` APK; paste both reports.
 **M3a APPROVED on `v0.3.5-m3a1`** (`PASS=72 FAIL=0 BLOCKED=0 NOT_TESTED=0`; manual
-M3a-M1..M4 PASS, `cleanup=gone`). M3b does not start until M3a is approved. M4 offscreen
-rendering does not start until M3b is approved.
+M3a-M1..M4 PASS, `cleanup=gone`).
+M3b gate: on `v0.3.6-m3b`, reinstall the toolchain once (adds rust-analyzer + rust-src),
+run cumulative `run.sh m3b` (all M1/M2a/M2b/M3a/M3b rows PASS) and re-run carried
+`manual-m3a.sh` (M3a-M1..M4 PASS, `cleanup=gone`); paste both reports on the M3b APK.
+M4 offscreen rendering does not start until M3b is approved.

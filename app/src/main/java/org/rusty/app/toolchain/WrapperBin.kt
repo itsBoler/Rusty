@@ -27,6 +27,9 @@ object WrapperBin {
     fun stableDir(context: Context): File = File(context.filesDir, "rusty/bin")
 
     /** Copy the wrappers to a stable directory if needed and return it (executable). */
+    /** `rustc` and `cargo` PATH aliases for child tools such as rust-analyzer. */
+    private val ALIASES = listOf("rustc", "cargo")
+
     @Synchronized
     fun ensure(context: Context): File {
         val src = File(context.applicationInfo.nativeLibraryDir)
@@ -36,6 +39,7 @@ object WrapperBin {
         if (marker.isFile && marker.readText().trim() == want) {
             // Still guarantee the executables exist/are executable.
             NAMES.forEach { File(dst, it).takeIf { f -> f.isFile }?.setExecutable(true, false) }
+            ensureAliases(src, dst)
             return dst
         }
         dst.mkdirs()
@@ -48,8 +52,27 @@ object WrapperBin {
             }
             target.setExecutable(true, false)
         }
+        ensureAliases(src, dst)
         marker.writeText(want)
         return dst
+    }
+
+    /**
+     * The launcher binary decides its mode by program name; copies named `rustc`/`cargo`
+     * let rust-analyzer spawn the toolchain binaries through `/system/bin/linker64`.
+     * These are not part of the cargo cache fingerprint (they are copies of librusty_rustc.so).
+     */
+    private fun ensureAliases(src: File, dst: File) {
+        val launcher = File(src, "librusty_rustc.so")
+        if (!launcher.isFile) return
+        val bytes = runCatching { launcher.readBytes() }.getOrNull() ?: return
+        for (alias in ALIASES) {
+            val target = File(dst, alias)
+            if (!target.isFile || !runCatching { target.readBytes().contentEquals(bytes) }.getOrDefault(false)) {
+                runCatching { target.writeBytes(bytes) }
+            }
+            runCatching { target.setExecutable(true, false) }
+        }
     }
 
     /** Drop the memoized fingerprint (called on memory pressure; recomputed on demand). */

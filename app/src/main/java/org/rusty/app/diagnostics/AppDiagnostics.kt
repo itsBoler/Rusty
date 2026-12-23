@@ -224,6 +224,8 @@ object AppDiagnostics {
             .put("rustcPresent", prefix != null && File(prefix, "bin/rustc").isFile)
             .put("cargoPresent", prefix != null && File(prefix, "bin/cargo").isFile)
             .put("sdkPresent", prefix != null && File(prefix, "sdk").isDirectory)
+            .put("rustAnalyzerPresent", installed?.hasAnalyzer == true)
+            .put("rustSrcPresent", installed?.rustSrcLibrary?.isDirectory == true)
     }
 
     fun settings(context: Context): JSONObject {
