@@ -4,6 +4,8 @@ import android.os.Build
 import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,6 +75,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val warming by WarmUpState.running.collectAsState()
     var refresh by remember { mutableStateOf(0) }
     var confirm by remember { mutableStateOf<String?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) provisioner.importBundle(uri)
+    }
     DisposableEffect(Unit) {
         UiProbe.setScreen("settings")
         onDispose { }
@@ -88,7 +93,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val rustVersion = installedPair?.first?.rustVersion ?: "not installed"
     // Sizes walk the toolchain and the target tree (thousands of files) — never on the UI
     // thread. The screen shows "calculating…" until they are ready.
-    val stats by produceState<SettingsStats?>(null, refresh, installedPair?.first) {
+    val stats by produceState<SettingsStats?>(null, refresh, installedPair?.first, state) {
         value = withContext(Dispatchers.IO) {
             SettingsStats(
                 toolchainBytes = installedPair?.second?.installedSizeBytes() ?: 0L,
@@ -138,14 +143,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     }
 
     fun reinstallToolchain() {
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                production?.uninstall()
-                validation?.uninstall()
-            }
-            provisioner.install()
-            refreshAll()
-        }
+        // installFromZip replaces the toolchain atomically only after download+checksum
+        // succeed; do not delete the working toolchain before the new one is ready.
+        provisioner.install()
+        refreshAll()
     }
 
     confirm?.let { action ->
@@ -183,7 +184,24 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
         }
 
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            Info("Toolchain", if (installedPair == null) "not installed" else "rustc $rustVersion")
+            val toolchainBusy = state is ToolchainProvisioner.State.Downloading ||
+                state is ToolchainProvisioner.State.Extracting
+            Info(
+                "Toolchain",
+                when {
+                    state is ToolchainProvisioner.State.Downloading -> {
+                        val s = state as ToolchainProvisioner.State.Downloading
+                        val pct = if (s.total > 0) " ${s.bytes * 100 / s.total}%" else ""
+                        "downloading$pct — ${s.bytes / (1024 * 1024)} / ${s.total / (1024 * 1024)} MB"
+                    }
+                    state is ToolchainProvisioner.State.Extracting -> "extracting / importing…"
+                    installedPair == null -> "not installed"
+                    else -> "rustc $rustVersion"
+                },
+            )
+            (state as? ToolchainProvisioner.State.Failed)?.let {
+                Text("Toolchain error: ${it.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             Info("Toolchain size", if (sizesReady) humanBytes(toolchainBytes) else "calculating…")
             Info("Build cache", if (sizesReady) humanBytes(cacheBytes) else "calculating…")
             Info("Free space", if (sizesReady) humanBytes(freeBytes) else "calculating…")
@@ -302,18 +320,23 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                 ) { Text("Clear build cache") }
                 OutlinedButton(
                     onClick = { confirm = "reinstall" },
-                    enabled = !warming && abi != null,
+                    enabled = !warming && !toolchainBusy && abi != null,
                 ) { Text("Reinstall toolchain") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("*/*")) },
+                    enabled = !warming && !toolchainBusy && abi != null,
+                ) { Text("Import toolchain") }
+                OutlinedButton(
                     onClick = { confirm = "remove" },
-                    enabled = !warming && installedPair != null,
+                    enabled = !warming && !toolchainBusy && installedPair != null,
                 ) { Text("Remove toolchain") }
             }
             Text(
-                "Reinstall/remove need a network connection for the toolchain download. " +
-                    "Clearing the cache keeps the pinned dependency lock.",
+                "Import toolchain installs a .zip bundle you already downloaded (no network; " +
+                    "manifest rust version/ABI and layout are verified). Reinstall downloads the " +
+                    "bundle via network. Clearing the cache keeps the pinned dependency lock.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

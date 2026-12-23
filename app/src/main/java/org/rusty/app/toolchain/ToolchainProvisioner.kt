@@ -1,6 +1,7 @@
 package org.rusty.app.toolchain
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.StatFs
 import java.io.File
@@ -65,18 +66,61 @@ class ToolchainProvisioner(private val context: Context) {
             _state.value = State.Failed("Toolchain download is not configured in this build.")
             return
         }
-        _state.value = State.NotInstalled
+        if (!isInstalledNow()) _state.value = State.NotInstalled
         scope.launch {
-            val cache = File(context.cacheDir, "rusty-toolchain.zip")
+            // Key the resumable cache by expected SHA so a partial from an older bundle can
+            // never be resumed into the new one (which caused checksum mismatch/HTTP 416).
+            val sha = BuildConfig.TOOLCHAIN_BUNDLE_SHA256.trim()
+            val cache = File(context.cacheDir, "rusty-toolchain-${sha.take(16)}.zip")
+            // Clean up the old unkeyed cache file if present.
+            runCatching { File(context.cacheDir, "rusty-toolchain.zip").delete() }
             try {
                 download(BuildConfig.TOOLCHAIN_BUNDLE_URL, cache)
-                _state.value = State.Extracting
-                m.installFromZip(cache, BuildConfig.TOOLCHAIN_BUNDLE_SHA256)
+            } catch (e: Exception) {
+                _state.value = State.Failed(e.message ?: "Toolchain download failed")
+                return@launch
+            }
+            _state.value = State.Extracting
+            try {
+                m.installFromZip(cache, sha)
                 cache.delete()
                 _state.value = State.Installed
                 warmUp()
             } catch (e: Exception) {
+                // Never keep a zip that failed checksum/extraction; the next retry must
+                // download a clean file (otherwise Range requests can hit HTTP 416).
+                runCatching { cache.delete() }
                 _state.value = State.Failed(e.message ?: "Toolchain install failed")
+            }
+        }
+    }
+
+    /**
+     * Install a toolchain bundle the user already downloaded (SAF picker), without a
+     * network download. Layout, rustVersion/ABI manifest and atomic replacement are still
+     * verified; the embedded checksum is not required because the file may be a bundle from
+     * a previous release with identical contents.
+     */
+    fun importBundle(uri: Uri) {
+        val m = manager ?: run {
+            _state.value = State.Failed("This device's CPU ABI is not supported.")
+            return
+        }
+        _state.value = State.Extracting
+        scope.launch {
+            val tmp = File(context.cacheDir, "rusty-toolchain-import.zip")
+            try {
+                tmp.delete()
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw ToolchainException("Could not open the selected toolchain file.")
+                input.use { src -> tmp.outputStream().use { dst -> src.copyTo(dst) } }
+                m.installFromZip(tmp, null)
+                tmp.delete()
+                _state.value = State.Installed
+                warmUp()
+            } catch (e: Exception) {
+                runCatching { tmp.delete() }
+                _state.value = State.Failed(e.message ?: "Toolchain import failed")
             }
         }
     }
@@ -92,15 +136,25 @@ class ToolchainProvisioner(private val context: Context) {
     }
 
     private fun download(url: String, dest: File) {
-        // Peak usage is the zip (~470 MB) plus the extracted tree (~1.5 GB).
+        // Peak usage is the zip (~500 MB) plus the extracted tree (~1.6 GB).
         val free = StatFs(context.filesDir.absolutePath).availableBytes
         if (free < REQUIRED_FREE_BYTES) {
             throw ToolchainException(
                 "Not enough free space: need about 2.5 GB, have ${free / (1024 * 1024)} MB.",
             )
         }
+        if (downloadOnce(url, dest, allowResume = true)) return
+        // HTTP 416: a stale/oversized partial cannot be resumed — restart from zero once.
+        runCatching { dest.delete() }
+        if (!downloadOnce(url, dest, allowResume = false)) {
+            throw ToolchainException("Download failed (HTTP 416).")
+        }
+    }
 
-        val existing = if (dest.isFile) dest.length() else 0L
+    /** Returns false only for a recoverable HTTP 416 range failure. */
+    private fun downloadOnce(url: String, dest: File, allowResume: Boolean): Boolean {
+        if (!allowResume) runCatching { dest.delete() }
+        val existing = if (allowResume && dest.isFile) dest.length() else 0L
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30_000
             readTimeout = 120_000
@@ -110,8 +164,9 @@ class ToolchainProvisioner(private val context: Context) {
         conn.connect()
         try {
             val code = conn.responseCode
-            val resuming = code == HttpURLConnection.HTTP_PARTIAL
-            if (code != HttpURLConnection.HTTP_OK && !resuming) {
+            if (code == 416) return false
+            val resuming = code == HttpURLConnection.HTTP_PARTIAL && existing > 0
+            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                 throw ToolchainException("Download failed (HTTP $code).")
             }
             val start = if (resuming) existing else 0L
@@ -132,6 +187,7 @@ class ToolchainProvisioner(private val context: Context) {
                     }
                 }
             }
+            return true
         } finally {
             conn.disconnect()
         }

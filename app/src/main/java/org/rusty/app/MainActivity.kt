@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
                                 screen = "editor"
                             },
                             graphicsSdkDir = { runner.graphicsSdkDir() },
-                            showDeveloperTools = BuildConfig.DEBUG,
+                            showDeveloperTools = true,
                             onOpenValidation = { screen = "validation" },
                             onOpenDiagnostics = { screen = "diagnostics" },
                             onOpenSettings = { screen = "settings" },
