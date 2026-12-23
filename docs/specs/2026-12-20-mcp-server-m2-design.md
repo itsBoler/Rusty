@@ -2,9 +2,8 @@
 
 **Status:** **APPROVED (2026-12-20) with amendments** — implementation split into two
 slices, **M2a** (no editor UI behavior changes) and **M2b** (editor UI behavior).
-**M2a APPROVED on `v0.3.2-m2a` (2026-12-21)**; **M2b NOT APPROVED on `v0.3.3-m2b`;
-M2b.2 patch (`v0.3.4-m2b2`) awaiting device re-verification** (see
-`docs/device-test-mcp-m2b.md`).
+**M2a APPROVED on `v0.3.2-m2a` (2026-12-21)**; **M2b APPROVED on `v0.3.4-m2b2`
+(2026-12-23)** (see `docs/device-test-mcp-m2b.md`). **M3 not started.**
 **Date:** 2026-12-20
 **Baseline:** M1 APPROVED on `v0.3.1-m1` (all 27 M1 checks PASS; see `mcp.md` and
 `docs/device-test-mcp-m1.md`).

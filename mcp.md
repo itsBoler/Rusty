@@ -6,12 +6,13 @@ the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, t
 **M2a** (tag `v0.3.2-m2a`, no editor UI behavior changes) and **M2b** (tag
 `v0.3.3-m2b`, UI behavior); see `docs/specs/2026-12-20-mcp-server-m2-design.md`.
 **M2a APPROVED on `v0.3.2-m2a`** (run report `PASS=51 FAIL=0 BLOCKED=0 NOT_TESTED=0`;
-manual M2-31/M2-29L PASS; see `docs/device-test-mcp-m2a.md`). **M2b was NOT APPROVED on
-`v0.3.3-m2b`; M2b.2 patch (`v0.3.4-m2b2`) is ready for device re-verification** — the
-manual pass was redesigned to be state-driven (read-only `/test/ui`, in-app TEST MODE
-banner, no fixed user-action timers), the status report now has a top summary and
-newest-first entries, and emulator UI tests cover M2-32..M2-37. See
-`docs/device-test-mcp-m2b.md`.
+manual M2-31/M2-29L PASS; see `docs/device-test-mcp-m2a.md`). **M2b APPROVED on `v0.3.4-m2b2`** (cumulative `run.sh m2b` `PASS=54 FAIL=0
+BLOCKED=0 NOT_TESTED=0`; manual pass all rows PASS incl. M2-29L/M2-31/M2-32..M2-37,
+`cleanup=gone`; see `docs/device-test-mcp-m2b.md`). **M3 design written** in
+`docs/specs/2026-12-23-mcp-server-m3-design.md`; M3 is split into **M3a** (tag
+`v0.3.5-m3a`: build/run/jobs/diagnostics) and **M3b** (tag `v0.3.6-m3b`: rust-analyzer
+tools), each with its own device gate. **M3a implemented, awaiting device verification
+on `v0.3.5-m3a`**; **M3b not started**; no M4 work.
 
 ## 1. Goal
 
@@ -174,8 +175,7 @@ manual rows M1-16/17/18/20/21/23 were not re-verified on v0.3.2-m2a). SAF import
 behavior unchanged (`ProjectImporterTest` 10 tests before/after). The unreproduced M1 404
 observation remains open; non-2xx method/path logging captures it if it recurs.
 
-**M2b status (2026-12-22): `v0.3.3-m2b` NOT APPROVED; M2b.2 (`v0.3.4-m2b2`) awaiting
-device re-verification.** The v0.3.3 manual pass failed M1-16/M2-31 (status report too
+**M2b status (2026-12-23): APPROVED on `v0.3.4-m2b2`.** The v0.3.3 manual pass failed M1-16/M2-31 (status report too
 long/oldest-first), M2-32..M2-37 (fixed user-action timers let the script edit before the
 user reached Rusty; M2-33 could not prove dirty; M2-34 Save was not tapped). M2b.1 adds a
 read-only `/test/ui` state route (test-mode only), an in-app TEST MODE banner, state-driven
@@ -222,13 +222,33 @@ Behavior:
 - Structured results (JSON) with file:line:column for diagnostics.
 - Builds started by MCP use the same shared cache and background foreground-service path as UI builds.
 
+**Rules (M3):**
+
+- **Headless:** an MCP build or run never navigates, opens a screen, takes focus or shows
+  the keyboard. MCP jobs call the shared build/run domain directly.
+- **Graphics projects are build-only in M3:** `build` works for graphics, while `run`
+  returns a clear `graphics_run_unsupported` error until M4 offscreen rendering exists.
+- **Conflict with user-started build/run:** AI has priority. Because UI and MCP share the
+  cargo target/cache and project busy handle, a separate execution slot is not safe on
+  this phone; the AI cancels/stops the UI job, takes over, and shows a non-blocking
+  notice (no modal/focus/keyboard).
+- **Jobs:** build/run/add_dependency/clear_build_cache/warm_up return job ids; long work
+  is polled via `get_logs` (paginated) and cancelled with `stop`; MCP jobs register in the
+  busy registry and release it on every path; builds keep running with the screen off via
+  the foreground service.
+
 **Acceptance:**
 
-1. AI builds and runs a terminal project and a wgpu project; results match what the UI shows.
-2. Adding a dependency to a graphics project does not trigger a full wgpu rebuild (regression guard for the cache behavior already fixed).
-3. Diagnostics for a deliberate type error return the correct location.
-4. `stop` terminates `loop {}` programs reliably.
+1. AI builds and runs a terminal project; graphics projects build headless (build-only in
+   M3; run returns a clear error until M4). Results match what the UI shows.
+2. Adding `cfg-if` to a graphics project does not trigger a full wgpu rebuild
+   (regression guard for the cache behavior already fixed).
+3. Diagnostics for a deliberate type error return the correct `file:line:column`.
+4. `stop` terminates `loop {}` programs reliably and cancels in-progress jobs; busy state
+   is released on success/failure/stop/crash.
 5. Cache-related tools return the same values as the Diagnostics screen.
+6. MCP build/run is headless and does not disturb UI focus/keyboard/screen; UI build/run
+   conflict is taken over by AI with a non-blocking notice.
 
 ### Phase M4 — Graphics Tools (Offscreen Screenshot)
 

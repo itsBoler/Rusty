@@ -4,21 +4,26 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -62,11 +67,14 @@ class MainActivity : ComponentActivity() {
         val domain = (application as RustyApp).domain
         val projectManager = domain.projects
         val runner = ProjectRunnerController(applicationContext, domain.busy)
+        domain.uiRunner = runner
         val provisioner = ToolchainProvisioner(applicationContext)
 
         setContent {
             val testMode by McpRuntime.testMode.collectAsState()
             val banner by UiProbe.banner.collectAsState()
+            val aiNotice by domain.aiNotice.collectAsState()
+            SideEffect { UiProbe.setAiNotice(aiNotice) }
             MaterialTheme {
                 Surface {
                     Column(Modifier.fillMaxSize()) {
@@ -82,6 +90,26 @@ class MainActivity : ComponentActivity() {
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
+                            }
+                        }
+                        if (aiNotice != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        "AI: $aiNotice",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { domain.clearAiNotice() }) { Text("Dismiss") }
+                                }
                             }
                         }
                         Box(Modifier.fillMaxWidth().weight(1f)) {

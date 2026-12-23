@@ -2,10 +2,15 @@ package org.rusty.app.projects
 
 import android.content.Context
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +59,46 @@ class ProjectRunnerController(
     private var run: ExecutionController? = null
     private var activeTerminalBusy: ProjectBusyRegistry.Handle? = null
     private var activeGraphicsBusy: ProjectBusyRegistry.Handle? = null
+    @Volatile
+    private var activeJob: Job? = null
+    @Volatile
+    private var activeProject: String? = null
+    @Volatile
+    private var activeKind: String? = null
+
+    /** The user-started build/run currently holding the shared project busy state. */
+    fun activeInfo(): Pair<String, String>? {
+        val project = activeProject ?: return null
+        val kind = activeKind ?: return null
+        if (activeJob?.isActive == true || activeTerminalBusy != null || activeGraphicsBusy != null) {
+            return project to kind
+        }
+        return null
+    }
+
+    /**
+     * M3 conflict policy: AI has priority. Stop/cancel the user's active job, release its
+     * busy handle immediately (the old coroutine's finally is token-guarded), and let the
+     * MCP job take over. Returns (project, kind) that was stopped, or null if none.
+     */
+    suspend fun cancelForAi(): Pair<String, String>? {
+        val info = activeInfo() ?: return null
+        stopRequested = true
+        run?.let { runCatching { it.stop() } }
+        activeTerminalBusy?.let { busy.release(it) }
+        activeTerminalBusy = null
+        activeGraphicsBusy?.let { busy.release(it) }
+        activeGraphicsBusy = null
+        val job = activeJob
+        if (job != null && job.isActive) {
+            job.cancel()
+            withTimeoutOrNull(5_000) { job.join() }
+        }
+        activeJob = null
+        activeProject = null
+        activeKind = null
+        return info
+    }
 
     /** True when the user stopped the running terminal program (for the status line). */
     @Volatile
@@ -91,19 +136,24 @@ class ProjectRunnerController(
             return
         }
         activeTerminalBusy = busyHandle
+        activeProject = project.name
+        activeKind = "build"
         prepare(project)
         _output.value = ""
         _diagnostics.value = emptyList()
         _phaseTiming.value = null
         stopRequested = false
-        scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
             try {
                 _status.value = "Compiling"
                 val startedAt = System.currentTimeMillis()
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 BuildForeground.start(context, "Compiling…")
                 val result = try {
-                    ProjectBuilder.build(context, toolchain, project, manageCache = false)
+                    runInterruptible(Dispatchers.IO) {
+                        ProjectBuilder.build(context, toolchain, project, manageCache = false)
+                    }
                 } finally {
                     BuildForeground.stop(context)
                 }
@@ -123,6 +173,7 @@ class ProjectRunnerController(
                 }
 
                 busy.setKind(busyHandle, "terminal")
+                activeKind = "terminal"
                 _status.value = "Running"
                 _output.value = result.output
                 val controller = ExecutionController(File(nativeDir, "librusty_runtime.so"), so)
@@ -158,13 +209,22 @@ class ProjectRunnerController(
                     else -> "Failed"
                 }
                 _status.value = "$outcome (compile ${compileMs}ms, run ${runMs}ms)"
+            } catch (t: CancellationException) {
+                throw t
             } catch (t: Throwable) {
                 _status.value = "Error: ${t.message}"
             } finally {
                 busy.release(busyHandle)
                 if (activeTerminalBusy === busyHandle) activeTerminalBusy = null
+                if (activeJob === self) {
+                    activeJob = null
+                    activeProject = null
+                    activeKind = null
+                }
             }
         }
+        activeJob = job
+        job.start()
     }
 
     /** Terminate the running program. */
@@ -231,6 +291,9 @@ class ProjectRunnerController(
     fun reportGraphicsOutcome(outcome: String) {
         activeGraphicsBusy?.let { busy.release(it) }
         activeGraphicsBusy = null
+        activeJob = null
+        activeProject = null
+        activeKind = null
         _output.value = buildString {
             if (_output.value.isNotEmpty()) {
                 append(_output.value)
@@ -265,11 +328,14 @@ class ProjectRunnerController(
             return
         }
         activeGraphicsBusy = busyHandle
+        activeProject = project.name
+        activeKind = "build"
         prepare(project)
         _output.value = ""
         _diagnostics.value = emptyList()
         _phaseTiming.value = null
-        scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
             var keepBusy = false
             try {
                 _status.value = "Preparing graphics…"
@@ -305,7 +371,9 @@ class ProjectRunnerController(
                             WarmUp.awaitIdle()
                         }
                     }
-                    ProjectBuilder.build(context, toolchain, project)
+                    runInterruptible(Dispatchers.IO) {
+                        ProjectBuilder.build(context, toolchain, project)
+                    }
                 } finally {
                     ticker.cancel()
                     BuildForeground.stop(context)
@@ -327,23 +395,36 @@ class ProjectRunnerController(
                 _status.value = "Launching (compile ${compileMs}ms)"
                 _output.value = result.output
                 busy.setKind(busyHandle, "graphics")
+                activeKind = "graphics"
                 keepBusy = true
                 _graphicsLaunch.value = so
+            } catch (t: CancellationException) {
+                throw t
             } catch (t: Throwable) {
                 _status.value = "Error: ${t.message}"
             } finally {
                 if (!keepBusy) {
                     busy.release(busyHandle)
                     if (activeGraphicsBusy === busyHandle) activeGraphicsBusy = null
+                    if (activeJob === self) {
+                        activeJob = null
+                        activeProject = null
+                        activeKind = null
+                    }
                 }
             }
         }
+        activeJob = job
+        job.start()
     }
 
     /** Release graphics busy state when the editor result/exit is known or the editor closes. */
     fun onEditorClosed() {
         activeGraphicsBusy?.let { busy.release(it) }
         activeGraphicsBusy = null
+        activeJob = null
+        activeProject = null
+        activeKind = null
     }
 
     private companion object {

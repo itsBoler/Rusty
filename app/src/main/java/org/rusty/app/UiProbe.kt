@@ -33,6 +33,7 @@ object UiProbe {
         val runOutput: String = "",
         val appResumed: Boolean = true,
         val banner: String = "",
+        val aiNotice: String? = null,
     )
 
     @Volatile
@@ -111,6 +112,8 @@ object UiProbe {
 
     fun setAppResumed(resumed: Boolean) = update { it.copy(appResumed = resumed) }
 
+    fun setAiNotice(text: String?) = update { it.copy(aiNotice = text) }
+
     fun setBanner(text: String) {
         val bounded = text.replace('\n', ' ').take(200)
         update { it.copy(banner = bounded) }
@@ -146,6 +149,7 @@ object UiProbe {
             .put("runOutput", s.runOutput)
             .put("appResumed", s.appResumed)
             .put("banner", s.banner)
+            .put("aiNotice", s.aiNotice ?: JSONObject.NULL)
     }
 
     private const val MAX_CONTENT_CHARS = 64 * 1024

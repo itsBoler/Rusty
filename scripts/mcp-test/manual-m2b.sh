@@ -76,7 +76,9 @@ kill_poller() {
 }
 cleanup_project() {
     if [ -z "$PROJECT$BUSY_PROJECT$LIST_PROJECT" ]; then
-        CLEANUP_ASSERT="not-needed"
+        # All throwaway projects were already deleted and asserted absent during the
+        # pass (e.g. UI project before M2-29L, busy project after idle delete).
+        CLEANUP_ASSERT="gone"
         return 0
     fi
     if [ ! -f "$CLI" ] || [ ! -f "$TOKEN_FILE" ]; then
@@ -122,7 +124,9 @@ record() {
 }
 raw() { printf '\n### %s\n```\n%s\n```\n' "$1" "$2" >> "$RAW"; }
 ask_yn() {
-    printf '%s y/n: ' "$1"
+    # Prompts must go to stderr: callers capture stdout with $(ask_yn ...), and a
+    # prompt printed to stdout would be swallowed into the captured answer.
+    printf '%s y/n: ' "$1" >&2
     ASK=""
     read -r ASK || ASK=""
     ASK=$(printf '%s' "$ASK" | tr -d ' \r\n' | tr 'YN' 'yn')
@@ -872,7 +876,7 @@ if python3 "$CLI" ui_wait 120 "dirty=true" > "$TMP/ui_dirty.out" 2>&1; then
     fi
 fi
 raw "M2-33" "dirty=$(cat "$TMP/ui_dirty.out" 2>/dev/null) result=$(cat "$TMP/ui_dirty_result.out" 2>/dev/null) restore=$(cat "$TMP/ui_restore.out" 2>/dev/null) disk_still_ai=$M33_DISK_OK user_button_visible=$M33_A user_restore_confirm=${M33_CONFIRM:-none}"
-if [ "$M33_A" = "y" ] && [ "$M33_B" = "yes" ] && [ "$M33_DISK_OK" = "yes" ]; then M233_STATUS="PASS"; fi
+if [ "$M33_A" = "yes" ] && [ "$M33_B" = "yes" ] && [ "$M33_DISK_OK" = "yes" ]; then M233_STATUS="PASS"; fi
 M233_SUMMARY="button_visible_confirm=$M33_A restored_unsaved=$M33_B restore_confirm=${M33_CONFIRM:-none} disk_still_ai=$M33_DISK_OK"
 record "M2-33" "$M233_STATUS" "dirty-buffer AI-wins reload + inline notice + Restore my version" "$M233_SUMMARY"
 
@@ -935,19 +939,21 @@ if python3 "$CLI" ui_wait 15 "fileHas=src/ai_new.rs" > "$TMP/ui_file_new.out" 2>
         M37_FILES1="yes"
     fi
 fi
-banner "TAP: open the file dropdown and select src/ai_renamed.rs"
-if python3 "$CLI" ui_wait 120 "editorFile=src/ai_renamed.rs" "fileMissing=false" > "$TMP/ui_open_renamed.out" 2>&1; then
+# The user may have navigated Home while looking for the throwaway project:
+# guide them back into the project before asking for the file dropdown.
+banner "TAP: open project $PROJECT in Rusty (Home list), then open the file dropdown and select src/ai_renamed.rs"
+if python3 "$CLI" ui_wait 180 "screen=editor" "editorProject=$PROJECT" "editorFile=src/ai_renamed.rs" "fileMissing=false" > "$TMP/ui_open_renamed.out" 2>&1; then
     M37_FILES2="yes"
     banner "WATCH: AI renames the open file to src/ai_moved.rs; notice + Save disabled + list update"
     python3 "$CLI" rename "$PROJECT" "src/ai_renamed.rs" "src/ai_moved.rs" > "$TMP/ai_rename_open.out" 2>&1 || true
-    if python3 "$CLI" ui_wait 15 "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_renamed.rs" "fileHas=src/ai_moved.rs" "fileNot=src/ai_renamed.rs" > "$TMP/ui_rename_open.out" 2>&1; then
+    if python3 "$CLI" ui_wait 15 "screen=editor" "editorProject=$PROJECT" "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_renamed.rs" "fileHas=src/ai_moved.rs" "fileNot=src/ai_renamed.rs" > "$TMP/ui_rename_open.out" 2>&1; then
         M37_RENAME="yes"
     fi
-    banner "TAP: open the file dropdown and select src/ai_moved.rs"
-    if python3 "$CLI" ui_wait 120 "editorFile=src/ai_moved.rs" "fileMissing=false" "saveEnabled=true" > "$TMP/ui_open_moved.out" 2>&1; then
+    banner "TAP: in project $PROJECT open the file dropdown and select src/ai_moved.rs"
+    if python3 "$CLI" ui_wait 180 "screen=editor" "editorProject=$PROJECT" "editorFile=src/ai_moved.rs" "fileMissing=false" "saveEnabled=true" > "$TMP/ui_open_moved.out" 2>&1; then
         banner "WATCH: AI deletes the open file src/ai_moved.rs; notice + Save disabled + list update"
         python3 "$CLI" delete_file "$PROJECT" "src/ai_moved.rs" > "$TMP/ai_delete_open.out" 2>&1 || true
-        if python3 "$CLI" ui_wait 15 "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_moved.rs" "fileNot=src/ai_moved.rs" > "$TMP/ui_delete_open.out" 2>&1; then
+        if python3 "$CLI" ui_wait 15 "screen=editor" "editorProject=$PROJECT" "fileMissing=true" "notice~file removed from disk" "saveEnabled=false" "editorFile=src/ai_moved.rs" "fileNot=src/ai_moved.rs" > "$TMP/ui_delete_open.out" 2>&1; then
             M37_DELETE="yes"
         fi
     fi
@@ -1048,14 +1054,43 @@ record "M2-31" "$M231_STATUS" "status screen non-2xx method/path + auth counts s
 # ---------------------------------------------------------------------------------
 # M2-29L live busy on the final APK (test mode already ON for busy polling)
 # ---------------------------------------------------------------------------------
+# Delete the old UI project first so Home cannot be confused with its saved dirty
+# fn fn main() test buffer; only the fresh busy project remains as the throwaway.
+if [ -n "$PROJECT" ]; then
+    python3 "$CLI" delete_project "$PROJECT" > "$TMP/ui_project_delete.out" 2>&1 || true
+    UIP_GONE=$(python3 "$CLI" exists "$PROJECT" 2>/dev/null || echo error)
+    raw "M2-29L cleanup old UI project" "project=$PROJECT gone=$UIP_GONE"
+    if [ "$UIP_GONE" = "no" ]; then PROJECT=""; fi
+fi
+# If the MCP service restarted, test mode auto-off; ask for it again before using /test/ui.
+FM_STATE=$(python3 "$CLI" fixture_mode 2>/dev/null || echo other)
+if [ "$FM_STATE" != "on" ]; then
+    banner "TAP: MCP test mode is OFF — turn it ON in Settings → AI access (MCP) again"
+    echo "TAP NOW: MCP test mode turned OFF (service restart?). In Rusty Settings → AI access (MCP)"
+    echo "         turn ON \"MCP test mode\" again; waiting for /test/ui to become available..."
+    FM_END=$(( $(date +%s) + 180 ))
+    while [ "$(date +%s)" -lt "$FM_END" ]; do
+        FM_STATE=$(python3 "$CLI" fixture_mode 2>/dev/null || echo other)
+        [ "$FM_STATE" = "on" ] && break
+        sleep 1
+    done
+fi
 printf 'fn main() {\n    loop {\n        std::thread::sleep(std::time::Duration::from_millis(500));\n    }\n}\n' > "$TMP/busy_main.rs"
 python3 "$CLI" create "$BUSY_PROJECT" > "$TMP/busy_create.out" 2>&1 || true
 python3 "$CLI" write "$BUSY_PROJECT" "src/main.rs" "$TMP/busy_main.rs" > /dev/null 2>&1 || true
 python3 "$CLI" create_file "$BUSY_PROJECT" "src/live.rs" "$TMP/busy_main.rs" > /dev/null 2>&1 || true
 python3 "$CLI" tree "$BUSY_PROJECT" > "$TMP/busy_tree.before" 2>&1 || true
 python3 "$CLI" projects > "$TMP/busy_projects.before" 2>&1 || true
-banner "TAP: open project $BUSY_PROJECT in Rusty and tap RUN once; wait until it is running"
-if python3 "$CLI" ui_wait 120 "screen=editor" "editorProject=$BUSY_PROJECT" > "$TMP/ui_busy_open.out" 2>&1; then
+# User may still be in Settings/MCP status or the old editor: guide back to Home
+# first, verify the busy project is listed, then open it.
+banner "TAP: go to Rusty Home (tap ← Back until the project list is shown); the script will wait"
+if ! python3 "$CLI" ui_wait 180 "screen=home" > "$TMP/ui_busy_home.out" 2>&1; then
+    M229L_SUMMARY="project=$BUSY_PROJECT could-not-reach-home ($(cat "$TMP/ui_busy_home.out" 2>/dev/null))"
+fi
+python3 "$CLI" ui_wait 30 "homeHas=$BUSY_PROJECT" > "$TMP/ui_busy_listed.out" 2>&1 || true
+banner "TAP: open project $BUSY_PROJECT (the new throwaway project in Home; do NOT open other projects) and tap RUN once"
+echo "TAP NOW: open project $BUSY_PROJECT in Home (do not open other projects) and tap RUN once."
+if python3 "$CLI" ui_wait 240 "screen=editor" "editorProject=$BUSY_PROJECT" > "$TMP/ui_busy_open.out" 2>&1; then
     banner "TAP: tap RUN once (infinite loop). Do NOT tap Stop yet; script polls busy state."
     WAIT_S="${RUSTY_MCP_M2B_BUSY_WAIT:-600}"
     B_END=$(( $(date +%s) + WAIT_S ))
@@ -1105,8 +1140,8 @@ else
 fi
 
 # Disable test mode (also clears the banner)
-banner "TAP: turn OFF MCP test mode in Rusty Settings"
-echo "TAP NOW: in Rusty Settings turn OFF \"MCP test mode\" (leave AI access ON)."
+banner "TAP: go Back to Home → Settings → AI access (MCP), turn OFF MCP test mode"
+echo "TAP NOW: in Rusty go Back to Home → Settings → AI access (MCP) and turn OFF \"MCP test mode\" (leave AI access ON)."
 FM_END=$(( $(date +%s) + 90 ))
 FM_OFF="no"
 while [ "$(date +%s)" -lt "$FM_END" ]; do
