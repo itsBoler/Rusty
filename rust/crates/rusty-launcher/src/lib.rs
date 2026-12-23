@@ -18,6 +18,7 @@ pub const LINKER64: &str = "/system/bin/linker64";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Rustc,
+    Cargo,
     Linker,
     Lld,
 }
@@ -27,6 +28,8 @@ pub fn mode_from_program(program: &str) -> Mode {
         Mode::Lld
     } else if program.contains("linker") {
         Mode::Linker
+    } else if program.contains("cargo") {
+        Mode::Cargo
     } else {
         Mode::Rustc
     }
@@ -73,6 +76,9 @@ pub fn build_exec_argv(cfg: &LaunchConfig, mode: Mode, args: &[String]) -> Vec<S
             if !args.iter().any(|a| a.starts_with("--sysroot")) {
                 argv.push(format!("--sysroot={}", cfg.prefix.display()));
             }
+        }
+        Mode::Cargo => {
+            argv.push(cfg.prefix.join("bin/cargo").to_string_lossy().into_owned());
         }
         Mode::Linker => {
             argv.push(cfg.prefix.join("bin/clang").to_string_lossy().into_owned());
@@ -155,9 +161,20 @@ mod tests {
     }
 
     #[test]
+    fn cargo_mode_runs_prefix_cargo_without_sysroot_injection() {
+        let argv = build_exec_argv(&cfg(), Mode::Cargo, &["metadata".into(), "--format-version".into(), "1".into()]);
+        assert_eq!(argv[0], "/system/bin/linker64");
+        assert!(argv[1].ends_with("/bin/cargo"));
+        assert!(!argv.iter().any(|a| a.starts_with("--sysroot=")));
+        assert_eq!(&argv[2..], &["metadata".to_string(), "--format-version".to_string(), "1".to_string()]);
+        assert_eq!(mode_from_program("/data/rusty/bin/cargo"), Mode::Cargo);
+    }
+
+    #[test]
     fn mode_detection() {
         assert_eq!(mode_from_program("/x/librusty_lld.so"), Mode::Lld);
         assert_eq!(mode_from_program("/x/librusty_linker.so"), Mode::Linker);
         assert_eq!(mode_from_program("/x/librusty_rustc.so"), Mode::Rustc);
+        assert_eq!(mode_from_program("/data/rusty/bin/rustc"), Mode::Rustc);
     }
 }

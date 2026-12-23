@@ -78,8 +78,11 @@ class McpService : Service() {
                     tc?.let { File(it.prefix, "sdk") }
                 }
                 val tools = McpCombinedTools(
-                    McpTools(manager = manager, busy = domain.busy, sdkDir = sdkDir),
-                    McpM3Tools(appContext, domain),
+                    McpCombinedTools(
+                        McpTools(manager = manager, busy = domain.busy, sdkDir = sdkDir),
+                        McpM3Tools(appContext, domain),
+                    ),
+                    McpM3bTools(appContext, domain),
                 )
                 val srv = McpHttpServer(
                     token = token,
@@ -144,6 +147,7 @@ class McpService : Service() {
         destroyed = true
         McpRuntime.resetTestMode()
         runCatching { (application as? RustyApp)?.domain?.mcpJobs?.cancelAll() }
+        runCatching { (application as? RustyApp)?.domain?.closeAnalyzer() }
         synchronized(this) {
             server?.stop()
             server = null

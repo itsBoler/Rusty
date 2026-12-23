@@ -14,7 +14,8 @@ M3a adds headless async build/run jobs (`build`, `run`, `stop`, `get_logs`,
 `add_dependency`) and read-only/async app diagnostics tools (`get_diagnostics_screen`,
 `get_cache_status`, `get_last_exits`, `get_toolchain_info`, `get_settings`,
 `clear_build_cache`, `warm_up`). M3b (rust-analyzer `get_diagnostics`, `complete`,
-`goto_definition`) is **not started**; no M4 work.
+`goto_definition`) is implemented on `v0.3.6-m3b` (see `docs/device-test-mcp-m3b.md`);
+no M4 work.
 
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED
 on `v0.3.4-m2b2`.

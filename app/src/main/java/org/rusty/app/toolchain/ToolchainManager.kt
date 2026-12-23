@@ -36,6 +36,14 @@ class ToolchainManager(
         val cargo: File get() = File(prefix, "bin/cargo")
         /** Termux's `ndk-sysroot` package installs here. */
         val ndkSysroot: File get() = File(prefix, "sysroot")
+
+        /** Bundled rust-analyzer (M3b); older M3a toolchains lack it until reinstalled. */
+        val rustAnalyzer: File get() = File(prefix, "bin/rust-analyzer")
+
+        /** Bundled rust-src library directory used by rust-analyzer for the sysroot. */
+        val rustSrcLibrary: File get() = File(prefix, "lib/rustlib/src/rust/library")
+
+        val hasAnalyzer: Boolean get() = rustAnalyzer.isFile && rustSrcLibrary.isDirectory
     }
 
     val prefix: File = File(baseDir, "rusty/toolchain/$rustVersion/$abi")
