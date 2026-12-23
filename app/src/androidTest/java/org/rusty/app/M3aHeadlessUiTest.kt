@@ -1,6 +1,7 @@
 package org.rusty.app
 
 import android.content.Context
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -34,6 +35,7 @@ class M3aHeadlessUiTest {
     private lateinit var context: Context
     private lateinit var domain: RustyDomain
     private val created = mutableListOf<String>()
+    private var wakeLock: PowerManager.WakeLock? = null
 
     @Before
     fun setUp() {
@@ -43,11 +45,21 @@ class M3aHeadlessUiTest {
         composeRule.activityRule.scenario.onActivity {
             it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        @Suppress("DEPRECATION")
+        wakeLock = context.getSystemService(PowerManager::class.java)
+            .newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "Rusty:M3aUiTest",
+            )
+            .apply { acquire(15 * 60 * 1000L) }
         wakeAndUnlock()
+        ensureResumed()
     }
 
     @After
     fun tearDown() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
         domain.mcpJobs.cancelAll()
         for (name in created.reversed()) {
             domain.projects.list().firstOrNull { it.name == name }?.let { runCatching { domain.projects.delete(it) } }
@@ -116,6 +128,7 @@ class M3aHeadlessUiTest {
         val p = domain.projects.create(name, ProjectManager.Template.TerminalHello)
         created += p.name
         domain.projects.writeFile(p, "src/main.rs", "fn main() {\n    loop {}\n}\n")
+        ensureResumed()
         composeRule.waitUntil(15_000) { nodeCount("open_project_$name") > 0 }
         composeRule.onNodeWithTag("open_project_$name").performClick()
         composeRule.waitUntil(15_000) { nodeCount("run_button") > 0 }
