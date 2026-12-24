@@ -433,6 +433,19 @@ class McpBenchmarkRunner(
     ) {
         val tc = requireToolchain()
         WarmUp.awaitIdle()
+        // One unmeasured prime ensures the warm-up project/crate and cargo metadata are
+        // actually warm before the timed repeats (like 3.4's prebuild); setup only, the
+        // 40% variance threshold and forced WarmUp.runNow measurement are unchanged.
+        val primeStarted = SystemClock.elapsedRealtime()
+        val primeOk = WarmUp.runNow(app, tc, force = true, ignoreBattery = true, onLine = null)
+        val primeWall = (SystemClock.elapsedRealtime() - primeStarted).toDouble()
+        val primeRec = DiagnosticsStore.readWarmUp(app)
+        if (!primeOk) {
+            throw BenchmarkFailure(
+                "benchmark_failed",
+                "Warm-up warm prime failed" + (primeRec?.detail?.let { ": $it" } ?: ""),
+            )
+        }
         val compiledArr = JSONArray()
         val freshArr = JSONArray()
         val cargoArr = JSONArray()
@@ -453,7 +466,9 @@ class McpBenchmarkRunner(
             freshArr.put(rec?.fresh ?: 0)
             cargoArr.put(rec?.cargoMs ?: 0L)
         }
-        extra.put("compiled", compiledArr)
+        extra.put("primeMs", BenchmarkStats.round3(primeWall))
+            .put("primeCompiled", primeRec?.compiled ?: 0)
+            .put("compiled", compiledArr)
             .put("fresh", freshArr)
             .put("cargoMs", cargoArr)
     }

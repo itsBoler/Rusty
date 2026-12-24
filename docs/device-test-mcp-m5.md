@@ -41,6 +41,11 @@ the run; a run with Rusty backgrounded or low battery is correctly flagged `clea
 and fails M5-02/M5-06 rather than relaxing the criteria. Do not touch the screen or switch
 apps during M5 (except the state-driven manual checks below).
 
+Note on 3.5: one unmeasured priming warm-up call runs before the timed repeats so the
+warm-up crate/cargo state is actually warm (same idea as 3.4's prebuild); measured
+repeats and the 40% variance threshold are unchanged. 3.3 cancellation now interrupts
+cargo and aborts the online fallback promptly (M5-07).
+
 Automated M5 rows (see design §5): `M5-01` list_benchmarks definitions/modes/default
 repeats; `M5-02` fast suite 3.4/3.5/3.6/3.7 structured results, mode labels, clean when
 idle; `M5-03` noisy run via `benchmark_noise` + `wait_for_idle:false` → `clean:false`;
