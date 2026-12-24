@@ -137,7 +137,8 @@ State-driven, banner/test-mode, no fixed timers; only UI taps + observation:
 - **M5-M1 (3.1 cold start assisted):** disable AI access (MCP) → swipe Rusty away → tap
   Rusty icon → re-enable AI access → test mode ON; script waits for service/test mode,
   calls `get_benchmark_result id 3.1`, checks a new sample with `assisted:true`,
-  visible label/context recorded; then test mode OFF.
+  visible label/context recorded; test mode stays ON for the M5-M2 banner and is turned
+  OFF at the end.
 - **M5-M2 (noisy clean:false):** script starts `run_benchmark id 3.5 repeats 1
   wait_for_idle:false`; banner tells user to tap/switch apps during the run; script waits
   job; expects `clean:false` with failed criteria; user confirms they interacted.

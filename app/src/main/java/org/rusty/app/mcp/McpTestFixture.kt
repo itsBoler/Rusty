@@ -4,7 +4,10 @@ import java.io.File
 import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import android.content.Context
 import org.rusty.app.UiProbe
+import org.rusty.app.benchmark.TestScreenWake
+import org.rusty.app.benchmark.UserActivity
 import org.rusty.app.projects.ProjectBusyRegistry
 
 /** Token-protected deterministic test fixtures for run.sh m2a (not MCP tools). */
@@ -18,9 +21,14 @@ interface McpTestFixture {
     fun setBanner(text: String): Boolean
     /** Test-only: launch the visible GraphicsActivity for a built graphics project. */
     fun startVisibleGraphics(project: String): Boolean = false
+    /** Test-only: hold/release a screen wake lock for clean automated M5 runs. */
+    fun keepScreen(on: Boolean): Boolean = false
+    /** Test-only: simulate user input/noise for clean:false benchmark checks. */
+    fun benchmarkNoise(count: Int = 1): Boolean = false
 }
 
 class McpTestFixtureImpl(
+    private val context: Context,
     private val projectsDir: File,
     private val busy: ProjectBusyRegistry,
     private val startVisible: ((String) -> Boolean)? = null,
@@ -49,6 +57,13 @@ class McpTestFixtureImpl(
 
     override fun startVisibleGraphics(project: String): Boolean =
         startVisible?.invoke(project) ?: false
+
+    override fun keepScreen(on: Boolean): Boolean = TestScreenWake.set(context, on)
+
+    override fun benchmarkNoise(count: Int): Boolean {
+        UserActivity.injectTestNoise(count)
+        return true
+    }
 
     private fun targetFile(project: String, path: String): File? {
         val dir = File(projectsDir, project)

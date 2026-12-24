@@ -19,8 +19,11 @@ NOT_TESTED=0`; manual M3a-M1..M4 PASS, `cleanup=gone`; see
 `docs/device-test-mcp-m3b.md`). **M3 complete.** **M4 APPROVED on `v0.3.7-m4`** (cumulative `run.sh m4` `PASS=103 FAIL=0 BLOCKED=0
 NOT_TESTED=0`; `manual-m4.sh` M4-M1..M4 PASS, carried `manual-m3a.sh` PASS, cleanup gone;
 see `docs/device-test-mcp-m4.md`; concurrency verified only for light triangle on this
-device; `gfx_busy`/device-loss fallback remains implemented). **M4 complete; no M5 work
-until separately approved.**
+device; `gfx_busy`/device-loss fallback remains implemented). **M4 complete.**
+**M5 design written and implemented; awaiting device verification on `v0.3.8-m5`**
+(`docs/specs/2026-12-24-mcp-server-m5-design.md`, `docs/device-test-mcp-m5.md`; every
+benchmark result labeled headless/visible and never compared across modes; variance
+threshold 40% spread fixed before device runs). **No M6 work.**
 
 ## 1. Goal
 

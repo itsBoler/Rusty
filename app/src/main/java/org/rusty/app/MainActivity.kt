@@ -2,6 +2,8 @@ package org.rusty.app
 
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
+import org.rusty.app.benchmark.UserActivity
 import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
@@ -57,8 +60,15 @@ class MainActivity : ComponentActivity() {
         org.rusty.app.diagnostics.CrashStore.capturePreviousExits(applicationContext)
         lifecycle.addObserver(LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> UiProbe.setAppResumed(true)
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> UiProbe.setAppResumed(false)
+                Lifecycle.Event.ON_RESUME -> {
+                    UiProbe.setAppResumed(true)
+                    UserActivity.onResume()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    UiProbe.setAppResumed(false)
+                    UserActivity.onPause()
+                }
+                Lifecycle.Event.ON_STOP -> UiProbe.setAppResumed(false)
                 else -> Unit
             }
         })
@@ -181,5 +191,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) UserActivity.onInput()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) UserActivity.onInput()
+        return super.dispatchKeyEvent(event)
     }
 }
