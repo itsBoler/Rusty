@@ -544,9 +544,9 @@ class McpHttpServer(
         }
         if (name != "list_projects") {
             val message = if (name.isEmpty()) {
-                "Missing tool name; M1 exposes only list_projects."
+                "Missing tool name; call tools/list to see available tools (fallback exposes list_projects)."
             } else {
-                "Unknown tool: $name; M1 exposes only list_projects."
+                "Unknown tool: $name; call tools/list to see available tools (fallback exposes list_projects)."
             }
             status.recordCall(name.ifEmpty { "(missing)" }, argsSummary, ok = false, durationMs = 0, error = message)
             sendJson(output, 200, rpcError(id, -32602, message))
