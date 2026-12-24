@@ -75,7 +75,7 @@ class HeadlessGraphicsService : Service() {
         val timeoutMs = req.optLong("timeoutMs", 8000L)
         val resultPath = req.optString("resultPath")
         val safeProgram = File(program).canonicalFile
-        val appDir = File(filesDir).canonicalFile
+        val appDir = filesDir.canonicalFile
         if (!safeProgram.path.startsWith(appDir.path) || !safeProgram.name.endsWith(".so")) {
             return JSONObject().put("ok", false).put("code", "invalid_argument")
                 .put("message", "program must be an app-private compiled .so")
