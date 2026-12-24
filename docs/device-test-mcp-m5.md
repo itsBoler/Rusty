@@ -1,7 +1,14 @@
 # Device test checklist — MCP Phase M5
 
-**Status:** READY FOR DEVICE VERIFICATION on `v0.3.8-m5` (design+implementation done;
-no device PASS yet). **No M6 work.**
+**Status (2026-12-24): M5 APPROVED on `v0.3.8-m5`** — cumulative `run.sh m5`
+`PASS=115 FAIL=0 BLOCKED=0 NOT_TESTED=0`
+(`mcp-report-m5-0.3.8-m5-arm64-v8a-20261224-162548.md`, including M5-05 variance
+3.4 spread 18.059%, 3.5 spread 3.072%, 3.7 spread 0.0%, and M5-07 cancel/busy release);
+`manual-m5.sh` M5-M1/M5-M2 PASS, `cleanup=gone`
+(`mcp-manual-m5-20261224-162938.md`); carried `manual-m4.sh` all PASS
+(`mcp-manual-m4-20261224-163136.md`) and `manual-m3a.sh` all PASS
+(`mcp-manual-m3a-20261224-163344.md`), `cleanup=gone`. **M5 is approved on `v0.3.8-m5`;
+no M6 work started.**
 **Baseline:** M1–M4 approved (`v0.3.7-m4` is the M4 baseline).
 **Install:** `v0.3.8-m5` uses base 0.3.8 (versionCode 308) and the same
 `CN=Rusty Release` key, so it installs in place over `v0.3.7-m4` (versionCode 307)

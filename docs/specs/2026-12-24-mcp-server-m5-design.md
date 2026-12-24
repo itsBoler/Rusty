@@ -1,7 +1,14 @@
 # Rusty MCP Server — Phase M5 Design and Test Plan
 
-**Status:** APPROVED direction from user (2026-12-24): design written and implemented
-without waiting for design approval. Target signed slice `v0.3.8-m5`. **No M6 work.**
+**Status (2026-12-24): M5 APPROVED on `v0.3.8-m5`** — cumulative `run.sh m5`
+`PASS=115 FAIL=0 BLOCKED=0 NOT_TESTED=0`
+(`mcp-report-m5-0.3.8-m5-arm64-v8a-20261224-162548.md`); `manual-m5.sh` M5-M1/M5-M2 PASS,
+`cleanup=gone` (`mcp-manual-m5-20261224-162938.md`); carried `manual-m4.sh` M4-M1..M4 PASS
+(`mcp-manual-m4-20261224-163136.md`) and `manual-m3a.sh` M3a-M1..M4 PASS
+(`mcp-manual-m3a-20261224-163344.md`), both `cleanup=gone`. **M5 COMPLETE; no M6 work
+started.** Design was written and implemented without waiting for design approval as
+directed; patch `v0.3.8-m5` fixed benchmark-build cancellation responsiveness and primed
+3.5 (no threshold changes).
 **Baseline:** M1 `v0.3.1-m1`, M2a `v0.3.2-m2a`, M2b `v0.3.4-m2b2`, M3a `v0.3.5-m3a1`,
 M3b `v0.3.6-m3b2`, M4 `v0.3.7-m4` all APPROVED.
 **Carried M4 constraints:**
