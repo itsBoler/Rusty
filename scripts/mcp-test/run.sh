@@ -11,6 +11,7 @@
 #        scripts/mcp-test/run.sh m3b   (cumulative: M1 + M2a + M2b + M3a + M3b analyzer)
 #        scripts/mcp-test/run.sh m4    (cumulative: M1 + M2a + M2b + M3a + M3b + M4 graphics)
 #        scripts/mcp-test/run.sh m5    (cumulative: M1 + M2a + M2b + M3a + M3b + M4 + M5 benchmarks)
+#        scripts/mcp-test/run.sh all   (M6; cumulative M1..M6: soak/low-memory/tool matrix/hardening; alias: m6)
 # Reads env from ~/.rusty-mcp.env (or RUSTY_MCP_ENV_FILE):
 #   export RUSTY_MCP_URL="http://127.0.0.1:8765/mcp"
 #   export RUSTY_MCP_TOKEN="..."
@@ -24,8 +25,9 @@ set -u
 PHASE="${1:-m1}"
 case "$PHASE" in
     m1|m2a|m2b|m3a|m3b|m4|m5) ;;
+    m6|all) PHASE="m6" ;;
     *)
-        echo "Usage: scripts/mcp-test/run.sh [m1|m2a|m2b|m3a|m3b|m4|m5]" >&2
+        echo "Usage: scripts/mcp-test/run.sh [m1|m2a|m2b|m3a|m3b|m4|m5|m6|all]" >&2
         exit 2
         ;;
 esac
@@ -199,7 +201,7 @@ else
 fi
 
 # --- M3b preflight: analyzer must be installed in the toolchain ----------------------
-if { [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; } && [ -n "$SESSION" ]; then
+if { [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; } && [ -n "$SESSION" ]; then
     printf '%s' '{"jsonrpc":"2.0","id":901,"method":"tools/call","params":{"name":"get_toolchain_info","arguments":{}}}' > "$TMP/req.json"
     curl -sS --max-time 15 -o "$BODY_FILE" -X POST -H 'Content-Type: application/json'         --data-binary "@$TMP/req.json" -H "Authorization: Bearer $TOKEN"         -H "Mcp-Session-Id: $SESSION" -H 'Accept: application/json, text/event-stream'         "$URL" >/dev/null 2>&1 || true
     PREFLIGHT_BODY=$(cat "$BODY_FILE" 2>/dev/null || true)
@@ -552,11 +554,11 @@ else
 fi
 
 # --- M2a/M2b cumulative checks ------------------------------------------------------
-if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
     if ! command -v python3 >/dev/null 2>&1; then
         record "M2-00" "M2a/M2b/M3a automated checks" "BLOCKED" "python3-missing (in Alpine: apk add python3)"
     else
-        if [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+        if [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
             # M2-38: test mode must be OFF by default; /test/* must be indistinguishable
             # from an unknown path (404 + error=not_found).
             probe_fixture
@@ -611,7 +613,7 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
             raw_failure "M2-00" "m2a_checks.py failure" "${M2A_ERR_TEXT:-no output}"
         fi
 
-        if [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+        if [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
             M3A_OUT="$TMP/m3a.out"
             M3A_ERR="$TMP/m3a.err"
             python3 "$ROOT/scripts/mcp-test/m3a_checks.py" > "$M3A_OUT" 2> "$M3A_ERR" || true
@@ -628,7 +630,7 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
             fi
         fi
 
-        if [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+        if [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
             M3B_OUT="$TMP/m3b.out"
             M3B_ERR="$TMP/m3b.err"
             python3 "$ROOT/scripts/mcp-test/m3b_checks.py" > "$M3B_OUT" 2> "$M3B_ERR" || true
@@ -645,7 +647,7 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
             fi
         fi
 
-        if [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+        if [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
             echo
             echo "M4-15: a brief visible Rusty graphics viewport may appear for the automated concurrency check (~6s); no tap needed."
             M4_OUT="$TMP/m4.out"
@@ -664,7 +666,7 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
             fi
         fi
 
-        if [ "$PHASE" = "m5" ]; then
+        if [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
             echo
             echo "M5 TAP NOW: PLUG IN THE CHARGER (or charge battery >=30%) and bring Rusty to the foreground Home screen."
             echo "         Leave the phone untouched while the M5 benchmarks run (test mode keeps the screen on;"
@@ -700,7 +702,30 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
             probe_test_route /test/fixture '{"action":"set_banner","text":"M5 checks finished — follow terminal prompts to finish"}'
         fi
 
-        if [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+        if [ "$PHASE" = "m6" ]; then
+            echo
+            echo "M6 TAP NOW: M6 runs a ${RUSTY_MCP_SOAK_MINUTES:-30}-minute soak plus low-memory/matrix/error checks."
+            echo "         Keep the charger connected and leave the phone untouched (Rusty can stay in foreground)."
+            echo "         This is the long M6 phase; the script reports progress only at the end."
+            probe_test_route /test/fixture '{"action":"set_banner","text":"M6 hardening: soak/low-memory checks running — keep device charging and untouched"}'
+            M6_OUT="$TMP/m6.out"
+            M6_ERR="$TMP/m6.err"
+            python3 "$ROOT/scripts/mcp-test/m6_checks.py" > "$M6_OUT" 2> "$M6_ERR" || true
+            while IFS="$TAB" read -r KIND CID STATUS DESC EV; do
+                case "$KIND" in
+                    RESULT) record "$CID" "$DESC" "$STATUS" "$EV" ;;
+                    RAW) raw_failure "$CID" "$EV" ;;
+                esac
+            done < "$M6_OUT"
+            if ! grep -q "^RESULT${TAB}M6-04${TAB}" "$M6_OUT" 2>/dev/null; then
+                M6_ERR_TEXT=$(tr '\n' ' ' < "$M6_ERR" 2>/dev/null | cut -c1-300)
+                record "M6-00" "M6 checks produced results" "FAIL" "${M6_ERR_TEXT:-no-results}"
+                raw_failure "M6-00" "m6_checks.py failure" "${M6_ERR_TEXT:-no output}"
+            fi
+            probe_test_route /test/fixture '{"action":"set_banner","text":"M6 checks finished — follow terminal prompts to finish"}'
+        fi
+
+        if [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
             echo
             echo "TAP NOW: in Rusty Settings turn OFF \"MCP test mode\" (leave AI access ON)."
             echo "         Script is waiting for /test/fixture to return 404..."
@@ -766,7 +791,7 @@ write_report() {
         elif [ "$PHASE" = "m2a" ]; then
             printf '# Rusty MCP report — M2a (cumulative M1 + M2a)\n\n'
         else
-            printf '# Rusty MCP report — M1.1\n\n'
+            printf '# Rusty MCP report — MCP test kit (%s)\n\n' "$PHASE"
         fi
         printf -- '- phase: %s\n' "$PHASE"
         printf -- '- app version: %s\n' "$APP_VERSION"
@@ -789,7 +814,12 @@ write_report() {
         if [ -s "$RAW" ]; then
             printf '\n## Raw failure evidence\n%s\n' "$(cat "$RAW")"
         fi
-        if [ "$PHASE" = "m5" ]; then
+        if [ "$PHASE" = "m6" ]; then
+            printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m6.md)\n'
+            printf -- '- M6-M1..M3 session log/port/token rotation: run scripts/mcp-test/manual-m6.sh (state-driven) on the final APK\n'
+            printf -- '- Carried human-only rows: rerun scripts/mcp-test/manual-m5.sh, manual-m4.sh, manual-m3a.sh on this APK\n'
+            printf -- '- Known limitations/unverified items (incl. x86_64 NOT TESTED, heavy concurrency, real kernel OOM) are listed in docs/device-test-mcp-m6.md\n'
+        elif [ "$PHASE" = "m5" ]; then
             printf '\n## Manual checks (not scriptable; see docs/device-test-mcp-m5.md)\n'
             printf -- '- M5-M1 cold start assisted (3.1) and M5-M2 noisy run (clean:false): run scripts/mcp-test/manual-m5.sh (state-driven)\n'
             printf -- '- Carried human-only rows: rerun scripts/mcp-test/manual-m4.sh and scripts/mcp-test/manual-m3a.sh on this APK\n'
@@ -837,39 +867,46 @@ write_report
 # --- token-redaction self-checks on the generated report -----------------------------
 TOKEN_HITS=$(grep -F -c -- "$TOKEN" "$REPORT" 2>/dev/null || true)
 [ -n "$TOKEN_HITS" ] || TOKEN_HITS="0"
-if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
     if [ "$TOKEN_HITS" = "0" ]; then
         record "M2-28" "token-redaction self-check on generated M2 report" "PASS" "token occurrences=0"
     else
         record "M2-28" "token-redaction self-check on generated M2 report" "FAIL" "token occurrences=$TOKEN_HITS"
     fi
 fi
-if [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+if [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
     if [ "$TOKEN_HITS" = "0" ]; then
         record "M3a-18" "token-redaction self-check on generated M3a report" "PASS" "token occurrences=0"
     else
         record "M3a-18" "token-redaction self-check on generated M3a report" "FAIL" "token occurrences=$TOKEN_HITS"
     fi
 fi
-if [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+if [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
     if [ "$TOKEN_HITS" = "0" ]; then
         record "M3b-18" "token-redaction self-check on generated M3b report" "PASS" "token occurrences=0"
     else
         record "M3b-18" "token-redaction self-check on generated M3b report" "FAIL" "token occurrences=$TOKEN_HITS"
     fi
 fi
-if [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
+if [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
     if [ "$TOKEN_HITS" = "0" ]; then
         record "M4-18" "token-redaction self-check on generated M4 report" "PASS" "token occurrences=0"
     else
         record "M4-18" "token-redaction self-check on generated M4 report" "FAIL" "token occurrences=$TOKEN_HITS"
     fi
 fi
-if [ "$PHASE" = "m5" ]; then
+if [ "$PHASE" = "m5" ] || [ "$PHASE" = "m6" ]; then
     if [ "$TOKEN_HITS" = "0" ]; then
         record "M5-18" "token-redaction self-check on generated M5 report" "PASS" "token occurrences=0"
     else
         record "M5-18" "token-redaction self-check on generated M5 report" "FAIL" "token occurrences=$TOKEN_HITS"
+    fi
+fi
+if [ "$PHASE" = "m6" ]; then
+    if [ "$TOKEN_HITS" = "0" ]; then
+        record "M6-18" "token-redaction self-check on generated M6 report" "PASS" "token occurrences=0"
+    else
+        record "M6-18" "token-redaction self-check on generated M6 report" "FAIL" "token occurrences=$TOKEN_HITS"
     fi
 fi
 if [ "$TOKEN_HITS" = "0" ]; then

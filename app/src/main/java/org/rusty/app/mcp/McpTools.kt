@@ -178,14 +178,7 @@ class McpTools(
         }
     }
 
-    private fun errorResult(e: McpToolException): McpToolResult {
-        val err = JSONObject()
-            .put("code", e.code)
-            .put("message", e.message ?: e.code)
-        e.details?.let { err.put("details", it) }
-        val structured = JSONObject().put("error", err)
-        return McpToolResult(e.message ?: e.code, structured, isError = true)
-    }
+    private fun errorResult(e: McpToolException): McpToolResult = McpErrors.result(e)
 
     private fun listProjects(): JSONObject {
         val arr = JSONArray()

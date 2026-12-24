@@ -213,11 +213,11 @@ class McpHttpServer(
         val port = boundPort
         val host = headers["host"]
         if (host != null && !isAllowedHost(host, port)) {
-            throw HttpError(403, "Forbidden", jsonPlain("forbidden", "Invalid Host header"))
+            throw HttpError(403, "Forbidden", jsonPlain("forbidden", "Invalid Host header; use 127.0.0.1 or localhost with the active port"))
         }
         val origin = headers["origin"]
         if (origin != null && !isAllowedOrigin(origin, port)) {
-            throw HttpError(403, "Forbidden", rpcError(null, -32600, "Invalid Origin header"))
+            throw HttpError(403, "Forbidden", rpcError(null, -32600, "Invalid Origin header; use http://127.0.0.1 or http://localhost with the active port"))
         }
 
         val path = target.substringBefore('?')
@@ -254,7 +254,42 @@ class McpHttpServer(
                 .put("lastMissingMs", a.lastMissingMs ?: JSONObject.NULL)
                 .put("lastInvalidMs", a.lastInvalidMs ?: JSONObject.NULL)
                 .put("lastMalformedMs", a.lastMalformedMs ?: JSONObject.NULL)
-            sendJson(output, 200, JSONObject().put("auth", authObj).put("non2xx", arr))
+            val sessionsArr = JSONArray()
+            status.sessions.value.forEach { s ->
+                sessionsArr.put(
+                    JSONObject()
+                        .put("id", s.id)
+                        .put("clientName", s.clientName)
+                        .put("clientVersion", s.clientVersion)
+                        .put("lastSeenMs", s.lastSeenMs)
+                        .put("active", clock() - s.lastSeenMs <= McpStatusStore.ACTIVE_SESSION_MS),
+                )
+            }
+            val callsArr = JSONArray()
+            status.calls.value.forEach { c ->
+                callsArr.put(
+                    JSONObject()
+                        .put("id", c.id)
+                        .put("timestampMs", c.timestampMs)
+                        .put("tool", c.tool)
+                        .put("ok", c.ok)
+                        .put("durationMs", c.durationMs)
+                        .put("argsSummary", c.argsSummary)
+                        .put("error", c.error ?: JSONObject.NULL),
+                )
+            }
+            sendJson(
+                output,
+                200,
+                JSONObject()
+                    .put("auth", authObj)
+                    .put("non2xx", arr)
+                    .put("sessions", sessionsArr)
+                    .put("calls", callsArr)
+                    .put("activeCalls", JSONArray(status.activeCalls.value))
+                    .put("aiActive", status.isAiActive())
+                    .put("report", status.reportText(appVersion, abi)),
+            )
             return
         }
         if (path == "/test/fixture" && testFixture != null && testMode()) {
@@ -301,7 +336,7 @@ class McpHttpServer(
         val length = parseContentLength(headers["content-length"])
         if (length > MAX_BODY_BYTES) {
             if (length <= MAX_DRAIN_BYTES) runCatching { drain(input, length) }
-            throw HttpError(413, "Payload Too Large", jsonPlain("payload_too_large", "Request body exceeds 1 MiB"))
+            throw HttpError(413, "Payload Too Large", jsonPlain("payload_too_large", "Request body exceeds 1 MiB; reduce the request size"))
         }
         val body = readExactly(input, length)
         authorize(headers)
@@ -337,6 +372,7 @@ class McpHttpServer(
             "keep_screen_on" -> fixture.keepScreen(true)
             "keep_screen_off" -> fixture.keepScreen(false)
             "benchmark_noise" -> fixture.benchmarkNoise(obj.optInt("count", 1))
+            "trim_memory" -> fixture.trimMemory()
             else -> false
         }
         if (!ok) {
@@ -372,7 +408,7 @@ class McpHttpServer(
             throw HttpError(
                 413,
                 "Payload Too Large",
-                jsonPlain("payload_too_large", "Request body exceeds 1 MiB"),
+                jsonPlain("payload_too_large", "Request body exceeds 1 MiB; reduce the request size"),
             )
         }
         val body = readExactly(input, length)
@@ -403,7 +439,7 @@ class McpHttpServer(
         // without requiring a session, so probes never hang or look like a broken transport.
         if (hasId && !knownMethod) {
             status.recordProtocolError("unknown method: $method")
-            sendJson(output, 200, rpcError(id, -32601, "Method not found: $method"))
+            sendJson(output, 200, rpcError(id, -32601, "Method not found: $method; supported methods: initialize, ping, tools/list, tools/call"))
             return
         }
 
@@ -440,7 +476,7 @@ class McpHttpServer(
             "tools/call" -> handleToolsCall(obj, id, output)
             else -> {
                 status.recordProtocolError("unknown method: $method")
-                sendJson(output, 200, rpcError(id, -32601, "Method not found: $method"))
+                sendJson(output, 200, rpcError(id, -32601, "Method not found: $method; supported methods: initialize, ping, tools/list, tools/call"))
             }
         }
     }
@@ -508,9 +544,9 @@ class McpHttpServer(
         }
         if (name != "list_projects") {
             val message = if (name.isEmpty()) {
-                "Missing tool name; M1 exposes only list_projects."
+                "Missing tool name; call tools/list to see available tools (fallback exposes list_projects)."
             } else {
-                "Unknown tool: $name; M1 exposes only list_projects."
+                "Unknown tool: $name; call tools/list to see available tools (fallback exposes list_projects)."
             }
             status.recordCall(name.ifEmpty { "(missing)" }, argsSummary, ok = false, durationMs = 0, error = message)
             sendJson(output, 200, rpcError(id, -32602, message))
@@ -569,7 +605,11 @@ class McpHttpServer(
     ) {
         val known = tools!!.definitions().any { it.optString("name") == name }
         if (!known) {
-            val message = if (name.isEmpty()) "Missing tool name." else "Unknown tool: $name"
+            val message = if (name.isEmpty()) {
+                "Missing tool name; pass a tool name returned by tools/list."
+            } else {
+                "Unknown tool: $name; call tools/list to see available tools."
+            }
             status.recordCall(name.ifEmpty { "(missing)" }, argsSummary, ok = false, durationMs = 0, error = message)
             sendJson(output, 200, rpcError(id, -32602, message))
             return

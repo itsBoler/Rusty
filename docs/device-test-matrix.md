@@ -62,6 +62,14 @@ Status values: **PASS**, **FAIL**, **PENDING**, **NOT TESTED**.
 | Performance 3.6 | Main-process PSS / idle CPU | PASS | 2026-12-20 | v0.2.11 | **within target, value not recorded** (< 150 MB, < 5%); main process only |
 | Performance 3.7 | `:gfx`-process PSS | PENDING | — | v0.2.11 | no target yet; benchmark on hold, not cancelled; script §3 |
 
+| MCP | M1 transport/auth/status baseline | PASS | 2026-12-20 | v0.3.1-m1 | 27 M1 checks + manual M1 |
+| MCP | M2a/M2b projects/files/UI safety | PASS | 2026-12-22 | v0.3.4-m2b2 | cumulative M2b + manual |
+| MCP | M3a/M3b build/run/diagnostics/analyzer | PASS | 2026-12-23 | v0.3.5-m3a1 / v0.3.6-m3b2 | cumulative M3a/M3b + manual |
+| MCP | M4 headless graphics | PASS | 2026-12-24 | v0.3.7-m4 | cumulative M4 + manual M4-M1..M4; light-triangle concurrency only |
+| MCP | M5 benchmarks | PASS | 2026-12-24 | v0.3.8-m5 | cumulative M5 PASS=115 + manual M5/M4/M3a |
+| MCP | M6 hardening (soak/low-memory/matrix/settings) | PENDING | — | v0.3.9-m6 | waiting user device results (`docs/device-test-mcp-m6.md`) |
+| MCP | M6 x86_64 physical-device behavior | NOT TESTED | — | — | by decision; emulator CI only; scheduled after M6 |
+
 ## Observation (long session / low memory — PASS, v0.2.11)
 
 On v0.2.10 the `:gfx` process was killed in the background for low memory at 18:42:53 and

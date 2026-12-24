@@ -1,9 +1,9 @@
 # Rusty — Product Requirements Document (PRD)
 
-**Version:** 1.2  
-**Status:** Implemented MVP — device-verified through v0.2.11 (arm64-v8a, Android 12). See §9 and `docs/device-test-matrix.md` for the per-feature status; the performance benchmark is **PENDING** (on hold, not cancelled) and x86_64 device behavior is **NOT TESTED** by decision.  
-**Last updated:** 2026-12-20  
-**Platform:** Android  
+**Version:** 1.3
+**Status:** Implemented MVP — device-verified through v0.3.8-m5 for MCP phases M1–M5 (arm64-v8a, Android 12) and v0.2.11 for the core app; M6 hardening implemented awaiting device verification on v0.3.9-m6. See §9/§12 and `docs/device-test-matrix.md` + `docs/device-test-mcp-m6.md`; x86_64 physical-device behavior is **NOT TESTED** by decision.
+**Last updated:** 2026-12-25
+**Platform:** Android
 **Primary language:** Rust  
 **Project name:** Rusty
 
@@ -580,9 +580,9 @@ The MVP focuses on two essential capabilities: standard Rust execution and Rust 
 - [x] Improved error presentation.
 - [x] Project files (2.4: file explorer, multi-file, `Cargo.toml` editing).
 - [x] Stability testing (3.2: long-session/low-memory recovery device-verified 2026-12-20, v0.2.11).
-- [ ] Performance optimization. — **PENDING** (benchmark on hold, not cancelled; neither done
-  nor dropped). The measurement plan is `docs/device-test-v0.2.11.md` §3; formal targets are
-  post-MVP.
+- [~] Performance optimization. — M5 (v0.3.8-m5) delivered the benchmark tools 3.1–3.7
+  with raw samples/device context/clean flags and recorded arm64 baselines; formal
+  optimization targets remain post-MVP (no target is a device gate yet).
 
 **Status (2026-12-20, verified on a physical ARM64 device, v0.2.11):** Phases 1–4 are
 complete, plus 2.4 (file explorer, multi-file projects, `Cargo.toml` editing with the
@@ -634,6 +634,51 @@ device behavior is NOT TESTED by decision** (emulator/CI only).
 
 ---
 
+## 10.1 Local AI Agent over MCP (phases M1–M6)
+
+Rusty exposes a loopback-only MCP server as an opt-in foreground service (Settings → AI
+access (MCP)). It uses HTTP on `127.0.0.1` (default port 8765, configurable 1024–65535,
+busy-port fallback/reselection) with a 256-bit Bearer token stored app-privately and never
+included in reports/logs; token rotation and setup-command copy are supported. The
+verified client is OpenCode 2.5.1 in the Acode Alpine terminal; client setup and example
+config are documented in `docs/mcp-client-setup.md` (Termux/other local clients use the
+same env/file-token and example config).
+
+Capabilities (all files on disk are the source of truth; no editor buffer access):
+- **M1 transport/auth/status:** legacy `initialize` + `Mcp-Session-Id`, JSON-only HTTP,
+  loopback-only, session/auth/non-2xx logging, in-app MCP status + Copy report, 10-minute
+  background/screen-off survival on the test device.
+- **M2 projects/files/UI safety:** project + editable-file tools (path-escape/symlink/
+  1 MiB/UTF-8 protections), atomic writes, editor disk reload (AI wins), Save/Run split,
+  unsaved marker, AI-active indicator, non-blocking UI updates.
+- **M3 build/run/analyzer/diagnostics:** async jobs (`build`, `run`, `stop`, `get_logs`,
+  `add_dependency`, `clear_build_cache`, `warm_up`), AI-priority takeover of a user job
+  with non-blocking notice, diagnostics/cache/toolchain/settings/exits tools, rust-analyzer
+  `get_diagnostics`/`complete`/`goto_definition` with bundled analyzer + rust-src.
+- **M4 headless graphics:** `screenshot_graphics` (PNG image content + metadata, saved in
+  `Download/Rusty/screenshots/`), `get_frame_stats` (fixed equal window + start-to-start
+  frame intervals), `get_gfx_status`; ImageReader surface in isolated `:gfxshot` process;
+  4 MP/8 MiB/size caps; light-triangle concurrency with visible `:gfx` verified on arm64
+  (heavier workloads may hit `gfx_busy`/clean device-loss).
+- **M5 benchmarks:** `list_benchmarks`, `run_benchmark`, `get_benchmark_result` for 3.1–
+  3.7 (3.1 assisted cold start; 3.2/3.3 heavy cold builds; 3.4/3.5 warm builds; 3.6
+  visible main PSS/CPU; 3.7 headless `:gfxshot` PSS); device context, raw samples/units,
+  `clean`/`cleanFailed` idle criteria, 40% spread variance threshold, cancellable jobs;
+  every result is labeled `mode: headless|visible` and modes are never compared.
+- **M6 hardening:** Settings port field + Apply port, Rotate token, MCP status screen with
+  Sessions + Session log + Copy report, 30–60 min soak, low-memory trim scenario, full
+  33-tool matrix, actionable error codes/messages/hints (`docs/mcp/error-catalog.md`), and
+  client setup docs.
+
+Knowledge/limits: heavy graphics concurrency verified only for the light triangle;
+headless vs visible performance are distinct measures; real kernel OOM not forced (safe
+trim callback used); session log is in-memory bounded; token rotation requires pasting
+the setup command in the client environment; x86_64 physical device and Android 9–11/13+
+are NOT TESTED; legacy MCP protocol only. Full known-limitations and device matrix are in
+`docs/device-test-mcp-m6.md`.
+
+---
+
 ## 11. Out of Scope
 
 The following features are not MVP priorities:
@@ -641,7 +686,7 @@ The following features are not MVP priorities:
 - Online code execution.
 - Cloud compilation.
 - Multiplayer coding.
-- AI code assistant.
+- In-app AI code assistant / hosted model (the local MCP tool server for external local agents is delivered separately; no cloud or built-in model).
 - Full-featured IDE capabilities.
 - Advanced debugger.
 - Full Rust language-server support.

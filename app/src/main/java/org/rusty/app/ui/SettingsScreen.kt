@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,7 +69,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val mcpState by McpRuntime.status.state.collectAsState()
     val mcpTestMode by McpRuntime.testMode.collectAsState()
     var mcpEnabled by remember { mutableStateOf(McpRuntime.isEnabled(context)) }
-    val mcpToken = remember { McpTokenStore.getOrCreate(context) }
+    var mcpToken by remember { mutableStateOf(McpTokenStore.getOrCreate(context)) }
+    var mcpPortInput by remember { mutableStateOf(McpRuntime.configuredPort(context).toString()) }
     var showToken by remember { mutableStateOf(false) }
     var mcpNotice by remember { mutableStateOf("") }
     val provisioner = remember { ToolchainProvisioner(context) }
@@ -156,6 +158,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                 "Deletes the shared build cache (${humanBytes(cacheBytes)}). The next graphics build recompiles dependencies once."
             "remove" -> "Remove toolchain?" to
                 "Deletes the installed Rust toolchain (${humanBytes(toolchainBytes)}). You will need to download it again (~470 MB)."
+            "rotate" -> "Rotate MCP token?" to
+                "Generates a new token and restarts the MCP server. All existing clients/sessions stop working until you copy the setup command to ~/.rusty-mcp.env and restart OpenCode."
             else -> "Reinstall toolchain?" to
                 "Deletes the installed toolchain and downloads it again (~470 MB). The build cache is kept."
         }
@@ -170,9 +174,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                     when (a) {
                         "clear" -> clearCache()
                         "remove" -> removeToolchain()
+                        "rotate" -> {
+                            mcpToken = McpTokenStore.rotate(context)
+                            showToken = false
+                            mcpNotice = "Token rotated — copy setup command, update ~/.rusty-mcp.env and restart OpenCode"
+                            if (McpRuntime.isEnabled(context)) McpRuntime.restartService(context)
+                        }
                         else -> reinstallToolchain()
                     }
-                }) { Text(if (action == "clear") "Clear" else if (action == "remove") "Remove" else "Reinstall") }
+                }) { Text(if (action == "clear") "Clear" else if (action == "remove") "Remove" else if (action == "rotate") "Rotate" else "Reinstall") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
@@ -261,20 +271,50 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
             }
             Info("MCP server", if (mcpState.running) "on" else if (mcpState.starting) "starting" else "off")
             Info("MCP active port", portLine)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = mcpPortInput,
+                    onValueChange = { mcpPortInput = it },
+                    label = { Text("MCP port (1024–65535)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = {
+                    val parsed = McpRuntime.parsePort(mcpPortInput)
+                    if (parsed == null) {
+                        mcpNotice = "Invalid port: enter an integer 1024–65535 (default 8765)"
+                    } else {
+                        McpRuntime.setConfiguredPort(context, parsed)
+                        mcpPortInput = parsed.toString()
+                        mcpNotice = if (McpRuntime.isEnabled(context)) {
+                            "Port set to $parsed — restarting MCP server…"
+                        } else {
+                            "Port set to $parsed (applies when AI access is enabled)"
+                        }
+                    }
+                }) { Text("Apply port") }
+            }
             mcpState.error?.let {
                 Text("MCP error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column {
                 Text(
                     "MCP token: " + if (showToken) mcpToken else "••••••••••••",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                 )
-                TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") }
-                TextButton(onClick = {
-                    clipboard.setText(AnnotatedString(mcpToken))
-                    mcpNotice = "Token copied"
-                }) { Text("Copy token") }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") }
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(mcpToken))
+                        mcpNotice = "Token copied"
+                    }) { Text("Copy token") }
+                    TextButton(onClick = { confirm = "rotate" }) { Text("Rotate token") }
+                }
             }
             OutlinedButton(onClick = {
                 clipboard.setText(AnnotatedString(McpAuth.setupCommand(mcpToken)))
@@ -303,10 +343,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                 )
             }
             Text(
-                "The server listens only on 127.0.0.1. OpenCode 2.5.1 (Acode Alpine) config: " +
+                "The server listens only on 127.0.0.1. OpenCode 2.5.1 (Acode Alpine/Termux) config: " +
                     "mcp.servers.rusty, type remote, protocol legacy, oauth false, " +
-                    "Authorization: Bearer {env:RUSTY_MCP_TOKEN}. Source ~/.rusty-mcp.env before " +
-                    "starting OpenCode; see docs/mcp/spikes/README.md.",
+                    "Authorization: Bearer {file:<absolute-token-path>} (or {env:RUSTY_MCP_TOKEN}). " +
+                    "See docs/mcp-client-setup.md and docs/mcp/spikes/README.md.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

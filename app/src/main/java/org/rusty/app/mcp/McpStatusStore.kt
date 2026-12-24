@@ -80,6 +80,11 @@ class McpStatusStore(
     private var nextCallId = 1L
 
     @Synchronized
+    fun setFixedPort(port: Int) {
+        _state.value = _state.value.copy(fixedPort = port)
+    }
+
+    @Synchronized
     fun serverStarting() {
         _state.value = _state.value.copy(
             starting = true,
