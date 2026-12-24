@@ -322,6 +322,12 @@ class Builder(
             val offlineExit = runCargo(crateDir, offline = true, outputSink, sink)
             val offlineMs = System.currentTimeMillis() - offlineStart
             cargoMs += offlineMs
+            if (Thread.currentThread().isInterrupted) {
+                return buildResult(
+                    success = false, so = null, diagnostics = emptyList(),
+                    desc = "cancelled", exitCode = -1, sink = sink, cargoMs = cargoMs,
+                )
+            }
             val offlineDiags = sink.diagnostics()
             val offlineSo = findProducedLibrary(crateName)
             val offlineFailed = offlineExit != 0 || sink.invocationFailed
@@ -353,11 +359,23 @@ class Builder(
         }
         runner.run(CargoCommand.fetchArgv(env), CargoCommand.environment(env), crateDir, fetchSink)
         val fetchMs = System.currentTimeMillis() - fetchStart
+        if (Thread.currentThread().isInterrupted) {
+            return buildResult(
+                success = false, so = null, diagnostics = emptyList(),
+                desc = "cancelled", exitCode = -1, sink = sink, cargoMs = cargoMs,
+            )
+        }
 
         val buildStart = System.currentTimeMillis()
         val exit = runCargo(crateDir, offline = false, outputSink, sink)
         val buildMs = System.currentTimeMillis() - buildStart
         cargoMs += buildMs
+        if (Thread.currentThread().isInterrupted) {
+            return buildResult(
+                success = false, so = null, diagnostics = emptyList(),
+                desc = "cancelled", exitCode = -1, sink = sink, cargoMs = cargoMs,
+            )
+        }
 
         val diagnostics = sink.diagnostics()
         val failed = exit != 0 || sink.invocationFailed
@@ -446,6 +464,7 @@ object SystemProcessRunner : ProcessRunner {
         workingDir: File,
         sink: OutputSink,
     ): Int {
+        if (Thread.currentThread().isInterrupted) return -1
         val pb = ProcessBuilder(argv).directory(workingDir).redirectErrorStream(false)
         pb.environment().putAll(env)
         val process = pb.start()
@@ -458,18 +477,22 @@ object SystemProcessRunner : ProcessRunner {
         }
         outThread.start()
         errThread.start()
+        var interrupted = false
         val exit = try {
             process.waitFor()
         } catch (e: InterruptedException) {
             // Cancellation: kill cargo and unblock the drain threads.
+            interrupted = true
             runCatching { process.destroyForcibly() }
-            Thread.currentThread().interrupt()
             -1
         } finally {
             runCatching { outThread.join(1000) }
             runCatching { errThread.join(1000) }
             if (process.isAlive) runCatching { process.destroyForcibly() }
         }
+        // Preserve the interrupt after the drain joins (join throws and clears it), so
+        // callers abort the remaining offline/online phases instead of continuing to build.
+        if (interrupted) Thread.currentThread().interrupt()
         return exit
     }
 }
