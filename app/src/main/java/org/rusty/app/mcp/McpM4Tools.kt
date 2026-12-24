@@ -189,7 +189,7 @@ class McpM4Tools(
         if (project.kind != ProjectManager.Kind.Graphics) {
             throw McpToolException("project_not_graphics", "Project \"${project.name}\" is not a graphics project")
         }
-        val tc = toolchain() ?: throw McpToolException("toolchain_not_installed", "Rust toolchain is not installed")
+        val tc = toolchain() ?: throw McpToolException("toolchain_not_installed", "Rust toolchain is not installed; install it in Rusty Settings and retry.")
         val lib = File(
             ProjectBuilder.targetDir(context),
             "${tc.triple}/debug/lib${project.name.replace('-', '_')}.so",
@@ -203,11 +203,11 @@ class McpM4Tools(
         }
         val busy = domain.busy.kindOf(project.name)
         if (busy != null && busy != "graphics") {
-            throw McpToolException("project_busy", "Project is busy ($busy)")
+            throw McpToolException("project_busy", "Project is busy ($busy); wait or stop the active job, then retry.")
         }
         val cacheBusy = domain.busy.kindOf(McpJobManager.CACHE_BUSY_KEY)
         if (cacheBusy != null) {
-            throw McpToolException("project_busy", "Build cache is busy ($cacheBusy)")
+            throw McpToolException("project_busy", "Build cache is busy ($cacheBusy); wait or stop the active job, then retry.")
         }
         return lib
     }
@@ -313,12 +313,7 @@ class McpM4Tools(
         return JSONObject().put("name", name).put("description", description).put("inputSchema", schema)
     }
 
-    private fun errorResult(e: McpToolException): McpToolResult {
-        val err = JSONObject().put("code", e.code).put("message", e.message ?: e.code)
-        e.details?.let { err.put("details", it) }
-        val structured = JSONObject().put("error", err)
-        return McpToolResult(e.message ?: e.code, structured, isError = true)
-    }
+    private fun errorResult(e: McpToolException): McpToolResult = McpErrors.result(e)
 
     companion object {
         const val MAX_PIXELS = 4_194_304L

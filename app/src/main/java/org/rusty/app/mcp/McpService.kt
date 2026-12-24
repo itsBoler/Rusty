@@ -92,6 +92,8 @@ class McpService : Service() {
                         McpM5Tools(appContext, domain),
                     ),
                 )
+                val configuredPort = McpRuntime.configuredPort(appContext)
+                McpRuntime.status.setFixedPort(configuredPort)
                 val srv = McpHttpServer(
                     token = token,
                     appVersion = BuildConfig.VERSION_NAME,
@@ -102,7 +104,7 @@ class McpService : Service() {
                         }
                     },
                     status = McpRuntime.status,
-                    fixedPort = McpHttpServer.DEFAULT_PORT,
+                    fixedPort = configuredPort,
                     tools = tools,
                     testFixture = McpTestFixtureImpl(appContext, manager.projectsDir, domain.busy) { name ->
                         val proj = manager.list().firstOrNull { it.name == name }

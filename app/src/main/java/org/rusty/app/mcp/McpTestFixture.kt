@@ -4,7 +4,9 @@ import java.io.File
 import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import android.content.ComponentCallbacks2
 import android.content.Context
+import org.rusty.app.RustyApp
 import org.rusty.app.UiProbe
 import org.rusty.app.benchmark.TestScreenWake
 import org.rusty.app.benchmark.UserActivity
@@ -25,6 +27,8 @@ interface McpTestFixture {
     fun keepScreen(on: Boolean): Boolean = false
     /** Test-only: simulate user input/noise for clean:false benchmark checks. */
     fun benchmarkNoise(count: Int = 1): Boolean = false
+    /** Test-only: deliver a safe TRIM_MEMORY_RUNNING_LOW callback for M6 low-memory checks. */
+    fun trimMemory(): Boolean = false
 }
 
 class McpTestFixtureImpl(
@@ -62,6 +66,12 @@ class McpTestFixtureImpl(
 
     override fun benchmarkNoise(count: Int): Boolean {
         UserActivity.injectTestNoise(count)
+        return true
+    }
+
+    override fun trimMemory(): Boolean {
+        val app = context.applicationContext as? RustyApp ?: return false
+        app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
         return true
     }
 

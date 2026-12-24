@@ -293,10 +293,5 @@ class McpM3bTools(
         return JSONObject().put("name", name).put("description", description).put("inputSchema", schema)
     }
 
-    private fun errorResult(e: McpToolException): McpToolResult {
-        val err = JSONObject().put("code", e.code).put("message", e.message ?: e.code)
-        e.details?.let { err.put("details", it) }
-        val structured = JSONObject().put("error", err)
-        return McpToolResult(e.message ?: e.code, structured, isError = true)
-    }
+    private fun errorResult(e: McpToolException): McpToolResult = McpErrors.result(e)
 }

@@ -243,6 +243,8 @@ object AppDiagnostics {
             .put("mcpServerRunning", state.running)
             .put("mcpPort", state.port ?: JSONObject.NULL)
             .put("mcpFixedPort", state.fixedPort)
+            .put("mcpConfiguredPort", McpRuntime.configuredPort(context))
+            .put("mcpPortRange", McpRuntime.PORT_RANGE)
             .put("mcpReselected", state.reselected)
             .put("mcpTestMode", McpRuntime.testMode.value)
             .put("toolchainInstalled", tc.installed != null)

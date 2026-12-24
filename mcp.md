@@ -1,6 +1,6 @@
 # Rusty MCP Server — Phased Plan
 
-**Status (2026-12-20):** M0 approved; **M1 APPROVED on `v0.3.1-m1`** — all 27 M1
+**Status (2026-12-25):** M0 approved; **M1 APPROVED on `v0.3.1-m1`** — all 27 M1
 checks PASS on the physical device (see `docs/device-test-mcp-m1.md`). `v0.3.1-m1` is
 the M1 baseline. **M2 design APPROVED with amendments** — policy A deletion, two slices
 **M2a** (tag `v0.3.2-m2a`, no editor UI behavior changes) and **M2b** (tag
@@ -24,7 +24,12 @@ device; `gfx_busy`/device-loss fallback remains implemented). **M4 complete.**
 NOT_TESTED=0`; `manual-m5.sh` M5-M1/M5-M2 PASS, carried `manual-m4.sh` and
 `manual-m3a.sh` PASS, `cleanup=gone`; see `docs/device-test-mcp-m5.md`; every benchmark
 result labeled headless/visible and never compared across modes; 40% variance spread
-threshold unchanged). **M5 complete; no M6 work until separately approved.**
+threshold unchanged). **M5 complete.**
+**M6 design written and implemented; awaiting device verification on `v0.3.9-m6`**
+(`docs/specs/2026-12-24-mcp-server-m6-design.md`, `docs/device-test-mcp-m6.md`,
+`docs/mcp-client-setup.md`, `docs/mcp/error-catalog.md`; `run.sh all` = cumulative
+M1–M6 with 30–60 min soak, low-memory, 33-tool matrix, session log/port/token rotation,
+error pass; x86_64 physical device NOT TESTED/next). **No work after M6.**
 
 ## 1. Goal
 

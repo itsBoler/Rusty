@@ -2,6 +2,7 @@ package org.rusty.app
 
 import android.app.Application
 import org.rusty.app.benchmark.ColdStartRecorder
+import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.toolchain.WarmUpState
 import org.rusty.app.toolchain.WrapperBin
 
@@ -18,6 +19,7 @@ class RustyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ColdStartRecorder.captureProcessStart()
+        McpRuntime.loadConfiguredPort(applicationContext)
         domain = RustyDomain(applicationContext)
     }
 

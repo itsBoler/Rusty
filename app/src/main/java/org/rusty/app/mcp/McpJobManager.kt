@@ -63,7 +63,7 @@ class McpJobManager(
         if (toolchain() == null) {
             throw McpToolException(
                 "toolchain_not_installed",
-                "Rust toolchain is not installed; install it in Rusty first.",
+                "Rust toolchain is not installed; install it in Rusty Settings and retry.",
             )
         }
     }
@@ -387,7 +387,7 @@ class McpJobManager(
         project: ProjectManager.Project,
     ): BuildResult {
         val tc = toolchain()
-            ?: throw McpToolException("toolchain_not_installed", "Rust toolchain is not installed")
+            ?: throw McpToolException("toolchain_not_installed", "Rust toolchain is not installed; install it in Rusty Settings and retry.")
         val onLine: (String, String) -> Unit = { stream, line ->
             appendSanitized(jobId, stream, line, project)
         }
@@ -806,7 +806,7 @@ class McpJobManager(
 
     private suspend fun runWarmUpJob(jobId: String) {
         val tc = toolchain()
-            ?: throw McpToolException("toolchain_not_installed", "Rust toolchain is not installed")
+            ?: throw McpToolException("toolchain_not_installed", "Rust toolchain is not installed; install it in Rusty Settings and retry.")
         val job = store.get(jobId)
         val force = job?.result?.optBoolean("force", false) ?: false
         // startWarmUp stores force in the initial result snapshot if present; fall back to false.

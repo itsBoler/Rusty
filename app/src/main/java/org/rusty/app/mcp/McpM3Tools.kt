@@ -105,14 +105,9 @@ class McpM3Tools(
             }
             McpToolResult(structured.toString(), structured, isError = false)
         } catch (e: McpToolException) {
-            val err = JSONObject().put("code", e.code).put("message", e.message ?: e.code)
-            e.details?.let { err.put("details", it) }
-            val structured = JSONObject().put("error", err)
-            McpToolResult(e.message ?: e.code, structured, isError = true)
+            McpErrors.result(e)
         } catch (t: Throwable) {
-            val msg = t.message ?: t.javaClass.simpleName
-            val structured = JSONObject().put("error", JSONObject().put("code", "internal_error").put("message", msg))
-            McpToolResult(msg, structured, isError = true)
+            McpErrors.result(McpToolException("internal_error", t.message ?: t.javaClass.simpleName))
         }
     }
 

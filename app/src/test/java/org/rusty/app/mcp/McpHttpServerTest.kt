@@ -475,6 +475,102 @@ class McpHttpServerTest {
         assertFalse(report.contains(TOKEN))
     }
 
+
+    @Test
+    fun testStatusExposesSessionLogAndReportWithoutToken() {
+        val store = McpStatusStore(fixedPort = 8765)
+        val fixture = object : McpTestFixture {
+            override fun busyAcquire(project: String, kind: String): Boolean = true
+            override fun busyRelease(project: String): Boolean = true
+            override fun busyKind(project: String): String? = null
+            override fun createSymlink(project: String, path: String, target: String): Boolean = false
+            override fun writeRaw(project: String, path: String, base64: String): Boolean = false
+            override fun writeSized(project: String, path: String, size: Int): Boolean = false
+            override fun setBanner(text: String): Boolean = true
+            override fun trimMemory(): Boolean = true
+        }
+        var testModeOn = true
+        val tools = object : McpToolHandler {
+            override fun definitions(): List<JSONObject> = listOf(
+                JSONObject().put("name", "boom_tool").put("description", "test").put(
+                    "inputSchema",
+                    JSONObject().put("type", "object").put("properties", JSONObject()),
+                ),
+            )
+            override fun callTool(name: String, arguments: JSONObject): McpToolResult {
+                if (name == "boom_tool") {
+                    return McpErrors.result(McpToolException("project_not_found", "Project not found: nope"))
+                }
+                return McpToolResult("{}", JSONObject())
+            }
+        }
+        val s = McpHttpServer(
+            token = TOKEN,
+            appVersion = "0.3.9-m6",
+            abi = "arm64-v8a",
+            projects = { emptyList() },
+            status = store,
+            fixedPort = 0,
+            tools = tools,
+            testFixture = fixture,
+            testMode = { testModeOn },
+        )
+        val port = s.start()
+        server = s
+        val (_, session) = initialize(port)
+        val bad = call(port, session, "tools/call", """{"name":"boom_tool","arguments":{}}""")
+        val badJson = JSONObject(bad.text).getJSONObject("result")
+        assertTrue(badJson.getBoolean("isError"))
+        val err = badJson.getJSONObject("structuredContent").getJSONObject("error")
+        assertEquals("project_not_found", err.getString("code"))
+        assertTrue(err.getString("hint").contains("list_projects"))
+
+        val statusResp = post(port, "{}", path = "/test/status")
+        assertEquals(200, statusResp.code)
+        val status = JSONObject(statusResp.text)
+        assertTrue(status.has("sessions"))
+        assertTrue(status.getJSONArray("sessions").length() >= 1)
+        val calls = status.getJSONArray("calls")
+        assertTrue(calls.length() >= 1)
+        val lastCall = calls.getJSONObject(calls.length() - 1)
+        assertEquals("boom_tool", lastCall.getString("tool"))
+        assertFalse(lastCall.getBoolean("ok"))
+        assertTrue(lastCall.has("durationMs"))
+        assertTrue(lastCall.has("timestampMs"))
+        assertTrue(status.getBoolean("aiActive"))
+        assertTrue(status.has("activeCalls"))
+        val report = status.getString("report")
+        assertTrue(report.contains("Rusty MCP status report"))
+        assertTrue(report.contains("tool calls:"))
+        assertFalse(report.contains(TOKEN))
+
+        // trim_memory fixture action is gated by test mode and reaches the fixture.
+        assertEquals(200, post(port, """{"action":"trim_memory"}""", path = "/test/fixture").code)
+        testModeOn = false
+        assertEquals(404, post(port, "{}", path = "/test/status").code)
+        assertEquals(404, post(port, """{"action":"trim_memory"}""", path = "/test/fixture").code)
+    }
+
+    @Test
+    fun errorMessagesAreSpecificAndActionable() {
+        val (_, port) = newServer()
+        val missingAuth = post(port, "{}", token = null)
+        assertEquals(401, missingAuth.code)
+        assertTrue(missingAuth.text.contains("RUSTY_MCP_TOKEN"))
+        assertTrue(missingAuth.text.contains("restart OpenCode"))
+        val get405 = get(port)
+        assertEquals(405, get405.code)
+        assertTrue(get405.text.contains("POST /mcp"))
+        val notFound = post(port, "{}", path = "/nope")
+        assertEquals(404, notFound.code)
+        assertTrue(notFound.text.contains("/mcp"))
+        val (_, session) = initialize(port)
+        val unknownTool = call(port, session, "tools/call", """{"name":"not_a_tool","arguments":{}}""")
+        assertTrue(unknownTool.text.contains("tools/list"))
+        val unknownMethod = call(port, session, "server/discover")
+        assertTrue(unknownMethod.text.contains("supported methods"))
+    }
+
     private data class HttpResult(
         val code: Int,
         val text: String,

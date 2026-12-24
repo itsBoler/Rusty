@@ -49,6 +49,7 @@ fun McpStatusScreen(onBack: () -> Unit) {
         McpRuntime.status.reportText(BuildConfig.VERSION_NAME, abi)
     }
     var notice by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf("report") }
     DisposableEffect(Unit) {
         UiProbe.setScreen("mcp")
         onDispose { }
@@ -70,6 +71,8 @@ fun McpStatusScreen(onBack: () -> Unit) {
                 clipboard.setText(AnnotatedString(report))
                 notice = "Report copied to clipboard"
             }) { Text("Copy report") }
+            OutlinedButton(onClick = { tab = "report" }) { Text("Report") }
+            OutlinedButton(onClick = { tab = "session" }) { Text("Session log") }
         }
         if (notice.isNotEmpty()) {
             Text(notice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -77,12 +80,47 @@ fun McpStatusScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().weight(1f)) {
             SelectionContainer {
-                Text(
-                    report,
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                )
+                if (tab == "session") {
+                    val logText = remember(state, sessions, calls, activeCalls) {
+                        buildString {
+                            appendLine("Sessions (${sessions.size})")
+                            sessions.sortedByDescending { it.lastSeenMs }.forEach { s ->
+                                appendLine(
+                                    "  - client=${s.clientName} ${s.clientVersion} " +
+                                        "id=${s.id.take(8)}… lastSeenMs=${s.lastSeenMs}",
+                                )
+                            }
+                            appendLine()
+                            appendLine("Session log — recent tool calls (${calls.size}, newest first)")
+                            if (calls.isEmpty()) appendLine("  (none yet)")
+                            calls.asReversed().forEach { call ->
+                                appendLine(
+                                    "  - #${call.id} ${call.timestampMs} ${call.tool} " +
+                                        "${if (call.ok) "ok" else "error"} ${call.durationMs}ms " +
+                                        "args=${call.argsSummary}" +
+                                        (call.error?.let { " error=$it" } ?: ""),
+                                )
+                            }
+                            if (activeCalls.isNotEmpty()) {
+                                appendLine()
+                                appendLine("Active tool calls: ${activeCalls.joinToString(",")}")
+                            }
+                        }
+                    }
+                    Text(
+                        logText,
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                } else {
+                    Text(
+                        report,
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
             }
         }
     }

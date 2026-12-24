@@ -15,8 +15,37 @@ object McpTokenStore {
             if (existing.isNotEmpty()) return existing
         }
         val token = McpAuth.newToken()
+        writeSecure(file, token)
+        return token
+    }
+
+    /** M6 token rotation: atomically replace the token with a fresh 256-bit value. */
+    @Synchronized
+    fun rotate(context: Context): String {
+        val token = McpAuth.newToken()
+        writeSecure(tokenFile(context), token)
+        return token
+    }
+
+    private fun writeSecure(file: File, token: String) {
         file.parentFile?.mkdirs()
-        file.writeText(token)
+        val tmp = File(file.parentFile, "token.tmp")
+        runCatching {
+            tmp.writeText(token)
+            applyPrivatePerms(tmp)
+            if (!tmp.renameTo(file)) {
+                file.writeText(token)
+                tmp.delete()
+            }
+            applyPrivatePerms(file)
+        }.onFailure {
+            runCatching { tmp.delete() }
+            file.writeText(token)
+            applyPrivatePerms(file)
+        }
+    }
+
+    private fun applyPrivatePerms(file: File) {
         runCatching {
             file.setReadable(false, false)
             file.setWritable(false, false)
@@ -24,6 +53,5 @@ object McpTokenStore {
             file.setReadable(true, true)
             file.setWritable(true, true)
         }
-        return token
     }
 }

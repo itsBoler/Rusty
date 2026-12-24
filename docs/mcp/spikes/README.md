@@ -14,6 +14,9 @@ phone/adb access, so the device-side results must be pasted back by the user.
 The token-delivery script is a **must** check for M0/M1 evidence. The background timer is
 a **must** M1 check; the offscreen readback is a **must** M4 check (per the updated plan).
 
+For the complete M6 client setup guide (Termux and Acode Alpine/OpenCode, token rotation,
+port changes, troubleshooting) see [`../mcp-client-setup.md`](../mcp-client-setup.md).
+
 ## OpenCode 2.5.1 config (V2 shape)
 
 `~/.config/opencode/opencode.json` (or the config path reported by the installed
