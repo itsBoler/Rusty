@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.rusty.app.UiProbe
+import org.rusty.app.benchmark.ColdStartRecorder
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.projects.ProjectImporter
 import org.rusty.app.projects.ProjectManager
@@ -97,7 +98,10 @@ fun ProjectsScreen(
     val warming by WarmUpState.running.collectAsState()
     val warmCompiled by WarmUpState.compiled.collectAsState()
     val isResumed by rememberIsResumed()
-    SideEffect { UiProbe.setHome(projects.map { it.name }) }
+    SideEffect {
+        UiProbe.setHome(projects.map { it.name })
+        ColdStartRecorder.recordHomeReady(context)
+    }
 
     // M2b: refresh the project list/recent chips while Home is visible so AI
     // create/import/delete changes appear without reopening the screen.

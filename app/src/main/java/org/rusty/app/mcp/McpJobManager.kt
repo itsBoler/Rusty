@@ -15,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.rusty.app.BuildConfig
 import org.rusty.app.BuildForeground
+import org.rusty.app.benchmark.BenchmarkDefinitions
 import org.rusty.app.HeadlessGfxClient
 import org.rusty.app.RustyDomain
 import org.rusty.app.compilation.BuildResult
@@ -159,6 +160,38 @@ class McpJobManager(
         }
     }
 
+    fun startBenchmark(ids: List<String>, suite: String, repeats: Int?, waitForIdle: Boolean): JSONObject {
+        synchronized(lock) {
+            if (ids.any { it in BenchmarkDefinitions.requiresToolchain }) requireToolchain()
+            checkNoMcpConflict(null)
+            val anyActive = store.activeJobs().firstOrNull()
+            if (anyActive != null) {
+                throw McpToolException(
+                    "project_busy",
+                    "Another MCP job is active: ${anyActive.id} (${anyActive.kind})",
+                    JSONObject().put("jobId", anyActive.id).put("active", anyActive.kind),
+                )
+            }
+            val request = JSONObject()
+                .put("suite", suite)
+                .put("requested", JSONArray(ids))
+                .put("repeats", repeats ?: JSONObject.NULL)
+                .put("waitForIdle", waitForIdle)
+            val out = launchJob(
+                "benchmark",
+                null,
+                JSONObject().put("benchmarkRequest", request),
+            )
+            out.put("benchmarks", JSONArray(ids))
+            out.put("suite", suite)
+            if (repeats != null) out.put("repeats", repeats)
+            out.put("waitForIdle", waitForIdle)
+            return out
+        }
+    }
+
+    fun getJobSnapshot(jobId: String): JSONObject? = store.snapshotJson(jobId, 0, 1, "all")
+
     fun getLogs(jobId: String, offset: Int, limit: Int, stream: String): JSONObject {
         if (stream !in setOf("all", "stdout", "stderr", "info")) {
             throw McpToolException("invalid_argument", "stream must be all|stdout|stderr|info")
@@ -188,7 +221,12 @@ class McpJobManager(
         stopRequested.add(job.id)
         val execution = activeExecutions[job.id]
         val gfxRequest = activeGfxRuns[job.id]
-        if (execution != null) {
+        if (job.kind == "benchmark") {
+            if (gfxRequest != null) {
+                Thread { runCatching { HeadlessGfxClient.stop(context, gfxRequest) } }.start()
+            }
+            runningJobs[job.id]?.cancel()
+        } else if (execution != null) {
             // Let the run coroutine observe Finished/Failed and flush logs/status.
             runCatching { execution.stop() }
         } else if (gfxRequest != null) {
@@ -245,6 +283,7 @@ class McpJobManager(
             val kind = when (job.kind) {
                 "run", "build", "add_dependency" -> "build"
                 "warm_up" -> "warm_up"
+                "benchmark" -> "benchmark"
                 else -> job.kind
             }
             busyHandle = domain.busy.acquire(busyKey, kind)
@@ -268,6 +307,7 @@ class McpJobManager(
                 "add_dependency" -> runAddDependencyJob(jobId, busyHandle)
                 "warm_up" -> runWarmUpJob(jobId)
                 "clear_build_cache" -> runClearCacheJob(jobId)
+                "benchmark" -> runBenchmarkJob(jobId)
                 else -> store.markTerminal(
                     jobId,
                     McpJobStatus.FAILED,
@@ -668,6 +708,51 @@ class McpJobManager(
             ),
             result = extra,
         )
+    }
+
+    private suspend fun runBenchmarkJob(jobId: String) {
+        val job = store.get(jobId) ?: return
+        val request = job.result?.optJSONObject("benchmarkRequest")
+        if (request == null) {
+            store.markTerminal(
+                jobId,
+                McpJobStatus.FAILED,
+                error = McpJobError("invalid_argument", "Missing benchmark request"),
+            )
+            return
+        }
+        val runner = McpBenchmarkRunner(
+            context = context,
+            domain = domain,
+            appendInfo = { line -> appendSanitized(jobId, "info", line, null) },
+            trackGfx = { rid -> activeGfxRuns[jobId] = rid },
+            untrackGfx = { activeGfxRuns.remove(jobId) },
+            hasOtherMcpJob = { store.activeJobs().any { it.id != jobId } },
+        )
+        try {
+            val benchmark = runner.run(jobId, request)
+            store.markTerminal(
+                jobId,
+                McpJobStatus.SUCCEEDED,
+                result = JSONObject().put("benchmark", benchmark),
+            )
+        } catch (e: BenchmarkFailure) {
+            store.appendLine(jobId, "info", "Benchmark failed: ${e.message}")
+            store.markTerminal(
+                jobId,
+                McpJobStatus.FAILED,
+                result = JSONObject().put(
+                    "benchmark",
+                    JSONObject()
+                        .put("suite", request.optString("suite", "all"))
+                        .put("requested", request.optJSONArray("requested") ?: JSONArray())
+                        .put("results", JSONArray())
+                        .put("allClean", false)
+                        .put("error", e.code + ": " + (e.message ?: e.code)),
+                ),
+                error = McpJobError(e.code, e.message ?: e.code),
+            )
+        }
     }
 
     private suspend fun runAddDependencyJob(jobId: String, busyHandle: org.rusty.app.projects.ProjectBusyRegistry.Handle) {

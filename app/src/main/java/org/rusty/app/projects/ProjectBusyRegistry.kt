@@ -56,6 +56,9 @@ class ProjectBusyRegistry {
 
     fun isBusy(project: String): Boolean = active.containsKey(project)
 
+    /** Snapshot of active busy keys (used by M5 benchmark clean checks). */
+    fun keys(): Set<String> = active.keys.toSet()
+
     /** Used only by deterministic test fixtures/tests; never called by production paths. */
     fun clearAllForTest() {
         active.clear()

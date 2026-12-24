@@ -87,7 +87,10 @@ class McpService : Service() {
                         ),
                         McpM3bTools(appContext, domain),
                     ),
-                    McpM4Tools(appContext, domain),
+                    McpCombinedTools(
+                        McpM4Tools(appContext, domain),
+                        McpM5Tools(appContext, domain),
+                    ),
                 )
                 val srv = McpHttpServer(
                     token = token,
@@ -101,7 +104,7 @@ class McpService : Service() {
                     status = McpRuntime.status,
                     fixedPort = McpHttpServer.DEFAULT_PORT,
                     tools = tools,
-                    testFixture = McpTestFixtureImpl(manager.projectsDir, domain.busy) { name ->
+                    testFixture = McpTestFixtureImpl(appContext, manager.projectsDir, domain.busy) { name ->
                         val proj = manager.list().firstOrNull { it.name == name }
                         val abi = ToolchainManager.abiFor(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
                         val tc = abi?.let {

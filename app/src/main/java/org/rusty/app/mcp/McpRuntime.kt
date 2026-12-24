@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.rusty.app.UiProbe
+import org.rusty.app.benchmark.TestScreenWake
 
 /**
  * Shared MCP state/controls. The service and Settings/status screen run in the main process,
@@ -25,12 +26,16 @@ object McpRuntime {
 
     fun setTestMode(enabled: Boolean) {
         _testMode.value = enabled
-        if (!enabled) UiProbe.clearBanner()
+        if (!enabled) {
+            UiProbe.clearBanner()
+            TestScreenWake.release()
+        }
     }
 
     fun resetTestMode() {
         _testMode.value = false
         UiProbe.clearBanner()
+        TestScreenWake.release()
     }
 
     fun isEnabled(context: Context): Boolean =

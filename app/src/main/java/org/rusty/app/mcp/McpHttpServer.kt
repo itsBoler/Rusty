@@ -334,6 +334,9 @@ class McpHttpServer(
             "write_raw" -> fixture.writeRaw(project, obj.optString("path"), obj.optString("base64"))
             "write_sized" -> fixture.writeSized(project, obj.optString("path"), obj.optInt("size", -1))
             "start_visible_graphics" -> fixture.startVisibleGraphics(project)
+            "keep_screen_on" -> fixture.keepScreen(true)
+            "keep_screen_off" -> fixture.keepScreen(false)
+            "benchmark_noise" -> fixture.benchmarkNoise(obj.optInt("count", 1))
             else -> false
         }
         if (!ok) {

@@ -2,11 +2,19 @@
 
 **Status:** READY FOR DEVICE VERIFICATION on `v0.3.8-m5` (design+implementation done;
 no device PASS yet). **No M6 work.**
-**Baseline:** M1–M4 approved (`v0.3.7-m4` is M4 baseline).
+**Baseline:** M1–M4 approved (`v0.3.7-m4` is the M4 baseline).
+**Install:** `v0.3.8-m5` uses base 0.3.8 (versionCode 308) and the same
+`CN=Rusty Release` key, so it installs in place over `v0.3.7-m4` (versionCode 307)
+without uninstalling and keeps projects/toolchain/token.
 **Design:** `docs/specs/2026-12-24-mcp-server-m5-design.md`.
 **Carried constraint:** headless `:gfxshot` vs visible rendering are different perf
 contexts; every benchmark result carries `mode: headless|visible` and they are never
-compared as equivalent. No post-result threshold loosening without asking the user.
+compared as equivalent. No post-result threshold loosening without asking the user
+(variance threshold fixed at 40% spread, recorded before device runs).
+
+Device: Xiaomi 220333QAG, Android 12 (API 31), arm64-v8a. Client: OpenCode 2.5.1 in Acode
+Alpine. Prerequisite: toolchain with `rust-analyzer`/`rust-src` installed and a populated
+app/project setup from M4 (no toolchain reinstall needed).
 
 ## 1. Automated — `scripts/mcp-test/run.sh m5` (cumulative M1–M5)
 
@@ -16,33 +24,63 @@ sh scripts/mcp-test/write-opencode-config.sh --check
 sh scripts/mcp-test/run.sh m5
 ```
 
-Cumulative M1 (10-min timer/screen off), M2a, M2b test-mode taps, M3a, M3b, M4, then
-M5. M5 TAP: **bring Rusty to the foreground (Home) and leave the phone untouched while
-the M5 benchmarks run**; test mode keeps the screen on via a test-only wake lock. M5
-results report proposed targets; the gates are structure/clean/idle-variance/noisy
-clean:false/cancel/result retrieval. Report `mcp-report-m5-<version>-<abi>-<ts>.md`.
+`run.sh m5` is cumulative: M1 (including the 10-minute background timer/screen-off
+prompt), M2a, M2b test mode (ON/OFF/ON, two-step Disable AI access → wait server stopped
+→ Enable AI access), M3a build/run/diagnostics, M3b rust-analyzer, M4 headless graphics,
+then `m5_checks.py` (`M5-01..M5-10`, `M5-CLEANUP`, `M5-18` token self-check) while test
+mode is ON. Report: `mcp-report-m5-<version>-<abi>-<timestamp>.md`.
 
-Automated rows M5-01..M5-10 + M5-18 (see design §5): benchmark list/modes; fast suite
-clean structured results; noisy `clean:false` via test-fixture activity; result lookup
-by jobId/id; repeated idle variance ≤40% spread; heavy 3.2/3.3 end-to-end; cancellable
-3.3 plus busy release; assisted 3.1 shape; sanitization/cleanup/token self-check.
+**M5 TAP / device idleness:** when the script reaches M5 (after M4), **bring Rusty to the
+foreground (Home) and leave the phone untouched** while the M5 benchmarks run. The test
+mode fixture holds a screen wake lock for the run; 3.2/3.3 are cold heavy builds and may
+take a few minutes. Do not touch the screen or switch apps during M5 (except the state-
+driven manual checks below).
+
+Automated M5 rows (see design §5): `M5-01` list_benchmarks definitions/modes/default
+repeats; `M5-02` fast suite 3.4/3.5/3.6/3.7 structured results, mode labels, clean when
+idle; `M5-03` noisy run via `benchmark_noise` + `wait_for_idle:false` → `clean:false`;
+`M5-04` get_benchmark_result by jobId/id and unknown errors; `M5-05` repeated idle
+variance (spreadPct ≤40%, varianceOk) for 3.4/3.5/3.7; `M5-06` heavy 3.2/3.3 end-to-end,
+target/report, no busy leak; `M5-07` cancellable 3.3 (stop → cancelled, busy released,
+next benchmark starts); `M5-08` assisted 3.1 shape + live samples model; `M5-09`
+sanitization/no user projects; `M5-10` get_logs/stop on benchmark job; `M5-CLEANUP`;
+`M5-18` report token self-check. Earlier cumulative M1–M4 rows must remain unchanged
+(including M4-15 and M3a-05 M4 graphics acceptance).
+
+**Both carried manual passes are required on the final APK, plus the new M5 manual pass:**
+
+```sh
+sh scripts/mcp-test/manual-m5.sh
+sh scripts/mcp-test/manual-m4.sh
+sh scripts/mcp-test/manual-m3a.sh
+```
 
 ## 2. Manual checklist — `scripts/mcp-test/manual-m5.sh` (state-driven, no fixed timers)
 
 | ID | Steps (taps only) | Expected | Result |
 |---|---|---|---|
-| M5-M1 | Disable AI access in Settings → swipe Rusty away from recents → tap Rusty icon → re-enable AI access → turn ON MCP test mode; script then reads `get_benchmark_result id 3.1` | New cold-start sample recorded (assisted=true, mode=visible, context present); no fixed timer; test mode then OFF | |
-| M5-M2 | Script starts `run_benchmark id 3.5 repeats 1 wait_for_idle:false`; when banner says so, tap/switch apps during the run; script waits job | Result present with `clean:false` and non-empty `cleanFailed` (user input / left foreground); user confirms interaction | |
-| carried | Re-run `manual-m4.sh` and `manual-m3a.sh` on the M5 APK | All rows PASS, `cleanup=gone` | |
+| M5-M1 | Script records current 3.1 sample count; then: Rusty → Settings → AI access (MCP) turn **OFF** AI access → swipe Rusty away from recents → tap Rusty icon and wait for Home/projects → turn AI access **ON** → turn **ON MCP test mode** | New cold-start sample recorded (count increased; `assisted:true`, `mode:"visible"`, context fields present, ms >0); user confirms Home opened normally; test mode stays ON for M5-M2 banner | |
+| M5-M2 | Script sets the banner and starts `run_benchmark id 3.5 repeats 1 wait_for_idle:false`; tap/switch apps or interact during/around the run; script waits job and asks y/n | Result present with `clean:false` and non-empty `cleanFailed` containing activity/input/foreground criteria; user confirms interaction | |
+| carried | Re-run `manual-m4.sh` (M4-M1..M4) and `manual-m3a.sh` (M3a-M1..M4) on the M5 APK | All rows PASS, `cleanup=gone` | |
+
+The script turns test mode OFF at the end, never prints the token, and asserts the user
+project list is unchanged (`cleanup=gone`; M5 creates no user projects — its 3.2–3.5
+benchmark projects live in app-private `mcp/benchmarks/projects`). Reports:
+`mcp-manual-m5-<ts>.md`; carried reports `mcp-manual-m4-<ts>.md`,
+`mcp-manual-m3a-<ts>.md`.
+
+Typed inputs: y/n confirmations printed in the terminal. Taps: disable/enable AI access,
+swipe/relaunch Rusty, turn test mode ON/OFF, interact during the noisy run, plus carried
+M4/M3a taps.
 
 ## 3. Pass criteria
 
-- `run.sh m5`: all cumulative M1–M4 rows + M5-01..M5-10 + M5-18 PASS; `FAIL=0
-  BLOCKED=0 NOT_TESTED=0`.
+- `run.sh m5`: all cumulative M1–M4 rows + M5-01..M5-10 + M5-CLEANUP + M5-18 PASS;
+  `FAIL=0 BLOCKED=0 NOT_TESTED=0`.
 - `manual-m5.sh`: M5-M1/M5-M2 PASS, `cleanup=gone`; carried `manual-m4.sh` +
   `manual-m3a.sh` PASS; no token in reports.
 - Every benchmark result has device context, units, repeats, raw samples, mode label,
   clean/cleanFailed; noisy run explicitly `clean:false`; repeated idle runs within 40%
   spread threshold; 3.7 explicitly headless (`:gfxshot`), never compared to visible.
-- Stop after M5 verification; **no M6 work**; do not claim device PASS without user
-  results.
+- Install `v0.3.8-m5` over `v0.3.7-m4` in place (projects/toolchain/token kept).
+- **Do not claim PASS without user results.** Stop after M5 verification; **no M6 work**.

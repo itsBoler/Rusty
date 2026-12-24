@@ -50,6 +50,21 @@ object ResourceStats {
         )
     }
 
+    /** PSS of a named app process in kB, or null when that process is not running. */
+    fun processPssKb(context: Context, processName: String): Long? {
+        val am = context.getSystemService(ActivityManager::class.java) ?: return null
+        val pid = am.runningAppProcesses
+            ?.firstOrNull { it.processName == processName }
+            ?.pid
+            ?: return null
+        val infos = runCatching { am.getProcessMemoryInfo(intArrayOf(pid)) }.getOrNull() ?: return null
+        return infos.getOrNull(0)?.totalPss?.toLong()
+    }
+
+    /** PSS of the isolated headless graphics process (:gfxshot) in kB. */
+    fun gfxshotPssKb(context: Context): Long? =
+        processPssKb(context, "${context.packageName}:gfxshot")
+
     /** CPU percent between two samples; 100% is one fully busy core. */
     fun cpuPercent(prevCpuMs: Long, prevWallMs: Long, cpuMs: Long, wallMs: Long): Double {
         val wall = (wallMs - prevWallMs).coerceAtLeast(1)
