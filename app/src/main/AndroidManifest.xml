@@ -32,10 +32,6 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
 
-        <activity
-            android:name=".M4Step1Activity"
-            android:exported="false" />
-
         <service
             android:name=".HeadlessGraphicsService"
             android:process=":gfxshot"

@@ -334,9 +334,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                     enabled = !warming && !toolchainBusy && installedPair != null,
                 ) { Text("Remove toolchain") }
             }
-            OutlinedButton(
-                onClick = { context.startActivity(Intent(context, org.rusty.app.M4Step1Activity::class.java)) },
-            ) { Text("M4 step-1: concurrency gate (visible + :gfxshot)") }
             Text(
                 "Import toolchain installs a .zip bundle you already downloaded (no network; " +
                     "manifest rust version/ABI and layout are verified). Reinstall downloads the " +

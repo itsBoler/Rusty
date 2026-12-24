@@ -14,6 +14,8 @@ data class McpToolResult(
     val text: String,
     val structured: JSONObject,
     val isError: Boolean = false,
+    /** Extra MCP content blocks (e.g. image/png for screenshot_graphics). */
+    val extraContent: List<JSONObject> = emptyList(),
 )
 
 interface McpToolHandler {

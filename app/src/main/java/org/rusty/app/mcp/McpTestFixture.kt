@@ -16,11 +16,14 @@ interface McpTestFixture {
     fun writeRaw(project: String, path: String, base64: String): Boolean
     fun writeSized(project: String, path: String, size: Int): Boolean
     fun setBanner(text: String): Boolean
+    /** Test-only: launch the visible GraphicsActivity for a built graphics project. */
+    fun startVisibleGraphics(project: String): Boolean = false
 }
 
 class McpTestFixtureImpl(
     private val projectsDir: File,
     private val busy: ProjectBusyRegistry,
+    private val startVisible: ((String) -> Boolean)? = null,
 ) : McpTestFixture {
     private val handles = ConcurrentHashMap<String, ProjectBusyRegistry.Handle>()
 
@@ -43,6 +46,9 @@ class McpTestFixtureImpl(
         UiProbe.setBanner(text)
         return true
     }
+
+    override fun startVisibleGraphics(project: String): Boolean =
+        startVisible?.invoke(project) ?: false
 
     private fun targetFile(project: String, path: String): File? {
         val dir = File(projectsDir, project)

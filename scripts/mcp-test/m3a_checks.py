@@ -299,16 +299,28 @@ def main():
             emit("M3a-04", "FAIL", "stop terminates loop {} reliably and releases busy", repr(e))
             emit("M3a-09", "FAIL", "MCP run holds busy registry; delete/rename project/file -> project_busy", repr(e))
 
-        # --- M3a-05 graphics run rejected ----------------------------------------
+        # --- M3a-05 graphics run: M3 rejects; M4+ accepts headless run job ------
         try:
             ok, sc, err = ensure_project(gfx, "graphics_triangle")
             if not ok:
                 raise RuntimeError(f"create graphics failed: {err}")
-            code, _ = rpc.code("run", {"project": gfx})
-            emit("M3a-05", "PASS" if code == "graphics_run_unsupported" else "FAIL",
-                 "run on graphics project returns graphics_run_unsupported", f"code={code}")
+            ok_run, sc_run, err_run = rpc.tool("run", {"project": gfx})
+            if not ok_run:
+                code = (sc_run or {}).get("error", {}).get("code")
+                emit("M3a-05", "PASS" if code == "graphics_run_unsupported" else "FAIL",
+                     "run on graphics project: M3 graphics_run_unsupported / M4 headless job",
+                     f"code={code}")
+            else:
+                jid = sc_run.get("jobId")
+                stop_res = rpc.ok("stop", {"jobId": jid}) if jid else {}
+                if jid:
+                    wait_job(rpc, jid, 15)
+                passed = bool(jid) and stop_res.get("status") in ("cancelled", "stopped", "succeeded", "failed")
+                emit("M3a-05", "PASS" if passed else "FAIL",
+                     "run on graphics project: M3 graphics_run_unsupported / M4 headless job",
+                     f"m4_headless_job={jid} stop_status={stop_res.get('status')}")
         except Exception as e:
-            emit("M3a-05", "FAIL", "run on graphics project returns graphics_run_unsupported", repr(e))
+            emit("M3a-05", "FAIL", "run on graphics project: M3 graphics_run_unsupported / M4 headless job", repr(e))
 
         # --- M3a-06 graphics build headless -------------------------------------
         try:

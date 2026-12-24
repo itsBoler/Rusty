@@ -11,11 +11,11 @@ import java.security.MessageDigest
 
 /** Saves graphics artifacts to the user-openable Downloads folder (no network/storage permission on API 29+). */
 object GfxDownloads {
-    const val DIR = "Download/RustyM4Spike"
+    const val DIR = "Download/Rusty/screenshots"
 
     fun saveBytes(context: Context, name: String, mime: String, bytes: ByteArray): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            val dir = File(context.getExternalFilesDir(null), "RustyM4Spike").apply { mkdirs() }
+            val dir = File(context.getExternalFilesDir(null), "Rusty/screenshots").apply { mkdirs() }
             val file = File(dir, name)
             file.writeBytes(bytes)
             return file.absolutePath
