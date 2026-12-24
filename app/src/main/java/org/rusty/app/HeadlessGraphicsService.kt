@@ -81,7 +81,7 @@ class HeadlessGraphicsService : Service() {
                     runCatching { GraphicsHost.stop() }
                     val rid = msg.data.getString(KEY_REQUEST_ID) ?: activeRequestId.get()
                     // If the program ignores the stop event, kill only :gfxshot after grace.
-                    worker.postDelayed({
+                    handler.postDelayed({
                         if (GraphicsHost.started && !GraphicsHost.exited()) {
                             activeWorkResult.get()?.let { rp ->
                                 runCatching { File("$rp.watchdog").writeText("stopped") }

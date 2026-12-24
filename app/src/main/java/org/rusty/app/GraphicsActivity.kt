@@ -32,6 +32,9 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
     private lateinit var status: TextView
     private lateinit var programPath: String
+    private var projectName: String = ""
+    private var statsPath: String = ""
+    private var lastPublishedStats: String? = null
     private var resultPath: String = ""
     private var lastWidth = 0
     private var lastHeight = 0
