@@ -36,6 +36,26 @@ arm64-v8a).
   simultaneous visible `:gfx` + headless GPU contexts, panic/loop/SIGSEGV under the
   service, frame stats headless-vs-visible tolerance. See the M4 test plan.
 
+## Step-1 concurrency gate (2026-12-24) — PASS on arm64
+
+- APK `v0.3.7-m4step1` (SHA-256
+  `119a66baf44e74c43a639bcb0e91c44fb822b208749f4db99fc4187947083af8`), branch `mcp-m4`
+  commit `7cf46c0`. Settings tap launched visible `:gfx` rendering `libgfx_triangle.so`
+  (`GraphicsActivity`), then bound `HeadlessGraphicsService` in separate `:gfxshot`
+  process and captured a screenshot while visible `:gfx` continued rendering.
+- `m4_step1_report (1).txt`: `ok=true`; visible process alive before/after capture;
+  visible heartbeat continued advancing after capture (`1798096707491` -> `1798096708563`,
+  +1072 ms); headless `:gfxshot` (`org.rusty.app:gfxshot`) `started=true`, `imagesSeen=2`,
+  `captureMs=483`, `elapsedMs=846`, `rowStride=2560`, `pixelStride=4`, corner
+  `[69,69,85]`, center `[255,206,129]`, 55,295 non-background pixels, outcome
+  `code=0 frames=4`.
+- `m4_step1_gfxshot.png`: 640x480, 3,560 bytes, SHA-256
+  `c4fee2cdc4cc39fd1676988c5ff3f22a2e8acae0265e10458086a0cffb33a1f1` (same correct
+  triangle); user observed no flicker/freeze/focus change ("nothing goes wrong").
+- Conclusion: two GPU contexts in separate `:gfx` + `:gfxshot` processes coexist on the
+  arm64 device; proceed with concurrent `:gfxshot` + visible `:gfx` design (no `gfx_busy`
+  fallback needed on this device).
+
 ## Goal
 
 Render a user graphics program (the `wgpu triangle` sample) offscreen with an
