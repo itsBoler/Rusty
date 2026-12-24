@@ -24,6 +24,14 @@ import org.rusty.app.graphics.GfxStatusStore
 /** Main-process client for the headless :gfxshot bound service. */
 object HeadlessGfxClient {
     fun request(context: Context, payload: JSONObject, timeoutMs: Long): JSONObject {
+        val first = requestOnce(context, payload, timeoutMs)
+        if (!first.optBoolean("_connectFailed", false)) return first
+        val second = requestOnce(context, payload, timeoutMs)
+        if (!second.optBoolean("_connectFailed", false)) return second
+        return error("gfx_unavailable", "Headless graphics service did not connect")
+    }
+
+    private fun requestOnce(context: Context, payload: JSONObject, timeoutMs: Long): JSONObject {
         val app = context.applicationContext
         val startedAt = System.currentTimeMillis()
         val worker = HandlerThread("gfxshot-client").apply { start() }
@@ -59,9 +67,9 @@ object HeadlessGfxClient {
             bound = app.bindService(
                 Intent(app, HeadlessGraphicsService::class.java), connection, Context.BIND_AUTO_CREATE,
             )
-            if (!bound) return error("gfx_unavailable", "Could not bind headless graphics service")
-            if (!connected.await(5, TimeUnit.SECONDS) || messenger.get() == null) {
-                return error("gfx_unavailable", "Headless graphics service did not connect")
+            if (!bound) return error("_connectFailed", "Could not bind headless graphics service").put("_connectFailed", true)
+            if (!connected.await(12, TimeUnit.SECONDS) || messenger.get() == null) {
+                return error("_connectFailed", "Headless graphics service did not connect").put("_connectFailed", true)
             }
             val msg = Message.obtain(null, HeadlessGraphicsService.MSG_REQUEST).apply {
                 data = Bundle().apply { putString(HeadlessGraphicsService.KEY_REQUEST, payload.toString()) }

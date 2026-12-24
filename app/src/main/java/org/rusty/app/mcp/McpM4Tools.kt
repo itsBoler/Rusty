@@ -77,8 +77,8 @@ class McpM4Tools(
     private fun screenshot(args: JSONObject): Triple<JSONObject, JSONObject, List<JSONObject>> {
         val project = projectArg(args)
         val lib = requireBuiltGraphics(project)
-        val width = intArg(args, "width", 640, 16, 2048)
-        val height = intArg(args, "height", 480, 16, 2048)
+        val width = intArg(args, "width", 640, 16, 16384)
+        val height = intArg(args, "height", 480, 16, 16384)
         if (width.toLong() * height.toLong() > MAX_PIXELS) {
             throw McpToolException("size_too_large", "Requested ${width}x${height} exceeds the 4 MP limit ($MAX_PIXELS pixels)")
         }
@@ -124,8 +124,8 @@ class McpM4Tools(
     private fun frameStats(args: JSONObject): Triple<JSONObject, JSONObject, List<JSONObject>> {
         val project = projectArg(args)
         val lib = requireBuiltGraphics(project)
-        val width = intArg(args, "width", 640, 16, 2048)
-        val height = intArg(args, "height", 480, 16, 2048)
+        val width = intArg(args, "width", 640, 16, 16384)
+        val height = intArg(args, "height", 480, 16, 16384)
         if (width.toLong() * height.toLong() > MAX_PIXELS) {
             throw McpToolException("size_too_large", "Requested ${width}x${height} exceeds the 4 MP limit")
         }

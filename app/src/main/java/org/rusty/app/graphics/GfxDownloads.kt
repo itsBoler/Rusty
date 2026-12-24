@@ -33,7 +33,7 @@ object GfxDownloads {
             ?: throw IllegalStateException("openOutputStream failed for $name")
         val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
         resolver.update(uri, done, null, null)
-        return "Download/RustyM4Spike/$name"
+        return "$DIR/$name"
     }
 
     fun encodePng(pixels: IntArray, width: Int, height: Int): ByteArray {
