@@ -16,10 +16,10 @@ NOT_TESTED=0`; manual M3a-M1..M4 PASS, `cleanup=gone`; see
 `docs/device-test-mcp-m3a.md`; patch `v0.3.5-m3a1` fixed the `BuildService` start/stop
 race crash from `v0.3.5-m3a`). **M3b APPROVED on `v0.3.6-m3b2`** (cumulative `run.sh m3b` `PASS=86 FAIL=0 BLOCKED=0
 NOT_TESTED=0`; manual M3a-M1..M4 PASS, `cleanup=gone`; see
-`docs/device-test-mcp-m3b.md`). **M3 complete.** **M4 design + spike written** in
-`docs/specs/2026-12-24-mcp-server-m4-design.md` (spike PASS for ImageReader offscreen
-readback in `:gfx` on arm64; approach B evaluated as fallback); awaiting approval —
-**no M4 production code written**.
+`docs/device-test-mcp-m3b.md`). **M3 complete.** **M4 design approved with amendments**; **M4 implemented, awaiting device verification
+on `v0.3.7-m4`** (`docs/specs/2026-12-24-mcp-server-m4-design.md`,
+`docs/device-test-mcp-m4.md`; step-1 concurrency gate PASS on arm64 for the light
+triangle; `gfx_busy`/device-loss fallback remains implemented); no M5 work.
 
 ## 1. Goal
 

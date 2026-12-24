@@ -1,7 +1,13 @@
 # Device test checklist — MCP Phase M4
 
-**Status:** **DESIGN / TEST PLAN ONLY (2026-12-24)** — no M4 production code yet; no
-device PASS. This checklist is the planned manual gate for the signed `v0.3.7-m4` build.
+**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.7-m4`** — implementation complete;
+no device PASS yet. This checklist is the manual gate for the signed `v0.3.7-m4` build.
+**Install:** `v0.3.7-m4` uses base 0.3.7 (versionCode 307, same as throwaway
+`v0.3.7-m4spike1`/step-1) and the same `CN=Rusty Release` key, so it installs in place
+over the spike APK or `v0.3.6-m3b2` without uninstalling and keeps projects/toolchain.
+**Concurrency scope:** verified on the arm64 device only for the light triangle
+workload; heavier workloads may hit `gfx_busy` or a clean crash/device-loss error (paths
+remain implemented and documented).
 **Baseline:** M1 APPROVED `v0.3.1-m1`; M2a APPROVED `v0.3.2-m2a`; M2b APPROVED
 `v0.3.4-m2b2`; M3a APPROVED `v0.3.5-m3a1`; M3b APPROVED `v0.3.6-m3b2`.
 **Design:** `docs/specs/2026-12-24-mcp-server-m4-design.md`.
@@ -26,15 +32,29 @@ prompt), M2a, M2b test mode (ON/OFF/ON, two-step Disable AI access → wait serv
 `m4_checks.py` (`M4-01..M4-17`, `M4-CLEANUP`, `M4-18` token self-check) while test mode is ON.
 Report: `mcp-report-m4-<version>-<abi>-<timestamp>.md`.
 
-Automated M4 rows (see design §9.1): tools list + graphics `run` accepted; triangle
-screenshot PNG/readback/saved path; custom size/time/frame parameters; limits and
-validation (`size_too_large`, `invalid_argument`, `project_not_graphics`,
-`build_required`); panic clean error; loop timeout clean error; SIGSEGV clean crash error
-+ reason; `get_frame_stats` fixed equal measurement window FPS + start-to-start interval
-percentiles; headless graphics `run` + `stop` + busy release; `get_gfx_status`
-visible/headless states + crash reason; headless `/test/ui` unchanged; sanitization/no
-token; busy/conflict; M4-15 concurrency check; memory/size caps (M4-17); cleanup (M4-14);
-report token self-check (M4-18).
+Automated M4 rows (see design §9.1): `M4-01` tools list; `M4-02` triangle screenshot
+PNG/image block/saved path; `M4-03` custom size/time; `M4-04` limits/validation;
+`M4-05` panic; `M4-06` loop timeout; `M4-07` SIGSEGV crash reason; `M4-08` fixed-window
+FPS + start-to-start interval stats; `M4-09` headless graphics `run`/`stop`/panic job;
+`M4-10` `get_gfx_status` states/crash reason; `M4-11` headless `/test/ui` unchanged;
+`M4-12` sanitization; `M4-13` busy/conflict; `M4-14` cleanup; `M4-15` concurrency
+(`:gfxshot` + visible `:gfx` light triangle; brief visible viewport may appear during the
+check); `M4-17` memory/size caps; `M4-18` report token self-check.
+
+**Both manual passes are required on the final APK:**
+
+```sh
+sh scripts/mcp-test/manual-m4.sh
+sh scripts/mcp-test/manual-m3a.sh
+```
+
+`manual-m4.sh` is state-driven (no fixed timers, test-mode banner, y/n only on visual
+state): M4-M1 other app on screen + headless screenshot no visual disturbance; M4-M2
+visible `:gfx` Run + concurrent `:gfxshot` screenshot same project + Stop (no flicker;
+`gfx_busy` fallback documented for heavier workloads); M4-M3 open saved PNG from
+`Download/Rusty/screenshots/`; M4-M4 visible Run → wait fixed 3000 ms window complete →
+Stop → compare visible vs headless **FPS + start-to-start interval** percentiles
+(±25% FPS/p50 or ±5 ms; p90 ±40% or ±10 ms). Cleanup asserted gone; never prints token.
 
 **Taps for `run.sh m4`:** same M2/M3 test-mode prompts (ON test mode → screen OFF for the
 10-minute timer + `y`/`n` → OFF test mode → ON test mode → tap **Disable AI access (MCP)**

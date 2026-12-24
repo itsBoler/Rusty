@@ -1,8 +1,8 @@
 # Rusty MCP Server — Phase M4 Design and Test Plan
 
-**Status:** DESIGN APPROVED with amendments (2026-12-24); implementation in progress.
-**No M4 production code was merged before the first `:gfxshot` concurrency gate
-(§10 step 1).** Spike APK was throwaway (branch `spike-m4-offscreen`, tag
+**Status:** DESIGN APPROVED with amendments (2026-12-24); **M4 implemented, awaiting
+device verification on `v0.3.7-m4`**. Step-1 concurrency gate PASS on arm64 for the
+light triangle; `gfx_busy`/device-loss fallback remains implemented; no device PASS yet. Spike APK was throwaway (branch `spike-m4-offscreen`, tag
 `v0.3.7-m4spike1`, commit `92e1cc9`) and is not merged.
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED on
 `v0.3.4-m2b2`; M3a APPROVED on `v0.3.5-m3a1`; **M3b APPROVED on `v0.3.6-m3b2`**.
