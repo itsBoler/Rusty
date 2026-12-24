@@ -76,9 +76,11 @@ class HeadlessGraphicsService : Service() {
         val resultPath = req.optString("resultPath")
         val safeProgram = File(program).canonicalFile
         val appDir = filesDir.canonicalFile
-        if (!safeProgram.path.startsWith(appDir.path) || !safeProgram.name.endsWith(".so")) {
+        val nativeDir = File(applicationInfo.nativeLibraryDir).canonicalFile
+        val allowed = safeProgram.path.startsWith(appDir.path) || safeProgram.path.startsWith(nativeDir.path)
+        if (!allowed || !safeProgram.name.endsWith(".so")) {
             return JSONObject().put("ok", false).put("code", "invalid_argument")
-                .put("message", "program must be an app-private compiled .so")
+                .put("message", "program must be an app-private or bundled compiled .so")
         }
         val runDir = File(filesDir, "mcp/gfxshot/$requestId").apply {
             deleteRecursively()
