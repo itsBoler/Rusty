@@ -277,9 +277,13 @@ def main():
                       and len(results) == 4 and all_ok and clean_ok and labels_ok
                       and bench.get("allClean") is True)
             ev = " ".join(f"{k}:{v[0]}/{v[1]}/n={v[2]}" for k, v in sorted(structure.items()))
+            clean_details = " ".join(
+                f"{bid}:clean={results.get(bid, {}).get('clean')}/failed={results.get(bid, {}).get('cleanFailed')}/ctx={[(results.get(bid, {}).get('context') or {}).get(k) for k in ('batteryLevelPct', 'charging', 'rustyForeground', 'lastInputAgeMs', 'screenInteractive', 'thermalStatus')]}"
+                for bid in ("3.4", "3.5", "3.6", "3.7")
+            )
             emit("M5-02", "PASS" if passed else "FAIL",
                  "run_benchmark fast suite returns structured results; modes labeled; clean when idle",
-                 f"job={fast_job_id} status={job.get('status')} why={why} ret={ret_ok} clean={clean_ok} labels={labels_ok} {ev}")
+                 f"job={fast_job_id} status={job.get('status')} why={why} ret={ret_ok} clean={clean_ok} labels={labels_ok} {ev} {clean_details}")
         except Exception as e:
             emit("M5-02", "FAIL", "run_benchmark fast suite structured clean results", repr(e))
 
@@ -337,7 +341,7 @@ def main():
                 sp = spread_of(r)
                 vok = r.get("varianceOk") is True
                 good = n >= 2 and sp is not None and sp <= 40.0 and vok
-                details.append(f"{bid}:n={n},spread={sp},varianceOk={vok}")
+                details.append(f"{bid}:n={n},spread={sp},varianceOk={vok},samples={r.get('samples')}")
                 passed = passed and good
             emit("M5-05", "PASS" if passed else "FAIL",
                  "repeated idle runs within stated variance (spreadPct<=40, varianceOk true) for 3.4/3.5/3.7",

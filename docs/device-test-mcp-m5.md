@@ -30,11 +30,16 @@ prompt), M2a, M2b test mode (ON/OFF/ON, two-step Disable AI access → wait serv
 then `m5_checks.py` (`M5-01..M5-10`, `M5-CLEANUP`, `M5-18` token self-check) while test
 mode is ON. Report: `mcp-report-m5-<version>-<abi>-<timestamp>.md`.
 
-**M5 TAP / device idleness:** when the script reaches M5 (after M4), **bring Rusty to the
-foreground (Home) and leave the phone untouched** while the M5 benchmarks run. The test
-mode fixture holds a screen wake lock for the run; 3.2/3.3 are cold heavy builds and may
-take a few minutes. Do not touch the screen or switch apps during M5 (except the state-
-driven manual checks below).
+**M5 TAP / device idleness:** when the script reaches M5 (after M4), **plug in the
+charger (or charge battery ≥30%) and bring Rusty to the foreground Home screen, then leave
+the phone untouched** while the M5 benchmarks run. The script sets a test-mode banner and
+waits until Rusty Home is resumed (`/test/ui` `appResumed=true`, `screen=home`) before
+starting M5 checks; the test-mode fixture holds a screen wake lock. 3.2/3.3 are cold heavy
+builds and may take a few minutes. Clean criteria require battery ≥30% or charging, Rusty
+foreground, screen interactive, no input for ≥30 s and no input/foreground change during
+the run; a run with Rusty backgrounded or low battery is correctly flagged `clean:false`
+and fails M5-02/M5-06 rather than relaxing the criteria. Do not touch the screen or switch
+apps during M5 (except the state-driven manual checks below).
 
 Automated M5 rows (see design §5): `M5-01` list_benchmarks definitions/modes/default
 repeats; `M5-02` fast suite 3.4/3.5/3.6/3.7 structured results, mode labels, clean when

@@ -666,8 +666,23 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
 
         if [ "$PHASE" = "m5" ]; then
             echo
-            echo "M5 TAP NOW: bring Rusty to the foreground (Home) and leave the phone untouched while the M5 benchmarks run"
-            echo "         (test mode keeps the screen on; heavy 3.2/3.3 cold builds may take a few minutes)."
+            echo "M5 TAP NOW: PLUG IN THE CHARGER (or charge battery >=30%) and bring Rusty to the foreground Home screen."
+            echo "         Leave the phone untouched while the M5 benchmarks run (test mode keeps the screen on;"
+            echo "         3.2/3.3 cold builds may take a few minutes). Script waits for Rusty Home to be foreground..."
+            probe_test_route /test/fixture '{"action":"set_banner","text":"M5 benchmarks: keep Rusty open, device charged/plugged in, phone untouched"}'
+            M5_UI_OK=0
+            M5_UI_END=$(($(date +%s) + 180))
+            while [ "$(date +%s)" -lt "$M5_UI_END" ]; do
+                probe_test_ui
+                if [ "$PROBE_CODE" = "200" ] && printf '%s' "$PROBE_BODY" | python3 -c 'import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get("appResumed") and d.get("screen")=="home" else 1)' 2>/dev/null; then
+                    M5_UI_OK=1
+                    break
+                fi
+                sleep 1
+            done
+            if [ "$M5_UI_OK" != "1" ]; then
+                echo "WARNING: Rusty Home was not foreground when M5 started; clean checks may fail."
+            fi
             M5_OUT="$TMP/m5.out"
             M5_ERR="$TMP/m5.err"
             python3 "$ROOT/scripts/mcp-test/m5_checks.py" > "$M5_OUT" 2> "$M5_ERR" || true
@@ -682,6 +697,7 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
                 record "M5-00" "M5 checks produced results" "FAIL" "${M5_ERR_TEXT:-no-results}"
                 raw_failure "M5-00" "m5_checks.py failure" "${M5_ERR_TEXT:-no output}"
             fi
+            probe_test_route /test/fixture '{"action":"set_banner","text":"M5 checks finished — follow terminal prompts to finish"}'
         fi
 
         if [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$PHASE" = "m3b" ] || [ "$PHASE" = "m4" ] || [ "$PHASE" = "m5" ]; then
