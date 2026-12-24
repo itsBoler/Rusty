@@ -1,7 +1,40 @@
 # M4 offscreen-readback spike (manual procedure)
 
-**Status:** NOT TESTED. This cannot run until the M4 `:gfxshot` PoC exists. It records
-what the PoC must prove on the Xiaomi 220333QAG (Android 12, arm64-v8a).
+**Status:** **SPIKE PASS on arm64 test device (2026-12-24)** for the ImageReader-backed
+Surface approach in `:gfx` (unmodified user wgpu program). Remaining implementation gates
+(separate `:gfxshot` process, concurrent visible `:gfx`, panic/loop/SIGSEGV under the
+headless service) are in M4-05..M4-12 and manual M4-M1..M4. This file records the
+spike evidence and what the full PoC must prove on the Xiaomi 220333QAG (Android 12,
+arm64-v8a).
+
+## Spike evidence (2026-12-24)
+
+- Throwaway spike branch `spike-m4-offscreen`, commit `92e1cc9`, tag `v0.3.7-m4spike1`
+  (not merged; no production code). Spike APK SHA-256
+  `7eb9bc2df46ac66315bbda66fd2fa3ed6cb0878f8cf2a4952e3d80715dbc370a`; single Settings tap
+  ran a spike Activity in `:gfx` that created
+  `ImageReader.newInstance(640, 480, PixelFormat.RGBA_8888, 2)` and passed
+  `imageReader.surface` to the existing `GraphicsHost.start(...)` with the unmodified
+  bundled `libgfx_triangle.so` (normal template/SDK build).
+- Result (`Download/RustyM4Spike/m4_spike_report.txt`):
+  - process `org.rusty.app:gfx`, Android SDK 31, `GraphicsHost.start` returned true;
+  - first image captured at 278 ms, `imagesSeen=1`; program rendered 28 frames before
+    stop (`outcome=code=0 frames=28`);
+  - plane `rowStride=2560`, `pixelStride=4`, 1 plane, format 1;
+  - PNG `640x480` RGBA, 3,560 bytes, SHA-256
+    `c4fee2cdc4cc39fd1676988c5ff3f22a2e8acae0265e10458086a0cffb33a1f1`;
+  - pixels: background corner `(69,69,85)` (251,905 px), orange triangle center
+    `(255,206,129)` (55,295 px); PNG visually inspected and correct; saved under
+    MediaStore `Download/RustyM4Spike/m4_spike_triangle_640x480.png`.
+- User code change for approach A: **none** for existing template/`run_wgpu` programs.
+- Approach B (offscreen texture through SDK/wrapper/template changes) was evaluated in
+  `docs/specs/2026-12-24-mcp-server-m4-design.md` §2.2: no source change for helper-only
+  templates if the SDK selects the target transparently, but it requires an SDK/ABI
+  change, project recompiles/cache-key bump, and custom raw-surface code must change;
+  retained as fallback only.
+- Not yet tested by the spike: HeadlessGraphicsService in separate `:gfxshot` process,
+  simultaneous visible `:gfx` + headless GPU contexts, panic/loop/SIGSEGV under the
+  service, frame stats headless-vs-visible tolerance. See the M4 test plan.
 
 ## Goal
 
