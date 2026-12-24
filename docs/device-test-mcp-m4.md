@@ -66,7 +66,9 @@ disabling test mode at the end. Everything else is automated.
 - `manual-m4.sh`: M4-M1..M4 PASS; `cleanup=gone`; no token in reports.
 - Carried `manual-m3a.sh`: M3a-M1..M4 PASS, `cleanup=gone`.
 - Step-1 gate: `:gfxshot` works while visible `:gfx` is rendering (result reported to
-  user before building the rest; M4-15/M4-M2). Acceptance: triangle screenshot
+  user before building the rest; M4-15/M4-M2). **Scope:** concurrency is verified only
+  for the light triangle workload on this device; heavier workloads may hit `gfx_busy` or
+  a clean device-loss/crash error, which remain implemented and documented. Acceptance: triangle screenshot
   correct/non-empty/expected resolution while the screen shows something else with no
   visible interruption; panic/loop/SIGSEGV produce clean errors and `:gfxshot` cleanup
   without killing main/visible `:gfx`; screenshot while the user runs the same program on

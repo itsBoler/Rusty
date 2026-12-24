@@ -85,7 +85,7 @@ mod android {
         }
     }
 
-    /// `GraphicsHost.nativeStart(path, surface, width, height, resultPath) -> Boolean`
+    /// `GraphicsHost.nativeStart(path, surface, width, height, resultPath, statsPath, windowMs) -> Boolean`
     #[no_mangle]
     pub extern "system" fn Java_org_rusty_app_graphics_GraphicsHost_nativeStart(
         mut env: JNIEnv,
@@ -95,6 +95,8 @@ mod android {
         width: jint,
         height: jint,
         result_path: JString,
+        stats_path: JString,
+        window_ms: jint,
     ) -> jboolean {
         let path: String = match env.get_string(&path) {
             Ok(value) => value.into(),
@@ -108,6 +110,17 @@ mod android {
             std::env::set_var("RUSTY_RESULT_PATH", &result);
             install_signal_handlers(&result);
         }
+        let stats: String = env
+            .get_string(&stats_path)
+            .map(|value| value.into())
+            .unwrap_or_default();
+        if !stats.is_empty() {
+            std::env::set_var("RUSTY_GFX_STATS_PATH", &stats);
+        } else {
+            std::env::remove_var("RUSTY_GFX_STATS_PATH");
+        }
+        let win = if window_ms > 0 { window_ms } else { 3000 };
+        std::env::set_var("RUSTY_GFX_WINDOW_MS", win.to_string());
         let window = unsafe {
             ndk_sys::ANativeWindow_fromSurface(env.get_native_interface(), surface.as_raw())
         };

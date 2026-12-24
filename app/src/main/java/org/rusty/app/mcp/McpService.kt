@@ -12,8 +12,10 @@ import androidx.core.app.NotificationCompat
 import java.io.File
 import org.rusty.app.BuildConfig
 import org.rusty.app.R
+import org.rusty.app.GraphicsActivity
 import org.rusty.app.RustyApp
 import org.rusty.app.UiProbe
+import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.toolchain.ToolchainManager
 
 /**
@@ -79,10 +81,13 @@ class McpService : Service() {
                 }
                 val tools = McpCombinedTools(
                     McpCombinedTools(
-                        McpTools(manager = manager, busy = domain.busy, sdkDir = sdkDir),
-                        McpM3Tools(appContext, domain),
+                        McpCombinedTools(
+                            McpTools(manager = manager, busy = domain.busy, sdkDir = sdkDir),
+                            McpM3Tools(appContext, domain),
+                        ),
+                        McpM3bTools(appContext, domain),
                     ),
-                    McpM3bTools(appContext, domain),
+                    McpM4Tools(appContext, domain),
                 )
                 val srv = McpHttpServer(
                     token = token,
@@ -96,7 +101,40 @@ class McpService : Service() {
                     status = McpRuntime.status,
                     fixedPort = McpHttpServer.DEFAULT_PORT,
                     tools = tools,
-                    testFixture = McpTestFixtureImpl(manager.projectsDir, domain.busy),
+                    testFixture = McpTestFixtureImpl(manager.projectsDir, domain.busy) { name ->
+                        val proj = manager.list().firstOrNull { it.name == name }
+                        val abi = ToolchainManager.abiFor(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
+                        val tc = abi?.let {
+                            ToolchainManager(appContext.filesDir, it).installedOrNull()
+                                ?: ToolchainManager(File(appContext.filesDir, "validation"), it).installedOrNull()
+                        }
+                        if (proj == null || proj.kind != org.rusty.app.projects.ProjectManager.Kind.Graphics || tc == null) {
+                            false
+                        } else {
+                            val lib = File(
+                                ProjectBuilder.targetDir(appContext),
+                                "${tc.triple}/debug/lib${name.replace('-', '_')}.so",
+                            )
+                            if (!lib.isFile) {
+                                false
+                            } else {
+                                val result = File(appContext.filesDir, "mcp/gfx/visible-fixture-$name.txt").apply {
+                                    parentFile?.mkdirs()
+                                    delete()
+                                }
+                                File("${result.absolutePath}.hb").delete()
+                                appContext.startActivity(
+                                    Intent(appContext, GraphicsActivity::class.java)
+                                        .putExtra(GraphicsActivity.EXTRA_PROGRAM, lib.absolutePath)
+                                        .putExtra(GraphicsActivity.EXTRA_PROJECT, name)
+                                        .putExtra(GraphicsActivity.EXTRA_RESULT_PATH, result.absolutePath)
+                                        .putExtra(GraphicsActivity.EXTRA_AUTO_STOP_MS, 6000L)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                                true
+                            }
+                        }
+                    },
                     testMode = { McpRuntime.testMode.value },
                     uiState = { UiProbe.snapshotJson() },
                 )

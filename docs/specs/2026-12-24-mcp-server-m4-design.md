@@ -345,6 +345,11 @@ outcomes are bounded/sanitized.
   serialize with the visible run and document it. Headless `run` holds project busy key
   `"graphics-run"`; screenshot/frame_stats return `gfxshot_busy` while `:gfxshot` is
   occupied.
+- **Device verification scope:** step-1 on the arm64 device verified concurrency only for
+  the very light `libgfx_triangle.so` template. Heavier graphics workloads may exhaust GPU
+  memory/bandwidth or cause device loss; the `gfx_busy` / `program_crashed` / timeout error
+  paths remain implemented and must be kept. Document any heavier-workload contention as
+  known/fallback rather than assuming concurrency is universally safe.
 - `get_gfx_status` always distinguishes visible vs headless; `stop` of an MCP job never
   stops the visible `:gfx` run unless it was the AI takeover target.
 
@@ -405,7 +410,9 @@ M3b checks, runs `m4_checks.py` while test mode is ON; report
 
 (Concurrent visible-run screenshot M4-15 is also covered by the emulator
 UI/instrumentation test and manual M4-M2; an automation hook may start/observe the
-visible run only if it does not require user taps.)
+visible run only if it does not require user taps. Concurrency is verified on the arm64
+device only for the light triangle workload; keep the `gfx_busy` / device-loss error path
+and document the light-workload-only scope.)
 
 ### 9.2 Emulator integration/UI tests (`app/src/androidTest`)
 

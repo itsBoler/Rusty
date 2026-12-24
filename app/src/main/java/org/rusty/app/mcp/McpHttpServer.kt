@@ -333,6 +333,7 @@ class McpHttpServer(
             "symlink_create" -> fixture.createSymlink(project, obj.optString("path"), obj.optString("target"))
             "write_raw" -> fixture.writeRaw(project, obj.optString("path"), obj.optString("base64"))
             "write_sized" -> fixture.writeSized(project, obj.optString("path"), obj.optInt("size", -1))
+            "start_visible_graphics" -> fixture.startVisibleGraphics(project)
             else -> false
         }
         if (!ok) {
@@ -585,11 +586,10 @@ class McpHttpServer(
             durationMs = durationMs,
             error = if (result.isError) result.structured.optJSONObject("error")?.optString("message") else null,
         )
+        val contentArray = JSONArray().put(JSONObject().put("type", "text").put("text", result.text))
+        result.extraContent.forEach { contentArray.put(it) }
         val resultObj = JSONObject()
-            .put(
-                "content",
-                JSONArray().put(JSONObject().put("type", "text").put("text", result.text)),
-            )
+            .put("content", contentArray)
             .put("structuredContent", result.structured)
             .put("isError", result.isError)
         sendJson(

@@ -15,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.rusty.app.BuildConfig
 import org.rusty.app.BuildForeground
+import org.rusty.app.HeadlessGfxClient
 import org.rusty.app.RustyDomain
 import org.rusty.app.compilation.BuildResult
 import org.rusty.app.compilation.Diagnostic
@@ -44,6 +45,7 @@ class McpJobManager(
     private val lock = Any()
     private val runningJobs = ConcurrentHashMap<String, Job>()
     private val activeExecutions = ConcurrentHashMap<String, ExecutionController>()
+    private val activeGfxRuns = ConcurrentHashMap<String, String>()
     private val stopRequested = ConcurrentHashMap.newKeySet<String>()
 
     private fun toolchain(): ToolchainManager.Installed? {
@@ -108,13 +110,7 @@ class McpJobManager(
 
     fun startRun(projectName: String): JSONObject {
         synchronized(lock) {
-            val p = project(projectName)
-            if (p.kind == ProjectManager.Kind.Graphics) {
-                throw McpToolException(
-                    "graphics_run_unsupported",
-                    "Graphics projects are build-only in M3; offscreen graphics run arrives in M4.",
-                )
-            }
+            project(projectName)
             requireToolchain()
             checkNoMcpConflict(projectName)
             return launchJob("run", projectName)
@@ -191,15 +187,23 @@ class McpJobManager(
         }
         stopRequested.add(job.id)
         val execution = activeExecutions[job.id]
+        val gfxRequest = activeGfxRuns[job.id]
         if (execution != null) {
             // Let the run coroutine observe Finished/Failed and flush logs/status.
             runCatching { execution.stop() }
+        } else if (gfxRequest != null) {
+            Thread { runCatching { HeadlessGfxClient.stop(context, gfxRequest) } }.start()
         } else {
             runningJobs[job.id]?.cancel()
         }
         val deadline = System.currentTimeMillis() + 8_000
         while (!job.status.terminal && System.currentTimeMillis() < deadline) {
             Thread.sleep(40)
+        }
+        if (!job.status.terminal) {
+            runningJobs[job.id]?.cancel()
+            val extraEnd = System.currentTimeMillis() + 2_000
+            while (!job.status.terminal && System.currentTimeMillis() < extraEnd) Thread.sleep(40)
         }
         return JSONObject()
             .put("jobId", job.id)
@@ -214,6 +218,9 @@ class McpJobManager(
         for (job in store.activeJobs()) {
             stopRequested.add(job.id)
             activeExecutions[job.id]?.let { runCatching { it.stop() } }
+            activeGfxRuns[job.id]?.let { rid ->
+                Thread { runCatching { HeadlessGfxClient.stop(context, rid) } }.start()
+            }
             runningJobs[job.id]?.cancel()
         }
     }
@@ -253,7 +260,11 @@ class McpJobManager(
             store.markRunning(jobId)
             when (job.kind) {
                 "build" -> runBuildJob(jobId, busyHandle)
-                "run" -> runTerminalJob(jobId, busyHandle)
+                "run" -> {
+                    val p = project(job.project ?: "")
+                    if (p.kind == ProjectManager.Kind.Graphics) runGraphicsJob(jobId, busyHandle)
+                    else runTerminalJob(jobId, busyHandle)
+                }
                 "add_dependency" -> runAddDependencyJob(jobId, busyHandle)
                 "warm_up" -> runWarmUpJob(jobId)
                 "clear_build_cache" -> runClearCacheJob(jobId)
@@ -285,6 +296,7 @@ class McpJobManager(
             )
         } finally {
             activeExecutions.remove(jobId)
+            activeGfxRuns.remove(jobId)
             stopRequested.remove(jobId)
             busyHandle?.let { domain.busy.release(it) }
         }
@@ -570,6 +582,91 @@ class McpJobManager(
             } else if (status == McpJobStatus.STOPPED) {
                 McpJobError("stopped", "Program stopped by user")
             } else null,
+        )
+    }
+
+    private suspend fun runGraphicsJob(jobId: String, busyHandle: org.rusty.app.projects.ProjectBusyRegistry.Handle) {
+        val job = store.get(jobId) ?: return
+        val project = project(job.project ?: return)
+        val started = System.currentTimeMillis()
+        BuildForeground.start(context, "AI building ${project.name}…")
+        val result = try {
+            executeBuild(jobId, project)
+        } finally {
+            BuildForeground.stop(context)
+        }
+        appendBuildSummaryLines(jobId, project, result)
+        recordSlowBuild(project, result, started, "MCP headless graphics run build")
+        val build = buildSummary(project, result)
+        if (!result.success) {
+            store.markTerminal(
+                jobId, McpJobStatus.FAILED, build = build,
+                error = McpJobError("build_failed", "Build failed"),
+            )
+            return
+        }
+        val so = result.sharedLibrary
+        if (so == null) {
+            store.markTerminal(
+                jobId, McpJobStatus.FAILED, build = build,
+                error = McpJobError("no_library", "No shared library produced"),
+            )
+            return
+        }
+        domain.busy.setKind(busyHandle, "graphics-run")
+        val requestId = "run-$jobId-${System.currentTimeMillis()}"
+        activeGfxRuns[jobId] = requestId
+        val dir = File(context.filesDir, "mcp/gfx/$requestId").apply { mkdirs() }
+        val payload = JSONObject()
+            .put("requestId", requestId)
+            .put("mode", "run")
+            .put("project", project.name)
+            .put("program", so.absolutePath)
+            .put("width", 640)
+            .put("height", 480)
+            .put("measurementWindowMs", 3000)
+            .put("resultPath", File(dir, "result.txt").absolutePath)
+            .put("statsPath", File(dir, "stats.json").absolutePath)
+        store.appendLine(jobId, "info", "Build succeeded; running graphics headless (:gfxshot 640x480)…")
+        val runStarted = System.currentTimeMillis()
+        val resp = HeadlessGfxClient.request(context, payload, 24L * 3600 * 1000)
+        activeGfxRuns.remove(jobId)
+        val runMs = System.currentTimeMillis() - runStarted
+        val outcome = resp.optString("outcome").ifEmpty {
+            if (resp.optBoolean("ok")) "finished" else "${resp.optString("code")}: ${resp.optString("message")}"
+        }
+        val failed = !resp.optBoolean("ok") || resp.optBoolean("failed") ||
+            outcome.startsWith("program panicked") || outcome.startsWith("program crashed") ||
+            outcome.startsWith("wgpu init failed") || outcome.startsWith("no host window")
+        val stopped = jobId in stopRequested || outcome.startsWith("stopped by user") ||
+            resp.optString("state") == "stopped"
+        val status = when {
+            stopped -> McpJobStatus.STOPPED
+            failed -> McpJobStatus.FAILED
+            else -> McpJobStatus.SUCCEEDED
+        }
+        val errorCode = when {
+            stopped -> "stopped"
+            outcome.startsWith("program panicked") -> "program_panicked"
+            outcome.startsWith("program crashed") -> "program_crashed"
+            outcome.startsWith("wgpu init failed") -> "gfx_init_failed"
+            !resp.optBoolean("ok") -> resp.optString("code").ifEmpty { "run_failed" }
+            failed -> "run_failed"
+            else -> null
+        }
+        val extra = JSONObject()
+        resp.optJSONObject("stats")?.let { extra.put("frameStats", it) }
+        store.appendLine(jobId, "info", "Headless graphics outcome: $outcome")
+        store.markTerminal(
+            jobId,
+            status,
+            build = build,
+            run = McpJobRunSummary(null, outcome, runMs),
+            error = if (status == McpJobStatus.SUCCEEDED) null else McpJobError(
+                errorCode ?: "run_failed",
+                if (stopped) "Graphics program stopped by user" else "Graphics program $outcome",
+            ),
+            result = extra,
         )
     }
 

@@ -287,8 +287,11 @@ mod tests {
         );
     }
 
+    static STATIC_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn run_loops_until_stop_and_reports_frames() {
+        let _guard = STATIC_TEST_LOCK.lock().unwrap();
         clear_host_window();
         set_host_window(0x1234, 640, 480);
         let mut count = 0u32;
@@ -307,6 +310,7 @@ mod tests {
 
     #[test]
     fn run_without_window_returns_error() {
+        let _guard = STATIC_TEST_LOCK.lock().unwrap();
         clear_host_window();
         let code = run(|_| {});
         assert_eq!(code, 1);

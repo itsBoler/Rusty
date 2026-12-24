@@ -33,6 +33,11 @@
             android:exported="false" />
 
         <service
+            android:name=".HeadlessGraphicsService"
+            android:process=":gfxshot"
+            android:exported="false" />
+
+        <service
             android:name=".BuildService"
             android:exported="false" />
 

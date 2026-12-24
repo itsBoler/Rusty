@@ -102,6 +102,7 @@ fun EditorScreen(
         val so = graphicsLaunch ?: return@LaunchedEffect
         val intent = Intent(context, GraphicsActivity::class.java)
             .putExtra(GraphicsActivity.EXTRA_PROGRAM, so.absolutePath)
+            .putExtra(GraphicsActivity.EXTRA_PROJECT, project.name)
             .putExtra(GraphicsActivity.EXTRA_RESULT_PATH, File(project.dir, RESULT_FILE).absolutePath)
         graphicsStartedAt = System.currentTimeMillis()
         graphicsLauncher.launch(intent)

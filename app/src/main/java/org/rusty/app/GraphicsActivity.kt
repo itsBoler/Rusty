@@ -14,6 +14,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import java.io.File
+import org.json.JSONObject
+import org.rusty.app.graphics.GfxStatusStore
 import org.rusty.app.graphics.GraphicsHost
 
 /**
@@ -30,6 +32,9 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
     private lateinit var status: TextView
     private lateinit var programPath: String
+    private var projectName: String = ""
+    private var statsPath: String = ""
+    private var lastPublishedStats: String? = null
     private var resultPath: String = ""
     private var lastWidth = 0
     private var lastHeight = 0
@@ -44,11 +49,25 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
             if (GraphicsHost.started && GraphicsHost.exited()) {
                 val outcome = readOutcome()
                     ?: "program exited without an outcome (no result recorded)"
+                publishStatsIfPresent()
+                val state = when {
+                    outcome.startsWith("program panicked") || outcome.startsWith("program crashed") -> "crashed"
+                    outcome.startsWith("stopped by user") -> "stopped"
+                    else -> "finished"
+                }
+                val crash = if (state == "crashed") GraphicsExit.humanize(outcome) else null
+                GfxStatusStore.updateVisible(
+                    this@GraphicsActivity, state,
+                    project = projectName.ifEmpty { null },
+                    outcome = outcome,
+                    crashReason = crash,
+                )
                 setStatus(outcome)
                 setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, outcome))
                 finish()
                 return
             }
+            publishStatsIfPresent()
             if (!stopping) watchdog()
             handler.postDelayed(this, 500)
         }
@@ -58,6 +77,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         programPath = intent.getStringExtra(EXTRA_PROGRAM)
             ?: GraphicsHost.bundledProgram(this, "libgfx_triangle.so")
+        projectName = intent.getStringExtra(EXTRA_PROJECT) ?: ""
         resultPath = intent.getStringExtra(EXTRA_RESULT_PATH) ?: ""
         autoStopMs = intent.getLongExtra(EXTRA_AUTO_STOP_MS, 0L)
         // The :gfx process is reused across programs; clear the previous run's state and
@@ -68,6 +88,9 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
             File(resultPath).delete()
             File("$resultPath.hb").delete()
         }
+        statsPath = File(filesDir, "mcp/gfx/visible-${projectName.ifEmpty { "gfx" }}.json").absolutePath
+        File(statsPath).delete()
+        lastPublishedStats = null
 
         surfaceView = SurfaceView(this)
         surfaceView.holder.addCallback(this)
@@ -127,7 +150,13 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
             File(resultPath).delete()
             File("$resultPath.hb").delete()
         }
-        val ok = GraphicsHost.start(programPath, surfaceView.holder.surface, width, height, resultPath)
+        statsPath = File(filesDir, "mcp/gfx/visible-${projectName.ifEmpty { "gfx" }}.json").absolutePath
+        File(statsPath).delete()
+        lastPublishedStats = null
+        val ok = GraphicsHost.start(programPath, surfaceView.holder.surface, width, height, resultPath, statsPath, 3000)
+        if (ok) {
+            GfxStatusStore.updateVisible(this, "running", project = projectName.ifEmpty { null })
+        }
         setStatus(if (ok) "Running" else "Failed to load program")
         if (!ok) {
             setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, "failed to load graphics program"))
@@ -139,6 +168,17 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (ok && autoStopMs > 0) {
             handler.postDelayed({ stopProgram() }, autoStopMs)
         }
+    }
+
+    private fun publishStatsIfPresent() {
+        val stats = GfxStatusStore.readStatsFile(File(statsPath)) ?: return
+        val text = stats.toString()
+        if (text == lastPublishedStats) return
+        lastPublishedStats = text
+        GfxStatusStore.updateVisible(
+            this, if (GraphicsHost.exited()) "finished" else "running",
+            project = projectName.ifEmpty { null }, frameStats = stats,
+        )
     }
 
     private fun stopProgram() {
@@ -206,6 +246,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     companion object {
         const val EXTRA_PROGRAM = "program"
+        const val EXTRA_PROJECT = "project"
         const val EXTRA_RESULT_PATH = "resultPath"
         const val EXTRA_OUTCOME = "outcome"
         /** Test-only: stop the program automatically after this many milliseconds. */
