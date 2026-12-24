@@ -1,6 +1,5 @@
 package org.rusty.app.benchmark
 
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,7 +48,7 @@ class BenchmarkLogicTest {
 
         val empty = BenchmarkStats.summarize(emptyList())
         assertEquals(0.0, empty.getDouble("spreadPct"), 0.0001)
-        assertEquals(JSONObject.NULL, JSONObject().put("x", empty.opt("min")).opt("x"))
+        assertEquals(0.0, empty.getDouble("median"), 0.0001)
     }
 
     @Test
