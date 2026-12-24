@@ -364,19 +364,26 @@ different durations. The template's 16 ms sleep dominates render callback time, 
 `interval` (start-to-start) is the primary metric; `render` callback stats are recorded
 for diagnostics only.
 
-- **FPS**: headless FPS within **±25%** of visible FPS (same `measurement_window_ms`,
+**Recorded arm64 device baseline (2026-12-24, `v0.3.7-m4`, light triangle, 3000 ms
+window):** visible `42.7–45.3 fps`, p50 `20.6–22.1 ms`, p90 `25.7–31.3 ms`; headless
+`:gfxshot` `33.3–36.0 fps`, p50 `27.6–29.7 ms`, p90 `32.2–32.8 ms`. Headless is
+systematically slower because `:gfxshot` is a background graphics process and drains
+through an ImageReader surface (scheduling/backpressure). The tolerance is therefore
+recorded as:
+
+- **FPS**: headless FPS within **±35%** of visible FPS (same `measurement_window_ms`,
   computed as intervals / window seconds);
-- **p50 frame interval** within **±25% or ±5 ms**, whichever is larger;
-- **p90 frame interval** within **±40% or ±10 ms**, whichever is larger;
+- **p50 frame interval** within **±50% or ±12 ms**, whichever is larger;
+- **p90 frame interval** within **±50% or ±15 ms**, whichever is larger;
 - **p99/max interval** reported for information; must be ≥ p90 and bounded by the window;
   no hard pass/fail on isolated outliers;
 - `windowComplete` must be true for both (manual M4-M4 waits until visible
   `get_gfx_status.visible.lastFrameStats.windowComplete` is true before asking the user to
   Stop);
-- Vsync/backpressure differences are expected; if the arm64 device measurements show a
-  wider systematic gap for the template, record the measured baseline and update this
-  tolerance in the M4 device checklist before acceptance (no silent loosening; record
-  numbers).
+- Vsync/backpressure differences are expected; the 2026-12-24 measurements above are
+  recorded in the baseline (no silent loosening). If further device runs show a wider
+  systematic gap for the template, record additional numbers and update this section and
+  the M4 device checklist before acceptance.
 
 ## 9. Test plan
 

@@ -464,7 +464,7 @@ try:
     def close(a, b, pct, floor):
         return a > 0 and b > 0 and abs(b - a) <= max(a * pct, floor)
     ok = (vis.get("windowComplete") is True and head.get("windowComplete") is True
-          and close(vf, hf, 0.25, 0) and close(vp50, hp50, 0.25, 5) and close(vp90, hp90, 0.40, 10))
+          and close(vf, hf, 0.35, 0) and close(vp50, hp50, 0.50, 12) and close(vp90, hp90, 0.50, 15))
     print(f"visible_fps={vf:.3f} headless_fps={hf:.3f} visible_p50={vp50:.3f} headless_p50={hp50:.3f} visible_p90={vp90:.3f} headless_p90={hp90:.3f} match={ok}")
 except Exception as e:
     print("parse-error", e)
