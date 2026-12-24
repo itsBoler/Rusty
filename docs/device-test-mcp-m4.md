@@ -1,7 +1,11 @@
 # Device test checklist — MCP Phase M4
 
-**Status:** **READY FOR DEVICE VERIFICATION on `v0.3.7-m4`** — implementation complete;
-no device PASS yet. This checklist is the manual gate for the signed `v0.3.7-m4` build.
+**Status (2026-12-24): M4 APPROVED on `v0.3.7-m4`** — cumulative `run.sh m4`
+`PASS=103 FAIL=0 BLOCKED=0 NOT_TESTED=0`
+(`mcp-report-m4-0.3.7-m4-arm64-v8a-20261224-111415.md`); `manual-m4.sh` M4-M1..M4 PASS,
+`cleanup=gone` (`mcp-manual-m4-20261224-112837.md`); carried `manual-m3a.sh` M3a-M1..M4
+PASS, `cleanup=gone` (`mcp-manual-m3a-20261224-111935.md`). **M4 is approved on
+`v0.3.7-m4`; no M5 work started.**
 **Install:** `v0.3.7-m4` uses base 0.3.7 (versionCode 307, same as throwaway
 `v0.3.7-m4spike1`/step-1) and the same `CN=Rusty Release` key, so it installs in place
 over the spike APK or `v0.3.6-m3b2` without uninstalling and keeps projects/toolchain.

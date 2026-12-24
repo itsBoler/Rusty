@@ -16,10 +16,11 @@ NOT_TESTED=0`; manual M3a-M1..M4 PASS, `cleanup=gone`; see
 `docs/device-test-mcp-m3a.md`; patch `v0.3.5-m3a1` fixed the `BuildService` start/stop
 race crash from `v0.3.5-m3a`). **M3b APPROVED on `v0.3.6-m3b2`** (cumulative `run.sh m3b` `PASS=86 FAIL=0 BLOCKED=0
 NOT_TESTED=0`; manual M3a-M1..M4 PASS, `cleanup=gone`; see
-`docs/device-test-mcp-m3b.md`). **M3 complete.** **M4 design approved with amendments**; **M4 implemented, awaiting device verification
-on `v0.3.7-m4`** (`docs/specs/2026-12-24-mcp-server-m4-design.md`,
-`docs/device-test-mcp-m4.md`; step-1 concurrency gate PASS on arm64 for the light
-triangle; `gfx_busy`/device-loss fallback remains implemented); no M5 work.
+`docs/device-test-mcp-m3b.md`). **M3 complete.** **M4 APPROVED on `v0.3.7-m4`** (cumulative `run.sh m4` `PASS=103 FAIL=0 BLOCKED=0
+NOT_TESTED=0`; `manual-m4.sh` M4-M1..M4 PASS, carried `manual-m3a.sh` PASS, cleanup gone;
+see `docs/device-test-mcp-m4.md`; concurrency verified only for light triangle on this
+device; `gfx_busy`/device-loss fallback remains implemented). **M4 complete; no M5 work
+until separately approved.**
 
 ## 1. Goal
 

@@ -784,13 +784,13 @@ version impact before implementing.
 | R6 | No shared domain layer / UI-local state | MCP and UI diverge; race conditions | Introduce shared controllers/job registry in M2/M3; MCP never calls Compose | Implementer | M2/M3 | Open |
 | R7 | Editor overwrites AI work with stale buffer | Data loss | File watcher reload (AI wins), atomic writes, unsaved marker, Save/Run split | Implementer | M2 | Open |
 | R8 | Concurrent UI/MCP builds race shared cache | Corrupt/rebuild storm | One scheduler/mutex around `ProjectBuilder`; reuse `BuildForeground` | Implementer | M3 | Open |
-| R9 | ImageReader surface unsupported by wgpu | M4 blocked | Device spike first; fallback SDK offscreen texture mode | Implementer + device owner | M4 | Open |
-| R10 | `:gfxshot` vs visible `:gfx` GPU/memory contention | Flicker/OOM/device loss | Separate process; cap size/memory; busy error if needed; never touch visible surface | Implementer | M4 | Open |
-| R11 | Frame stats instrumentation misses arbitrary programs | Incomplete M4 contract | Document SDK-loop contract; explicit error for unsupported programs; add stats for `run_wgpu` | Implementer | M4 | Open |
+| R9 | ImageReader surface unsupported by wgpu | M4 blocked | Device spike first; fallback SDK offscreen texture mode | Implementer + device owner | M4 | **Closed:** ImageReader + unmodified wgpu program proven on arm64 (`v0.3.7-m4`) |
+| R10 | `:gfxshot` vs visible `:gfx` GPU/memory contention | Flicker/OOM/device loss | Separate process; cap size/memory; busy error if needed; never touch visible surface | Implementer | M4 | **Mitigated:** light-triangle concurrency verified on arm64; `gfx_busy`/device-loss paths remain; heavier workloads not universally guaranteed |
+| R11 | Frame stats instrumentation misses arbitrary programs | Incomplete M4 contract | Document SDK-loop contract; explicit error for unsupported programs; add stats for `run_wgpu` | Implementer | M4 | **Mitigated:** `run_wgpu` stats + `stats_unavailable`; equal-window FPS/interval baseline recorded |
 | R12 | 3.1 cold start cannot be fully agent-run | M5 acceptance ambiguity | Assist with app-recorded timing + user swipe/launch; or debug-only harness; record limitation | Device owner | M5 | Open |
 | R13 | rust-analyzer absent from toolchain bundle | M3 analyzer tools unavailable | Audit toolchain bundle in M3; return actionable `unavailable` or bundle it | Implementer | M3 | **Closed:** bundled rust-analyzer + rust-src in toolchain; analyzer tools approved on `v0.3.6-m3b2` |
 | R14 | MCP import cannot use SAF picker | M2 import tool unclear | Use file-map/base64 import or approved import folder; no UI automation | Implementer | M2 | Open |
-| R15 | PNG/image memory spike | `:gfxshot` OOM | Separate process; cap dimensions; reject oversized; stream/copy carefully | Implementer | M4 | Open |
+| R15 | PNG/image memory spike | `:gfxshot` OOM | Separate process; cap dimensions; reject oversized; stream/copy carefully | Implementer | M4 | **Mitigated:** 4 MP/8 MiB/ImageReader caps tested (M4-04/M4-17); `:gfxshot` isolation |
 | R16 | Benchmark noise/thermal variance | Misleading numbers | `clean` flag + raw samples + device context; idle criteria; repeat runs | Implementer + device owner | M5 | Open |
 | R17 | Release build has no `adb`/debug access for tests | Evidence gaps | Acode Alpine test kit + in-app Copy report + manual checklist | Device owner | All | Mitigated by design |
 

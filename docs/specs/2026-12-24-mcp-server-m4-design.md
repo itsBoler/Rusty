@@ -1,9 +1,14 @@
 # Rusty MCP Server — Phase M4 Design and Test Plan
 
-**Status:** DESIGN APPROVED with amendments (2026-12-24); **M4 implemented, awaiting
-device verification on `v0.3.7-m4`**. Step-1 concurrency gate PASS on arm64 for the
-light triangle; `gfx_busy`/device-loss fallback remains implemented; no device PASS yet. Spike APK was throwaway (branch `spike-m4-offscreen`, tag
-`v0.3.7-m4spike1`, commit `92e1cc9`) and is not merged.
+**Status (2026-12-24): M4 APPROVED on `v0.3.7-m4`** — cumulative `run.sh m4`
+`PASS=103 FAIL=0 BLOCKED=0 NOT_TESTED=0`
+(`mcp-report-m4-0.3.7-m4-arm64-v8a-20261224-111415.md`); `manual-m4.sh` all rows PASS
+incl. M4-M4 equal-window FPS/interval stats (`mcp-manual-m4-20261224-112837.md`);
+carried `manual-m3a.sh` all rows PASS, `cleanup=gone`
+(`mcp-manual-m3a-20261224-111935.md`). **M4 COMPLETE; no M5 work started.**
+Step-1 concurrency gate PASS on arm64 for the light triangle; `gfx_busy`/device-loss
+fallback remains implemented; concurrency is verified only for light workloads. Spike
+APK was throwaway (branch `spike-m4-offscreen`, tag `v0.3.7-m4spike1`, commit `92e1cc9`) and is not merged.
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED on
 `v0.3.4-m2b2`; M3a APPROVED on `v0.3.5-m3a1`; **M3b APPROVED on `v0.3.6-m3b2`**.
 **Target:** next signed slice `v0.3.7-m4`. **Install-over-spike:** `v0.3.7-m4` uses base
