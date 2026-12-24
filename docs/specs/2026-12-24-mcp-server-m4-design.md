@@ -1,11 +1,16 @@
 # Rusty MCP Server — Phase M4 Design and Test Plan
 
-**Status:** DESIGN + SPIKE ONLY (2026-12-24) — awaiting user approval; **no M4 production
-code written**. Spike APK was throwaway (branch `spike-m4-offscreen`, tag
+**Status:** DESIGN APPROVED with amendments (2026-12-24); implementation in progress.
+**No M4 production code was merged before the first `:gfxshot` concurrency gate
+(§10 step 1).** Spike APK was throwaway (branch `spike-m4-offscreen`, tag
 `v0.3.7-m4spike1`, commit `92e1cc9`) and is not merged.
 **Baseline:** M1 APPROVED on `v0.3.1-m1`; M2a APPROVED on `v0.3.2-m2a`; M2b APPROVED on
 `v0.3.4-m2b2`; M3a APPROVED on `v0.3.5-m3a1`; **M3b APPROVED on `v0.3.6-m3b2`**.
-**Target:** next signed slice `v0.3.7-m4`.
+**Target:** next signed slice `v0.3.7-m4`. **Install-over-spike:** `v0.3.7-m4` uses base
+`0.3.7` → versionCode 307 (equal to throwaway `v0.3.7-m4spike1`, also 307) and the same
+`CN=Rusty Release` signing key as `v0.3.6-m3b2`, so it installs in place over the spike
+APK without uninstalling and keeps projects, toolchain, and MCP token/config. Verify
+versionCode/signature before sending the APK.
 **Client:** OpenCode 2.5.1 in Acode Alpine; loopback HTTP + Bearer token, legacy MCP
 `initialize` + `Mcp-Session-Id`, JSON responses only.
 
@@ -17,8 +22,9 @@ viewport:
 - `screenshot_graphics` — render the user's compiled wgpu program offscreen, return PNG
   (MCP `image/png` content block) + structured metadata, and save the PNG to a
   user-openable Downloads folder.
-- `get_frame_stats` — run a bounded headless run and return frame-time statistics
-  (`count`, `min`, `avg`, `max`, `p50`, `p90`, `p99`, duration/actual window).
+- `get_frame_stats` — run a bounded headless run over an equal fixed measurement window
+  and return FPS + start-to-start frame-interval statistics (`frames`, `intervals`, `fps`,
+  interval `min/avg/max/p50/p90/p99`, plus render-callback diagnostics).
 - `get_gfx_status` — report visible `:gfx` and headless `:gfxshot` state
   (idle/running/finished/stopped/crashed), last outcome/crash reason (e.g. SIGSEGV), and
   last frame stats/screenshot summaries.
@@ -76,8 +82,8 @@ screenshots.)
 **Spike scope note:** the proof ran in `:gfx` (matching the request) and did not yet test a
 separate `:gfxshot` process, simultaneous visible `:gfx` + `:gfxshot` GPU contexts, or
 panic/loop/SIGSEGV under the headless service. Those remain implementation-phase gates
-(M4-05..M4-09/M4-11) before M4 approval; the mechanism is the same `GraphicsHost` JNI +
-`ImageReader` path in a graphics child process.
+(M4-05..M4-09, M4-11, M4-15) before M4 approval; the mechanism is the same
+`GraphicsHost` JNI + `ImageReader` path in a graphics child process.
 
 ### 2.2 Approach B — rendering to a texture through wrapper/template changes (EVALUATED)
 
@@ -160,17 +166,30 @@ texture, copy texture→buffer→mapped RGBA, and let the host encode PNG. The
 
 ### 3.3 Frame stats instrumentation (SDK)
 
-- `rusty::gfx::run_wgpu` measures per-frame wall time around the user render callback
-  (`Instant::now()` before `render(&mut context)`, elapsed after return), including
-  `queue.submit`/`present` return. `rusty::run` may also record for non-wgpu graphics, but
-  `run_wgpu` is the guaranteed M4 contract.
+- `rusty::gfx::run_wgpu` records **both**:
+  - **render callback time**: `Instant::now()` before `render(&mut context)`, elapsed
+    after return (includes `queue.submit`/`present`; the template's 16 ms sleep is inside
+    the callback and dominates this value);
+  - **frame interval (start-to-start)**: time between the start timestamps of consecutive
+    render callbacks (the primary frame-rate metric; includes render + sleep + any
+    vsync/backpressure between frames).
+  `rusty::run` may also record for non-wgpu graphics, but `run_wgpu` is the guaranteed M4
+  contract.
 - Hosts set `RUSTY_GFX_STATS_PATH` (extend `GraphicsHost.start`/JNI with an optional stats
   path; process env). `run_wgpu` writes a text/JSON stats file atomically on exit/stop
   via a Drop guard (so panic unwinds still flush partial samples). Existing result file
   continues to receive `ok frames=N` / panic/crash outcome.
-- Stats fields: `version`, `width`, `height`, `count`, `windowMs`, `minMs`, `avgMs`,
-  `maxMs`, `p50Ms`, `p90Ms`, `p99Ms`, `sampled`, `dropped`. Keep up to 100,000 f64
-  samples (≈800 KB) and report `dropped` beyond that; nearest-rank percentiles.
+- **Measurement window:** fixed equal `measurement_window_ms` (default 3000 ms;
+  500..10000) starting at the first frame start; only frames whose start is inside the
+  window count (first frame has no interval; `intervals = frames - 1`). Visible and
+  headless runs use the same configured window; raw counts from different durations are
+  never compared.
+- Stats fields: `version`, `width`, `height`, `measurementWindowMs`, `windowMs` (actual),
+  `windowComplete`, `frames`, `intervals`, `fps` (`intervals / windowSeconds` over the
+  fixed window), `interval` stats `{minMs, avgMs, maxMs, p50Ms, p90Ms, p99Ms}`, `render`
+  stats `{minMs, avgMs, maxMs, p50Ms, p90Ms, p99Ms}`, `sampled`, `dropped`. Keep up to
+  100,000 f64 samples per metric (≈1.6 MB total) and report `dropped` beyond that;
+  nearest-rank percentiles.
 - `GraphicsActivity` (visible) passes a per-project stats path and publishes last visible
   stats/outcome to the shared status file; `get_gfx_status` exposes
   `visible.lastFrameStats`; `get_frame_stats` runs headless and returns the same shape.
@@ -210,17 +229,20 @@ timeoutMs?=10000}`
 
 ### 4.2 `get_frame_stats` (synchronous, bounded)
 
-`get_frame_stats {project, width?=640, height?=480, duration_ms?=3000}`
+`get_frame_stats {project, width?=640, height?=480, measurement_window_ms?=3000}`
 
 - Same project/build/busy rules as screenshot (does not need visible run stopped; does not
   touch visible `:gfx`).
-- Runs headless in `:gfxshot` for `duration_ms` (500..10000 ms; overall timeout =
-  duration + 15 s max, stop grace 2 s), drains images to keep the loop running, stops the
-  program cleanly, reads SDK stats file.
-- Returns `{project, width, height, requestedDurationMs, actualDurationMs, frames,
-  minMs, avgMs, maxMs, p50Ms, p90Ms, p99Ms, sampled, dropped, exitedEarly, elapsedMs,
-  statsVersion}`.
-- If the program exits early with ≥1 frame: success with `exitedEarly:true`; zero frames
+- Runs headless in `:gfxshot` for the fixed `measurement_window_ms` (default 3000 ms,
+  range 500..10000; overall timeout = window + 15 s max, stop grace 2 s), drains images
+  to keep the loop running, stops the program cleanly, reads SDK stats file.
+- Returns `{project, width, height, measurementWindowMs, windowMs, windowComplete, frames,
+  intervals, fps, interval:{minMs, avgMs, maxMs, p50Ms, p90Ms, p99Ms},
+  render:{minMs, avgMs, maxMs, p50Ms, p90Ms, p99Ms}, sampled, dropped, exitedEarly,
+  elapsedMs, statsVersion}`. `fps` and `interval` are the primary comparison metrics;
+  `render` is diagnostic.
+- If the program exits early with at least one complete interval: success with
+  `exitedEarly:true`/`windowComplete:false` and actual `windowMs`; zero intervals/frames
   → `no_frames`; panic/crash → `program_panicked`/`program_crashed`; no stats file →
   `stats_unavailable`; timeout → `gfx_timeout`; busy/size/build errors as above.
 
@@ -282,7 +304,7 @@ status:"queued"}` (no longer `graphics_run_unsupported`):
 | Area | Limit |
 |---|---|
 | Screenshot timeout | `timeoutMs` default 10 s, min 1 s, max 30 s (capture wait); main client +5 s; stop grace 2 s then kill `:gfxshot` |
-| Frame stats duration | default 3000 ms, min 500, max 10000; overall timeout duration + 15 s; stop grace 2 s |
+| Frame stats window | fixed `measurement_window_ms` default 3000 ms, min 500, max 10000; overall timeout window + 15 s; stop grace 2 s |
 | Headless `run` | no auto timeout (long-running allowed); `stop` grace 2 s then kill `:gfxshot`; startup/init failure reported when service/init fails |
 | Image size | width/height 16..2048; max pixels 4,194,304 (4 MP; default 640×480); reject larger with `size_too_large` before allocating |
 | ImageReader buffers | `maxImages=2`; acquire/close promptly; max readback buffers ~3×16 MB raw at 4 MP in `:gfxshot` only |
@@ -311,7 +333,7 @@ outcomes are bounded/sanitized.
 - **Screenshot / frame stats**: run in `:gfxshot` (separate process, own ImageReader
   surface). They do **not** acquire the project busy handle, do not touch `:gfx`, and are
   **allowed while the user is running the same program visibly** (primary design,
-  M4-07/M4-M2). Expected: correct offscreen PNG/stats, no flicker, no focus/keyboard
+  M4-15/M4-M2; step-1 implementation gate §10). Expected: correct offscreen PNG/stats, no flicker, no focus/keyboard
   change, visible run continues. Implementation verifies on the arm64 device; if the
   device cannot hold two GPU contexts without device-loss/flicker, the documented
   fallback is to return `gfx_busy` while a visible `:gfx` run is active (no visible
@@ -328,21 +350,27 @@ outcomes are bounded/sanitized.
 
 ## 8. Frame-stats tolerance (headless vs visible)
 
-Method: same project, same size (640×480), same `duration_ms=3000`, warm device, no other
-heavy foreground workload; visible run is started/stopped from the UI (`:gfx`), headless
-via `get_frame_stats` (`:gfxshot`). Stats use the same `run_wgpu` timing definition
-(render callback wall time including submit/present return; template sleeps 16 ms in the
-callback, so expected ~16–20 ms/frame). Compare both `get_gfx_status.visible.lastFrameStats`
-and `get_frame_stats`:
+Method: same project, same size (640×480), **equal fixed measurement window**
+`measurement_window_ms=3000` for both runs (headless via `get_frame_stats`; visible via
+the UI `:gfx` run whose stats file reports the first complete 3000 ms window). Warm
+device, no other heavy foreground workload. Compare **FPS over the equal fixed window**
+and **start-to-start frame interval** percentiles; never compare raw frame counts across
+different durations. The template's 16 ms sleep dominates render callback time, so
+`interval` (start-to-start) is the primary metric; `render` callback stats are recorded
+for diagnostics only.
 
-- frame **count** within **±25%** of visible count;
-- **avg** and **p50** frame time within **±25% or ±5 ms**, whichever is larger;
-- **p90** within **±40% or ±10 ms**, whichever is larger;
-- **p99**/max reported for information; must be ≥ p90 and not absurd (bounded by
-  duration); no hard pass/fail on noisy single outliers.
-- Vsync/backpressure differences are expected; if arm64 device measurements show a
+- **FPS**: headless FPS within **±25%** of visible FPS (same `measurement_window_ms`,
+  computed as intervals / window seconds);
+- **p50 frame interval** within **±25% or ±5 ms**, whichever is larger;
+- **p90 frame interval** within **±40% or ±10 ms**, whichever is larger;
+- **p99/max interval** reported for information; must be ≥ p90 and bounded by the window;
+  no hard pass/fail on isolated outliers;
+- `windowComplete` must be true for both (manual M4-M4 waits until visible
+  `get_gfx_status.visible.lastFrameStats.windowComplete` is true before asking the user to
+  Stop);
+- Vsync/backpressure differences are expected; if the arm64 device measurements show a
   wider systematic gap for the template, record the measured baseline and update this
-  tolerance in the M4 device checklist before acceptance (no silent loosening; document
+  tolerance in the M4 device checklist before acceptance (no silent loosening; record
   numbers).
 
 ## 9. Test plan
@@ -363,18 +391,21 @@ M3b checks, runs `m4_checks.py` while test mode is ON; report
 | M4-05 | Panic graphics program (`libcrash_panic.so`/project): screenshot returns clean `program_panicked`; main process/server alive; headless state reports crashed/last reason |
 | M4-06 | Loop/no-frame program: screenshot timeout returns clean `gfx_timeout`; `:gfxshot` cleaned up; main/server alive |
 | M4-07 | SIGSEGV/stack-overflow program: screenshot returns clean `program_crashed` with SIGSEGV reason; main/server alive; visible `:gfx` unaffected |
-| M4-08 | `get_frame_stats` on triangle project returns count/min/avg/max/p50/p90/p99; count>0; bounded duration; sorted percentiles; program stopped afterwards; busy released |
+| M4-08 | `get_frame_stats` on triangle project over fixed `measurement_window_ms`: returns frames/intervals/FPS + start-to-start interval min/avg/max/p50/p90/p99 + render diagnostic stats; percentiles sorted; program stopped afterwards; busy released |
 | M4-09 | Headless graphics `run`: job starts quickly, runs headless (`/test/ui` unchanged), `get_gfx_status` headless running with project; `stop` ends loop and releases busy; panic/crash jobs fail cleanly with error; project deletable after |
 | M4-10 | `get_gfx_status` reports visible and headless states distinctly (idle/running/stopped/crashed), processAlive flags, last outcome/crash reason (SIGSEGV), last screenshot/stats summaries |
 | M4-11 | Headless UI state unchanged across screenshot/frame_stats/headless run (`/test/ui` screen/editorProject/editorFile/banner/aiNotice same) |
 | M4-12 | Sanitization: M4 responses/logs/reports contain no token, no `/data/user/0/org.rusty.app` absolute paths; `size_too_large`/crash/timeout messages actionable and bounded |
 | M4-13 | Graphics `run` busy/conflict: during headless run delete/rename project/file → `project_busy`; stop releases; build/run conflict with MCP job errors `project_busy`; screenshot while MCP build active returns `project_busy` |
-| M4-14 | Token-redaction self-check on M4 report (M4-18) and existing M1-27/M2-28/M3a-18/M3b-18 |
+| M4-14 | Throwaway M4 projects deleted; no temp screenshot/stats leftovers in app-private retention beyond cap |
+| M4-15 | **Concurrency gate + regression:** with visible `:gfx` actively rendering (same or another graphics project), headless `:gfxshot` screenshot (and frame-stats) returns valid PNG/stats while visible `:gfx` stays alive/rendering, no focus/keyboard/UI change; report visible vs headless behavior (or documented `gfx_busy` fallback only if step-1 gate fails) |
+| M4-17 | Memory/size caps: oversize >4 MP rejected before allocation; PNG >8 MiB path returns `screenshot_too_large`; ImageReader/bitmap resources released; no OOM of main process |
+| M4-18 | Token-redaction self-check on generated M4 report (0 occurrences); existing M1-27/M2-28/M3a-18/M3b-18 unchanged |
 | M4-CLEANUP | Throwaway M4 projects deleted; no temp screenshot/stats leftovers in app-private retention beyond cap |
 
-(Concurrent visible-run screenshot M4-07 is also covered by the emulator UI/instrumentation
-test and manual M4-M2; an automation hook may start/observe the visible run only if it
-does not require user taps.)
+(Concurrent visible-run screenshot M4-15 is also covered by the emulator
+UI/instrumentation test and manual M4-M2; an automation hook may start/observe the
+visible run only if it does not require user taps.)
 
 ### 9.2 Emulator integration/UI tests (`app/src/androidTest`)
 
@@ -397,9 +428,9 @@ on screen; asks only for UI taps and visual observation (never token/paths).
 | ID | User action | Expected | Automated/visual |
 |---|---|---|---|
 | M4-M1 | Put a different app/Home on screen; script takes a screenshot of the triangle project | Screen/focus/keyboard undisturbed, no flicker; script gets valid PNG; user confirms no visual disturbance | Visual y/n |
-| M4-M2 | Open the graphics project in Rusty and tap Run so it renders visibly; script calls `screenshot_graphics` for the same project; then user stops the run | Visible viewport continues without flicker/device-loss; headless PNG valid (or documented `gfx_busy` fallback); status shows visible vs headless; user stops visibly; user confirms no flicker | Tap + visual y/n |
+| M4-M2 | Open the graphics project in Rusty and tap Run so it renders visibly; script waits for visible `:gfx` rendering, calls `screenshot_graphics` for the same project (concurrency gate M4-15); then user stops the run | Visible viewport continues without flicker/device-loss; headless PNG valid (or documented `gfx_busy` fallback); status shows visible vs headless; user stops visibly; user confirms no flicker | Tap + visual y/n |
 | M4-M3 | Script prints saved screenshot path; user opens Rusty screenshots folder | PNG exists in `Download/Rusty/screenshots/` and opens/renders correctly | Tap/open + y/n |
-| M4-M4 | Start visible graphics run, wait for frames, tap Stop; script then runs `get_frame_stats` headless and compares visible `lastFrameStats` vs headless stats using §8 tolerance; prints both | Both have count/percentiles; within tolerance; user confirms visible run behaved normally | Tap + y/n (values recorded by script) |
+| M4-M4 | Script's banner: tap **Run** on the graphics project visibly and wait until the script observes `get_gfx_status.visible.lastFrameStats.windowComplete=true` (equal fixed 3000 ms measurement window), then tap **Stop**; script runs `get_frame_stats` headless with the same `measurement_window_ms=3000` and compares **FPS** + **start-to-start interval** percentiles (not raw counts) using §8 tolerance; prints both | Both have complete equal-window intervals/FPS; FPS within ±25%, p50 interval within ±25% or ±5 ms, p90 within ±40% or ±10 ms; values recorded; user confirms visible run behaved normally | Tap + y/n (values recorded by script) |
 | (carried) | Re-run human-only M3a-M1..M4 via `manual-m3a.sh` on the M4 APK | All PASS, `cleanup=gone` | Carried gate |
 
 Manual `run.sh m4` TAPs are the existing M2/M3 test-mode/restart prompts; no new
@@ -407,14 +438,29 @@ automated-script taps besides the state-driven manual rows above.
 
 ### 9.4 Device gate
 
-Run on signed `v0.3.7-m4` arm64 APK: `run.sh m4` PASS (all cumulative rows + M4-01..14,
-`BLOCKED=0 NOT_TESTED=0`), `manual-m4.sh` M4-M1..M4 PASS, carried `manual-m3a.sh` PASS,
+Run on signed `v0.3.7-m4` arm64 APK: `run.sh m4` PASS (all cumulative rows +
+M4-01..17, `M4-CLEANUP`, `M4-18`, `BLOCKED=0 NOT_TESTED=0`), `manual-m4.sh`
+M4-M1..M4 PASS, carried `manual-m3a.sh` PASS,
 reports pasted; user confirms no visible flicker/focus/keyboard change and saved PNG
 opens. **Do not claim device PASS without user results.** Stop after M4 verification; no
 M5 work until M4 is approved.
 
-## 10. Implementation outline (after approval)
+## 10. Implementation order and outline (after approval)
 
+**Step 1 — concurrency gate (must be verified on the arm64 test device and reported
+before building the rest on the assumption):** implement the minimal `:gfxshot` bound
+service + ImageReader/GraphicsHost path and a throwaway/verification trigger; with the
+**visible `:gfx` GraphicsActivity actively rendering the same/another graphics program**,
+run a headless screenshot in `:gfxshot` concurrently. Record: visible `:gfx` process and
+heartbeat still alive/advancing before and after the headless capture, no visible flicker
+or device loss (user observation), valid PNG from `:gfxshot`, both processes' outcomes,
+and whether two GPU contexts coexist on the arm64 device. Report this result before
+building the rest of M4 on concurrent `:gfxshot` + visible `:gfx`. If it fails, switch to
+the documented `gfx_busy` fallback while visible `:gfx` is active and re-scope polish.
+The step-1 test APK uses `v0.3.7-m4step1` (same base versionCode 307, same release key as
+spike APK so it installs in place).
+
+**Steps 2+ — rest of M4:**
 - `HeadlessGraphicsService` (`:gfxshot`, Messenger JSON, ImageReader/readback, watchdog,
   low-importance foreground notification for long `run`), `HeadlessGfxClient` (bind/request/
   timeout/result file/PNG base64), `GfxStatusStore` shared status; `GraphicsHost.start`
@@ -432,9 +478,9 @@ M5 work until M4 is approved.
 | Risk | Status after spike |
 |---|---|
 | R9 ImageReader surface unsupported by wgpu | **De-risked for :gfx** by arm64 spike (unmodified program, 640×480 PNG); still verify `:gfxshot` separate-process/GPU contexts in implementation |
-| R10 `:gfxshot` vs visible `:gfx` contention | Open — separate process; concurrency test M4-07/M4-M2; documented `gfx_busy` fallback if device fails |
+| R10 `:gfxshot` vs visible `:gfx` contention | Open — step-1 device gate (§10) + M4-15/M4-M2; documented `gfx_busy` fallback only if step 1 fails |
 | R11 Frame stats instrumentation coverage | Mitigated by SDK `run_wgpu` timing + explicit `stats_unavailable` for unsigned/custom programs; tolerance §8 to be measured on device |
-| R15 PNG/image memory spike | Mitigated by 4 MP / 8 MiB / ImageReader=2 caps and `:gfxshot` process isolation; verified by M4-04/M4-14 |
+| R15 PNG/image memory spike | Mitigated by 4 MP / 8 MiB / ImageReader=2 caps and `:gfxshot` process isolation; verified by M4-04 (size/oversize rejection) and M4-17 (memory/PNG caps + cleanup) |
 
 ## 12. Open decisions for approval
 

@@ -23,16 +23,18 @@ sh scripts/mcp-test/run.sh m4
 `run.sh m4` is cumulative: M1 (including the 10-minute background timer/screen-off
 prompt), M2a, M2b test mode (ON/OFF/ON, two-step Disable AI access → wait server stopped
 → Enable AI access), M3a build/run/diagnostics, M3b rust-analyzer, then
-`m4_checks.py` (`M4-01..M4-14`, `M4-CLEANUP`, token self-checks) while test mode is ON.
+`m4_checks.py` (`M4-01..M4-17`, `M4-CLEANUP`, `M4-18` token self-check) while test mode is ON.
 Report: `mcp-report-m4-<version>-<abi>-<timestamp>.md`.
 
 Automated M4 rows (see design §9.1): tools list + graphics `run` accepted; triangle
 screenshot PNG/readback/saved path; custom size/time/frame parameters; limits and
 validation (`size_too_large`, `invalid_argument`, `project_not_graphics`,
 `build_required`); panic clean error; loop timeout clean error; SIGSEGV clean crash error
-+ reason; `get_frame_stats` fields/sorted percentiles; headless graphics `run` + `stop` +
-busy release; `get_gfx_status` visible/headless states + crash reason; headless `/test/ui`
-unchanged; sanitization/no token; busy/conflict; report token self-check.
++ reason; `get_frame_stats` fixed equal measurement window FPS + start-to-start interval
+percentiles; headless graphics `run` + `stop` + busy release; `get_gfx_status`
+visible/headless states + crash reason; headless `/test/ui` unchanged; sanitization/no
+token; busy/conflict; M4-15 concurrency check; memory/size caps (M4-17); cleanup (M4-14);
+report token self-check (M4-18).
 
 **Taps for `run.sh m4`:** same M2/M3 test-mode prompts (ON test mode → screen OFF for the
 10-minute timer + `y`/`n` → OFF test mode → ON test mode → tap **Disable AI access (MCP)**
@@ -50,7 +52,7 @@ throwaway graphics projects.
 | M4-M1 | Put another app (e.g. Home/notes) on screen; script starts `screenshot_graphics` for a throwaway graphics triangle project in the background; user watches the screen | No flicker, focus change, keyboard, notification takeover or visible rendering; script gets valid PNG; user confirms no visual disturbance | |
 | M4-M2 | Script's banner: open the graphics project in Rusty and tap **Run** once so it renders visibly; wait until the graphics run is active; script calls `screenshot_graphics` on the **same** project; user observes viewport; then tap **Stop** in Rusty | Visible viewport keeps rendering without flicker/device-loss/focus change; headless PNG is valid; `get_gfx_status` shows visible vs headless separately (or documents the `gfx_busy` fallback if two GPU contexts fail); user confirms | |
 | M4-M3 | Script prints the saved screenshot path; user opens the Rusty screenshots folder in Files/gallery | PNG exists under `Download/Rusty/screenshots/` and opens/renders correctly (triangle visible) | |
-| M4-M4 | Script's banner: tap **Run** on the graphics project visibly; wait until it renders; tap **Stop** in Rusty; script then runs `get_frame_stats` headless and prints visible (`get_gfx_status.visible.lastFrameStats`) vs headless values | Both report count/min/avg/max/p50/p90/p99; within design §8 tolerance (±25% count/avg/p50; p90 ±40% or ±10 ms); values recorded in report; user confirms visible run behaved normally | |
+| M4-M4 | Script's banner: tap **Run** on the graphics project visibly; wait until the script sees `get_gfx_status.visible.lastFrameStats.windowComplete=true` (fixed 3000 ms window); tap **Stop** in Rusty; script runs `get_frame_stats` headless with the same `measurement_window_ms=3000` and prints visible vs headless **FPS** and **start-to-start interval** percentiles (raw counts are not compared) | Both complete equal windows; FPS within ±25%; p50 interval within ±25% or ±5 ms; p90 interval within ±40% or ±10 ms; values recorded; user confirms visible run behaved normally | |
 | carried | Re-run `manual-m3a.sh` (M3a-M1..M4) on the M4 APK | All PASS, `cleanup=gone` | |
 
 Typed inputs: y/n confirmations printed in the terminal. Taps: enable test mode, opening
@@ -63,11 +65,15 @@ disabling test mode at the end. Everything else is automated.
   FAIL=0 BLOCKED=0 NOT_TESTED=0`; token-redaction rows PASS.
 - `manual-m4.sh`: M4-M1..M4 PASS; `cleanup=gone`; no token in reports.
 - Carried `manual-m3a.sh`: M3a-M1..M4 PASS, `cleanup=gone`.
-- Acceptance: triangle screenshot correct/non-empty/expected resolution while the screen
-  shows something else with no visible interruption; panic/loop/SIGSEGV produce clean
-  errors and `:gfxshot` cleanup without killing main/visible `:gfx`; screenshot while the
-  user runs the same program on screen is valid with documented behavior; frame stats are
-  consistent with the visible result within the stated tolerance; saved PNG opens from the
+- Step-1 gate: `:gfxshot` works while visible `:gfx` is rendering (result reported to
+  user before building the rest; M4-15/M4-M2). Acceptance: triangle screenshot
+  correct/non-empty/expected resolution while the screen shows something else with no
+  visible interruption; panic/loop/SIGSEGV produce clean errors and `:gfxshot` cleanup
+  without killing main/visible `:gfx`; screenshot while the user runs the same program on
+  screen is valid with documented behavior; **FPS and start-to-start frame intervals**
+  over equal fixed windows are consistent within §8 tolerance; saved PNG opens from the
   Downloads folder; memory/size limits enforced; headless UI unchanged.
+- Install `v0.3.7-m4` over the spike APK `v0.3.7-m4spike1` in place (same base versionCode
+  307 and release key; projects/toolchain/token kept; no uninstall).
 - **Do not claim PASS without user results.** Stop after M4 device verification; no M5
   work until M4 is approved.
