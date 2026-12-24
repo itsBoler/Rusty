@@ -478,7 +478,7 @@ def main():
                 else:
                     shot_err = str(err2)
             visible_continued = False
-            end = time.monotonic() + 12
+            end = time.monotonic() + 20
             while time.monotonic() < end:
                 st = rpc.ok("get_gfx_status", {"project": gfx})
                 v = st.get("visible") or {}

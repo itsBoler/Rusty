@@ -128,7 +128,7 @@ class McpService : Service() {
                                         .putExtra(GraphicsActivity.EXTRA_PROGRAM, lib.absolutePath)
                                         .putExtra(GraphicsActivity.EXTRA_PROJECT, name)
                                         .putExtra(GraphicsActivity.EXTRA_RESULT_PATH, result.absolutePath)
-                                        .putExtra(GraphicsActivity.EXTRA_AUTO_STOP_MS, 6000L)
+                                        .putExtra(GraphicsActivity.EXTRA_AUTO_STOP_MS, 12000L)
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                 )
                                 true
