@@ -853,7 +853,7 @@ record "M2-32" "$M232_STATUS" "editor reloads on AI edit (~500 ms) and on resume
 # ---------------------------------------------------------------------------------
 M33_A="no"; M33_B="no"; M33_DISK_OK="no"; M33_CONFIRM="none"
 printf 'fn main() {\n    println!("AI_DIRTY_VERSION");\n}\n' > "$TMP/main_ai_dirty.rs"
-banner "TAP: tap a snippet button (e.g. \"fn \") to make the buffer dirty. Script waits for dirty=true."
+banner "TAP: tap the editor to open the keyboard, then tap a snippet button (e.g. \"fn \") to make the buffer dirty. Script waits for dirty=true."
 if python3 "$CLI" ui_wait 120 "dirty=true" > "$TMP/ui_dirty.out" 2>&1; then
     banner "WATCH EDITOR: AI writes AI_DIRTY_VERSION; notice + Restore my version should appear"
     python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_ai_dirty.rs" > "$TMP/dirty.out" 2>&1 || true
@@ -889,7 +889,7 @@ banner "WATCH EDITOR: AI resets main.rs to DISK_RUN_VERSION"
 python3 "$CLI" write "$PROJECT" "src/main.rs" "$TMP/main_run.rs" > "$TMP/run_reset.out" 2>&1 || true
 python3 "$CLI" ui_wait 15 "content~DISK_RUN_VERSION" "dirty=false" > "$TMP/ui_run_reset.out" 2>&1 || true
 
-banner "TAP: tap a snippet button (e.g. \"fn \") to make the buffer dirty. Script waits for dirty=true."
+banner "TAP: tap the editor to open the keyboard, then tap a snippet button (e.g. \"fn \") to make the buffer dirty. Script waits for dirty=true."
 if python3 "$CLI" ui_wait 120 "dirty=true" "unsavedMarkerShown=true" > "$TMP/ui_run_dirty.out" 2>&1; then
     banner "TAP: tap RUN (not Save) and wait for Status: Finished. Run must build disk; unsaved marker stays."
     if python3 "$CLI" ui_wait 240 "runOutput~DISK_RUN_VERSION" "runStatus~Finished" "dirty=true" "unsavedMarkerShown=true" > "$TMP/ui_run_done.out" 2>&1; then

@@ -151,6 +151,15 @@ class M2bUiTest {
         )
     }
 
+    private fun focusEditorForAccessory() {
+        composeRule.onNodeWithTag("editor_field").performClick()
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithTag("editor_accessory").fetchSemanticsNode(); true }
+                .getOrDefault(false)
+        }
+        composeRule.waitForIdle()
+    }
+
     private fun hasText(text: String, substring: Boolean = false): Boolean =
         runCatching {
             composeRule.onAllNodesWithText(text, substring = substring, useUnmergedTree = true)
@@ -198,6 +207,7 @@ class M2bUiTest {
         openProject(name)
         waitForEditorText("SAVED")
 
+        focusEditorForAccessory()
         composeRule.onNodeWithTag("snippet_fn").performClick()
         composeRule.waitUntil(5_000) { editorText() != "fn main() {\n    println!(\"SAVED\");\n}\n" }
         val dirtyText = editorText()
@@ -242,6 +252,7 @@ class M2bUiTest {
         openProject(name)
         waitForEditorText("DISK_RUN_VERSION")
 
+        focusEditorForAccessory()
         composeRule.onNodeWithTag("snippet_fn").performClick()
         composeRule.waitUntil(5_000) { UiProbe.current().dirty }
         composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
@@ -275,6 +286,7 @@ class M2bUiTest {
         val p = createProject(name, "fn main() {\n    println!(\"SAVE_ONLY\");\n}\n")
         openProject(name)
         waitForEditorText("SAVE_ONLY")
+        focusEditorForAccessory()
         composeRule.onNodeWithTag("snippet_fn").performClick()
         composeRule.waitUntil(10_000) { UiProbe.current().dirty }
         val dirtyText = editorText()
@@ -332,7 +344,7 @@ class M2bUiTest {
 
         // M2-37 Home list updates on AI create/delete.
         val tempName = "ui_home_${System.currentTimeMillis()}"
-        composeRule.onNodeWithText("← Back").performClick()
+        composeRule.onNodeWithTag("back_button").performClick()
         composeRule.waitUntil(10_000) { UiProbe.current().screen == "home" }
         tool("create_project", JSONObject().put("name", tempName).put("template", "terminal"))
         created += tempName
