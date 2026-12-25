@@ -1,6 +1,18 @@
 # Rusty MCP Server — Phase M6 Design and Test Plan (Hardening & Documentation)
 
-**Status:** Implemented for device verification on `v0.3.9-m6`. **No work after M6.**
+**Status (2026-12-25): M6 APPROVED on `v0.3.9-m6` (APK SHA-256
+`54b5a93981924d7823c32c18b5086abd95ffcba3f82bd54f01305ddc23307154`) — cumulative
+`run.sh all` `PASS=123 FAIL=0 BLOCKED=0 NOT_TESTED=0`
+(`mcp-report-m6-0.3.9-m6-arm64-v8a-20261225-123220.md`, including M6-01 30-min soak
+`elapsed_s=1800 cycles=120 calls=767 builds=30 runs=30 screenshots=7 frames=3
+benchmarks=3 errors=0`); `manual-m6.sh` M6-M1/M6-M2/M6-M3 PASS, `cleanup=gone`
+(`mcp-manual-m6-20261225-110150.md`); carried `manual-m5.sh`
+(`mcp-manual-m5-20261225-105114.md`), `manual-m4.sh`
+(`mcp-manual-m4-20261225-105227.md`), `manual-m3a.sh`
+(`mcp-manual-m3a-20261225-105415.md`) all PASS, `cleanup=gone`. **M6 COMPLETE; no work
+after M6.** Helper scripts/docs were corrected on `main` after the APK freeze for
+stale-token fail-fast preflight, setup-command visibility, and soak isolation; no security
+default or pass threshold was weakened (soak 30–60 min and all earlier checks unchanged).
 **Baseline:** M1 `v0.3.1-m1`, M2a `v0.3.2-m2a`, M2b `v0.3.4-m2b2`, M3a `v0.3.5-m3a1`,
 M3b `v0.3.6-m3b2`, M4 `v0.3.7-m4`, M5 `v0.3.8-m5` all APPROVED.
 **Hardening rules (from the user):**

@@ -25,11 +25,12 @@ NOT_TESTED=0`; `manual-m5.sh` M5-M1/M5-M2 PASS, carried `manual-m4.sh` and
 `manual-m3a.sh` PASS, `cleanup=gone`; see `docs/device-test-mcp-m5.md`; every benchmark
 result labeled headless/visible and never compared across modes; 40% variance spread
 threshold unchanged). **M5 complete.**
-**M6 design written and implemented; awaiting device verification on `v0.3.9-m6`**
-(`docs/specs/2026-12-24-mcp-server-m6-design.md`, `docs/device-test-mcp-m6.md`,
-`docs/mcp-client-setup.md`, `docs/mcp/error-catalog.md`; `run.sh all` = cumulative
-M1–M6 with 30–60 min soak, low-memory, 33-tool matrix, session log/port/token rotation,
-error pass; x86_64 physical device NOT TESTED/next). **No work after M6.**
+**M6 APPROVED on `v0.3.9-m6`** (cumulative `run.sh all` `PASS=123 FAIL=0 BLOCKED=0
+NOT_TESTED=0`: 30-min soak PASS=120 cycles/767 calls/0 errors, low-memory trim, full
+33-tool matrix, session log/port/token rotation, error pass; `manual-m6.sh` M6-M1..M3
+PASS and carried `manual-m5.sh`/`manual-m4.sh`/`manual-m3a.sh` PASS, `cleanup=gone`; see
+`docs/device-test-mcp-m6.md`, `docs/mcp-client-setup.md`, `docs/mcp/error-catalog.md`;
+x86_64 physical device NOT TESTED/next). **M6 COMPLETE. No work after M6.**
 
 ## 1. Goal
 

@@ -67,7 +67,7 @@ Status values: **PASS**, **FAIL**, **PENDING**, **NOT TESTED**.
 | MCP | M3a/M3b build/run/diagnostics/analyzer | PASS | 2026-12-23 | v0.3.5-m3a1 / v0.3.6-m3b2 | cumulative M3a/M3b + manual |
 | MCP | M4 headless graphics | PASS | 2026-12-24 | v0.3.7-m4 | cumulative M4 + manual M4-M1..M4; light-triangle concurrency only |
 | MCP | M5 benchmarks | PASS | 2026-12-24 | v0.3.8-m5 | cumulative M5 PASS=115 + manual M5/M4/M3a |
-| MCP | M6 hardening (soak/low-memory/matrix/settings) | PENDING | — | v0.3.9-m6 | waiting user device results (`docs/device-test-mcp-m6.md`) |
+| MCP | M6 hardening (soak/low-memory/matrix/settings) | PASS | 2026-12-25 | v0.3.9-m6 | cumulative `run.sh all` PASS=123; 30-min soak; manual M6/M5/M4/M3a PASS; see `docs/device-test-mcp-m6.md` |
 | MCP | M6 x86_64 physical-device behavior | NOT TESTED | — | — | by decision; emulator CI only; scheduled after M6 |
 
 ## Observation (long session / low memory — PASS, v0.2.11)
