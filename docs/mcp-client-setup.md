@@ -122,9 +122,10 @@ curl -sS -X POST "$URL" -H 'Content-Type: application/json' -H 'Accept: applicat
   while enabled restarts the server (test mode resets OFF) and shows the active port; if
   the configured port is busy, Rusty reselects an ephemeral port and Settings/status shows
   `reselected`. Update the client URL and restart OpenCode if needed.
-- **Token:** Settings → **Rotate token** → confirm. Old clients/sessions receive 401/404
-  until you run the new **Copy setup command** into `~/.rusty-mcp.env` /
-  `~/.rusty-mcp-token` and restart OpenCode.
+- **Token:** Settings → **Rotate token** → confirm. Rusty automatically copies the new
+  setup command to the clipboard (the **Copy setup command** button also sits next to
+  Rotate token); paste it into `~/.rusty-mcp.env` / `~/.rusty-mcp-token` and restart
+  OpenCode. Old clients/sessions receive 401/404 until updated.
 
 ## 6. Troubleshooting (error catalog)
 

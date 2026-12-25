@@ -380,6 +380,16 @@ class M2bUiTest {
         assertTrue(nodeCount("editor_field") > 0)
     }
     @Test
+    fun settingsHardeningControlsExist() {
+        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.waitUntil(5_000) { UiProbe.current().screen == "settings" }
+        assertTrue(composeRule.onAllNodesWithText("Apply port").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Copy setup command").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Rotate token").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("MCP port (1024–65535)").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
     fun statusScreenShowsSummaryAtTopAndNewestFirst() {
         composeRule.onNodeWithText("Settings").performClick()
         composeRule.waitUntil(5_000) { UiProbe.current().screen == "settings" }

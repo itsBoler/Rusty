@@ -49,8 +49,10 @@ no cloud/remote services, no x86_64 device validation, no M7.
   Settings caller only (never logged/reported).
 - Settings screen keeps the token masked; **Rotate token** shows a confirmation dialog
   (explains existing clients/sessions stop working and the setup command must be
-  re-copied). Confirming rotates the token, updates the displayed value, and restarts the
-  MCP service if enabled so the HTTP server authenticates only the new token. Old sessions
+  re-copied). Confirming rotates the token, automatically copies the new setup command
+  to the clipboard (with **Copy setup command** next to **Rotate token**), updates the
+  displayed value, and restarts the MCP service if enabled so the HTTP server
+  authenticates only the new token. Old sessions
   and old token return 401/404; no token is ever written to status/report/logs.
 - **Copy setup command** uses the current token; `~/.rusty-mcp.env` + `~/.rusty-mcp-token`
   remain the one-time setup path. Guide explains rotation and OpenCode restart/update.
