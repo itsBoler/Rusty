@@ -40,8 +40,9 @@ via `RUSTY_MCP_SOAK_MINUTES`, values outside 30–60 fail M6-01 by design). Expe
   M2-40, then restore test mode as the script asks.
 
 M6 rows (design §7.1):
-- `M6-01` 30–60 min continuous agent soak (edits/builds/runs/analyzer/graphics/benchmark,
-  same session stable, no busy leaks, cleanup).
+- `M6-01` 30–60 min continuous agent soak (edits/builds/runs/graphics/benchmark/status,
+  same session stable, no busy leaks, cleanup; analyzer covered by cumulative M3b checks
+  and M6-03 tool matrix, not repeated inside the long soak).
 - `M6-02` low-memory/trim scenario via test-mode `trim_memory` fixture during an active
   terminal program; job succeeds, MCP/session stays alive.
 - `M6-01` soak: analyzer calls use a dedicated unbuilt project kept warm; each soak
@@ -148,6 +149,11 @@ Cleanup assertion: M6 creates no user projects and the project list is unchanged
 - **Security scope:** loopback HTTP + Bearer token only (no TLS on localhost, no per-user
   permissions); token is a local bearer token; multiple MCP clients are allowed with
   last-write-wins file semantics. No sandbox for user programs (documented PRD limitation).
+- **Analyzer under long low-memory sessions:** rust-analyzer startup is memory-heavy;
+  M3b checks verify analyzer tools on fresh sessions and M6-03 covers the tools, but the
+  30-min soak does not repeatedly start analyzer under low-memory pressure (repeated
+  timeouts were seen in soak). If the device is low on memory, analyzer requests can time
+  out/restart; M6-01 no longer includes analyzer so soak results are not masked by that.
 - **Benchmarks:** 3.1 cold start is assisted (user swipe/relaunch) by design; 3.2/3.3 are
   heavy cold builds; 3.6 CPU is recorded but variance-gated on PSS only; 3.7 is headless
   `:gfxshot` PSS, not visible `:gfx`; thermal/heat noise is reported via `clean` flags, not

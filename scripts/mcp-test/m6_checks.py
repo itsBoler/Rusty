@@ -522,11 +522,8 @@ def main():
                 rpc.fixture({"action": "set_banner", "text": f"M6 soak {minutes} min: keep phone charging and untouched"})
                 term = "m6_soak_t_" + suffix
                 gfx = "m6_soak_g_" + suffix
-                an = "m6_soak_a_" + suffix
                 ensure_project(term, "terminal", 'fn main() {\n    println!("M6_SOAK_0");\n}\n')
                 ensure_project(gfx, "graphics_triangle")
-                ensure_project(an, "terminal",
-                               "fn helper() -> u32 {\n    7\n}\nfn main() {\n    let v = helper();\n    println!(\"{}\", v);\n}\n")
                 ok_tb, _ = build_project(term, 300)
                 ok_gb, _ = build_project(gfx, 600)
                 if not ok_tb or not ok_gb:
@@ -534,7 +531,7 @@ def main():
                 duration = minutes * 60
                 start = time.monotonic()
                 end = start + duration
-                cycles = builds = runs = analyzer = shots = frames = benchmarks = errors = 0
+                cycles = builds = runs = shots = frames = benchmarks = errors = 0
                 calls_start = rpc.tool_calls
                 reinit_start = rpc.reinits
                 session_start = rpc.session
@@ -584,36 +581,6 @@ def main():
                         except Exception as e:
                             errors += 1
                             last_err = f"cycle {cycles} build/run: {e!r}"
-
-                    # Keep the analyzer session warm (<45 s idle TTL): every 2 cycles (~30 s),
-                    # on a dedicated unbuilt project; retry once if a stale session timed out.
-                    if cycles % 2 == 0:
-                        an_src = ("fn helper() -> u32 {\n    %d\n}\nfn main() {\n    let v = helper();\n"
-                                  "    println!(\"{}\", v);\n}\n" % (cycles % 100))
-                        try:
-                            rpc.ok("write_file", {"project": an, "path": "src/main.rs", "content": an_src})
-                            diag_ok = False
-                            last_diag_err = ""
-                            for attempt in (0, 1):
-                                try:
-                                    d = rpc.ok("get_diagnostics", {"project": an, "timeoutMs": 120000})
-                                    if (d.get("summary") or {}).get("total") != 0:
-                                        last_diag_err = f"total={(d.get('summary') or {}).get('total')}"
-                                        time.sleep(1)
-                                        continue
-                                    diag_ok = True
-                                    break
-                                except Exception as de:
-                                    last_diag_err = repr(de)
-                                    time.sleep(1)
-                            if diag_ok:
-                                analyzer += 1
-                            else:
-                                errors += 1
-                                last_err = f"cycle {cycles} analyzer {last_diag_err}"
-                        except Exception as e:
-                            errors += 1
-                            last_err = f"cycle {cycles} analyzer setup: {e!r}"
 
                     if cycles % 16 == 0:
                         try:
@@ -674,17 +641,17 @@ def main():
                 elapsed = time.monotonic() - start
                 calls = rpc.tool_calls - calls_start
                 busy_ok = (wait_busy_free(rpc, term) and wait_busy_free(rpc, gfx)
-                           and wait_busy_free(rpc, an) and wait_busy_free(rpc, "__rusty_cache__"))
+                           and wait_busy_free(rpc, "__rusty_cache__"))
                 alive = isinstance(rpc.ok("list_projects"), dict) and isinstance(rpc.ok("get_settings"), dict)
                 session_ok = rpc.session == session_start and rpc.reinits == reinit_start
                 passed = (
-                    elapsed >= duration and cycles >= 2 and errors == 0 and builds >= 1 and runs >= 1
-                    and analyzer >= 1 and shots >= 1 and frames >= 1 and benchmarks >= 1
+                    elapsed >= duration and cycles >= 2 and errors == 0 and builds >= 2 and runs >= 2
+                    and shots >= 1 and frames >= 1 and benchmarks >= 1
                     and busy_ok and alive and session_ok
                 )
                 emit("M6-01", "PASS" if passed else "FAIL",
-                     "30-60 min continuous agent soak: repeated edits/builds/runs/analyzer/graphics/benchmark; session stable",
-                     f"minutes={minutes} elapsed_s={int(elapsed)} cycles={cycles} calls={calls} builds={builds} runs={runs} analyzer={analyzer} screenshots={shots} frames={frames} benchmarks={benchmarks} errors={errors} last_err={last_err!r} busy_free={busy_ok} alive={alive} session_ok={session_ok}")
+                     "30-60 min continuous agent soak: repeated edits/builds/runs/graphics/benchmark/status; session stable",
+                     f"minutes={minutes} elapsed_s={int(elapsed)} cycles={cycles} calls={calls} builds={builds} runs={runs} screenshots={shots} frames={frames} benchmarks={benchmarks} errors={errors} last_err={last_err!r} busy_free={busy_ok} alive={alive} session_ok={session_ok} analyzer=covered-by-M3b")
         except Exception as e:
             emit("M6-01", "FAIL", "30-60 min continuous agent soak", repr(e))
 

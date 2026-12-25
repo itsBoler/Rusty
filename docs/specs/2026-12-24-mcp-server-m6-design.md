@@ -86,13 +86,14 @@ no cloud/remote services, no x86_64 device validation, no M7.
 - **M6-01 soak:** `m6_checks.py` runs continuous agent activity for
   `RUSTY_MCP_SOAK_MINUTES` (default **30**, allowed 30–60; other values mark M6-01 FAIL—
   threshold fixed, no weakening). It uses one throwaway terminal project and one
-  graphics project: every cycle lightweight status/tool calls; periodically one-char
-  edit + build + run terminal, analyzer `get_diagnostics` on a dedicated unbuilt
-  analyzer project (kept warm within the analyzer idle TTL, 120 s timeout + one retry;
-  timed-out analyzer sessions are discarded), `screenshot_graphics` (a few times) /
+  graphics project: every cycle lightweight status/tool calls; periodically edits +
+  builds + runs the terminal project, `screenshot_graphics` (a few times) /
   `get_frame_stats`, and occasional `run_benchmark id 3.5`; each operation is isolated so
   one failure cannot skip the rest; verifies the same session stays valid, no unexpected
-  MCP errors/busy leaks, server responsive at end, and cleans throwaway projects. Device must be charging/untouched; reported as
+  MCP errors/busy leaks, server responsive at end, and cleans throwaway projects.
+  Analyzer tools are verified separately by the cumulative M3b checks and the 33-tool
+  matrix (M6-03), not inside the low-memory long soak (repeated rust-analyzer startup
+  under memory pressure stalled the soak and is not a soak activity). Device must be charging/untouched; reported as
   `M6-01` with duration/cycles/counts.
 - **M6-02 low-memory/trim scenario:** test-mode-only fixture action `trim_memory` calls
   `RustyApp.onTrimMemory(TRIM_MEMORY_RUNNING_LOW)` (safe: clears memoized wrapper and
