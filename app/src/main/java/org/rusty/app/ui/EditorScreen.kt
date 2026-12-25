@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.rusty.app.GraphicsActivity
 import org.rusty.app.GraphicsExit
@@ -291,6 +292,17 @@ fun EditorScreen(
                 }
             }
             kotlinx.coroutines.delay(400)
+        }
+    }
+
+    // Transient user-action notices auto-dismiss so the overlay never lingers over code.
+    LaunchedEffect(notice) {
+        val shown = notice
+        val transient = shown.startsWith("saved ") || shown.startsWith("created ") ||
+            shown.startsWith("renamed ") || shown.startsWith("deleted ")
+        if (transient) {
+            delay(2500)
+            if (notice == shown) notice = ""
         }
     }
 
@@ -676,8 +688,13 @@ fun EditorScreen(
                         .onSuccess { newPath ->
                             showRename = false
                             notice = "renamed to $newPath"
+                            val text = runCatching { manager.readFile(project, newPath) }.getOrElse { "" }
                             currentPath = newPath
-                            editor = TextFieldValue(manager.readFile(project, newPath))
+                            editor = TextFieldValue(text)
+                            savedText = text
+                            fileMissing = false
+                            clearSnapshot()
+                            followCaret = true
                             refreshFiles()
                         }
                         .onFailure { notice = "rename failed: ${it.message}" }
@@ -697,8 +714,14 @@ fun EditorScreen(
                         .onSuccess {
                             confirmDelete = false
                             notice = "deleted $currentPath"
-                            currentPath = "src/main.rs"
-                            editor = TextFieldValue(manager.readFile(project, "src/main.rs"))
+                            val mainPath = "src/main.rs"
+                            val text = runCatching { manager.readFile(project, mainPath) }.getOrElse { "" }
+                            currentPath = mainPath
+                            editor = TextFieldValue(text)
+                            savedText = text
+                            fileMissing = false
+                            clearSnapshot()
+                            followCaret = true
                             refreshFiles()
                         }
                         .onFailure { notice = "delete failed: ${it.message}" }
