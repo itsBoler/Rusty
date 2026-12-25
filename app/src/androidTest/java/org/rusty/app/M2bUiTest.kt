@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.PowerManager
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -384,10 +383,10 @@ class M2bUiTest {
     fun settingsHardeningControlsExist() {
         composeRule.onNodeWithText("Settings").performClick()
         composeRule.waitUntil(5_000) { UiProbe.current().screen == "settings" }
-        composeRule.onNodeWithText("Apply port").assertExists()
-        composeRule.onNodeWithText("Copy setup command").assertExists()
-        composeRule.onNodeWithText("Rotate token").assertExists()
-        composeRule.onNodeWithText("MCP port (1024–65535)").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("Apply port").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Copy setup command").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Rotate token").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("MCP port (1024–65535)").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
