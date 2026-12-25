@@ -26,7 +26,8 @@ class EditorDiskWatcher(
         }
     }
 
-    private var dirStamp: Stamp? = null
+    private var rootStamp: Stamp? = null
+    private var srcStamp: Stamp? = null
     private var filesCache: List<String>? = null
     private var fileStamp: Stamp? = null
 
@@ -38,11 +39,13 @@ class EditorDiskWatcher(
 
     fun poll(relPath: String): Update? {
         var changedFiles: List<String>? = null
-        val dirNow = stamp(projectDir)
-        if (filesCache == null || dirNow != dirStamp) {
+        val rootNow = stamp(projectDir)
+        val srcNow = stamp(File(projectDir, "src"))
+        if (filesCache == null || rootNow != rootStamp || srcNow != srcStamp) {
             listCalls++
             val listed = runCatching { listFiles() }.getOrElse { emptyList() }
-            dirStamp = dirNow
+            rootStamp = rootNow
+            srcStamp = srcNow
             val old = filesCache
             filesCache = listed
             if (old == null || old != listed) changedFiles = listed

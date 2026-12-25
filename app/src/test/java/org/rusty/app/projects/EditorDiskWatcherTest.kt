@@ -55,6 +55,39 @@ class EditorDiskWatcherTest {
     }
 
     @Test
+    fun newFileInsideSrcUpdatesFileListEvenIfRootMtimeIsUnchanged() {
+        val dir = Files.createTempDirectory("editor-watch-src").toFile()
+        try {
+            File(dir, "src").mkdirs()
+            File(dir, "src/main.rs").writeText("fn main() {}\n")
+            val watcher = EditorDiskWatcher(
+                projectDir = dir,
+                listFiles = {
+                    listOf("src/main.rs") + File(dir, "src").listFiles()
+                        ?.filter { it.isFile && it.extension == "rs" && it.name != "main.rs" }
+                        ?.map { "src/${it.name}" }
+                        ?.sorted()
+                        .orEmpty()
+                },
+                resolve = { rel -> File(dir, rel) },
+            )
+            assertNotNull(watcher.poll("src/main.rs"))
+            assertNull(watcher.poll("src/main.rs"))
+
+            // Creating a file changes src/ mtime, not the project root's recorded mtime.
+            val before = File(dir, "src/extra.rs")
+            before.writeText("fn extra() {}\n")
+            val created = watcher.poll("src/main.rs")
+            assertNotNull("creating src/extra.rs should relist files", created)
+            assertEquals(listOf("src/main.rs", "src/extra.rs"), created!!.files)
+            assertNull("content file is unchanged", created.file)
+            assertNull(watcher.poll("src/main.rs"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fileDeletionAndRecreationAreDetected() {
         val dir = Files.createTempDirectory("editor-watch-del").toFile()
         try {
