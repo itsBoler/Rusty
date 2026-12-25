@@ -56,6 +56,29 @@ if ! command -v curl >/dev/null 2>&1; then
     echo "BLOCKED: curl is missing. In Alpine run: apk add curl" >&2
     exit 2
 fi
+# Stale-token preflight: abort before any long timers/taps if the token was rotated and
+# ~/.rusty-mcp.env / ~/.rusty-mcp-token were not updated yet.
+if [ -f "${HOME}/.rusty-mcp-token" ]; then
+    FILE_TOKEN=$(cat "${HOME}/.rusty-mcp-token" 2>/dev/null || true)
+    if [ -n "$FILE_TOKEN" ] && [ "$FILE_TOKEN" != "$TOKEN" ]; then
+        echo "WARNING: ~/.rusty-mcp-token and RUSTY_MCP_TOKEN in ~/.rusty-mcp.env differ; re-run Settings → Copy setup command and paste it in the terminal. Using RUSTY_MCP_TOKEN from the env file." >&2
+    fi
+fi
+PREFLIGHT_CODE=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" \
+    --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"rusty-preflight","version":"0.1"}}}' \
+    "$URL" 2>/dev/null || true)
+[ -n "$PREFLIGHT_CODE" ] || PREFLIGHT_CODE="000"
+if [ "$PREFLIGHT_CODE" = "401" ]; then
+    echo "BLOCKED: MCP token is stale/invalid (HTTP 401); the app token was rotated but ~/.rusty-mcp.env / ~/.rusty-mcp-token were not updated." >&2
+    echo "TAP NOW: Rusty → Settings → AI access (MCP) → tap \"Copy setup command\" (top of AI access section; the command is also shown on screen), then paste/run it in the Acode Alpine terminal and rerun:" >&2
+    echo "  . ~/.rusty-mcp.env && sh scripts/mcp-test/run.sh $PHASE" >&2
+    exit 2
+fi
+if [ "$PREFLIGHT_CODE" = "000" ]; then
+    echo "BLOCKED: MCP server is not reachable at ${URL}. Open Rusty → Settings → AI access (MCP) and turn Enable AI access (MCP) ON, then rerun." >&2
+    exit 2
+fi
 
 TMP=$(mktemp -d 2>/dev/null || { d=".mcp-test.$$"; mkdir -p "$d" && echo "$d"; })
 ROWS="$TMP/rows.md"

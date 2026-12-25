@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +74,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     var mcpPortInput by remember { mutableStateOf(McpRuntime.configuredPort(context).toString()) }
     var showToken by remember { mutableStateOf(false) }
     var mcpNotice by remember { mutableStateOf("") }
+    var mcpSetupCommand by remember { mutableStateOf<String?>(null) }
     val provisioner = remember { ToolchainProvisioner(context) }
     val state by provisioner.state.collectAsState()
     val warming by WarmUpState.running.collectAsState()
@@ -177,8 +179,10 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         "rotate" -> {
                             mcpToken = McpTokenStore.rotate(context)
                             showToken = false
-                            clipboard.setText(AnnotatedString(McpAuth.setupCommand(mcpToken)))
-                            mcpNotice = "Token rotated — new setup command copied to clipboard. Paste it in the terminal to update ~/.rusty-mcp.env, then restart OpenCode."
+                            val setup = McpAuth.setupCommand(mcpToken)
+                            mcpSetupCommand = setup
+                            clipboard.setText(AnnotatedString(setup))
+                            mcpNotice = "Token rotated — new setup command copied to clipboard and shown below. Paste it in the terminal to update ~/.rusty-mcp.env, then restart OpenCode."
                             if (McpRuntime.isEnabled(context)) McpRuntime.restartService(context)
                         }
                         else -> reinstallToolchain()
@@ -263,6 +267,32 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                 }) { Text(if (mcpEnabled) "Disable AI access (MCP)" else "Enable AI access (MCP)") }
                 OutlinedButton(onClick = onOpenMcp) { Text("MCP status / report") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val setup = McpAuth.setupCommand(mcpToken)
+                    mcpSetupCommand = setup
+                    clipboard.setText(AnnotatedString(setup))
+                    mcpNotice = "Setup command copied and shown below — paste it in the Acode Alpine terminal"
+                }) { Text("Copy setup command") }
+                TextButton(onClick = { confirm = "rotate" }) { Text("Rotate token") }
+            }
+            if (mcpNotice.isNotEmpty()) {
+                Text(mcpNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            mcpSetupCommand?.let { setup ->
+                Text(
+                    "Setup command (copied to clipboard; paste into the Acode Alpine/Termux terminal):",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SelectionContainer {
+                    Text(
+                        setup,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
             val portLine = when {
                 mcpState.running && mcpState.port != null ->
                     "port ${mcpState.port}" +
@@ -315,19 +345,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         mcpNotice = "Token copied"
                     }) { Text("Copy token") }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(onClick = {
-                        clipboard.setText(AnnotatedString(McpAuth.setupCommand(mcpToken)))
-                        mcpNotice = "Setup command copied — paste it in the Acode Alpine terminal"
-                    }) { Text("Copy setup command") }
-                    TextButton(onClick = { confirm = "rotate" }) { Text("Rotate token") }
-                }
-            }
-            if (mcpNotice.isNotEmpty()) {
-                Text(mcpNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             Row(
                 Modifier.fillMaxWidth(),

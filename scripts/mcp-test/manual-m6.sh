@@ -263,6 +263,15 @@ if __name__ == "__main__":
 PY
 export RUSTY_MCP_TOKEN_FILE="$TOKEN_FILE"
 export RUSTY_MCP_ENV_FILE="$ENV_FILE"
+# Auth preflight: fail fast if the client token file is stale (401) or server unreachable.
+PF_CODE=$(sh "$ROOT/scripts/mcp-test/preflight.sh" "$TOKEN_FILE" "${RUSTY_MCP_URL:-http://127.0.0.1:8765/mcp}" 2>/dev/null || echo 000)
+if [ "$PF_CODE" = "401" ]; then
+    echo "BLOCKED: token file $TOKEN_FILE is stale (HTTP 401). In Rusty tap Settings → AI access (MCP) → Copy setup command (top; also shown on screen), paste/run it in the terminal, then rerun this script." >&2
+    exit 2
+elif [ "$PF_CODE" = "000" ]; then
+    echo "BLOCKED: MCP server not reachable (enable AI access MCP in Rusty Settings)." >&2
+    exit 2
+fi
 
 echo "Rusty MCP M6 state-driven manual pass"
 echo "Environment: $(uname -a 2>/dev/null || echo unknown)"
@@ -354,7 +363,7 @@ cp "$TOKEN_FILE" "$TMP/oldtoken"
 chmod 600 "$TMP/oldtoken" 2>/dev/null || true
 OLD_HASH=$(python3 "$CLI" token_hash 2>/dev/null || echo none)
 echo "TAP NOW (M6-M3): Settings → AI access (MCP) → tap Rotate token → confirm Rotate."
-echo "The new setup command is copied to the clipboard automatically (the Copy setup command button is also next to Rotate token)."
+echo "The new setup command is copied to the clipboard automatically and shown at the top of the AI access section (Copy setup command is also at the top)."
 echo "Paste it in this Acode Alpine terminal and press Enter (updates ~/.rusty-mcp.env and ~/.rusty-mcp-token)."
 TOK_CHANGED="no"
 if python3 "$CLI" wait_token_change "$OLD_HASH" 300 > "$TMP/m3_tokenchange.out" 2>&1; then TOK_CHANGED="yes"; fi
