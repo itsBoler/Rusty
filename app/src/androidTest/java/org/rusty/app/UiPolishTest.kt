@@ -107,12 +107,15 @@ class UiPolishTest {
         val before = composeRule.onNodeWithText("Settings").fetchSemanticsNode().boundsInRoot
         val session = "sess-polish-${System.currentTimeMillis()}"
         McpRuntime.status.sessionOpened(session, "OpenCode", "2.5.1")
-        McpRuntime.status.callStarted("write_file")
-        waitFor("AI chip not visible") { hasText("AI active: write_file", substring = true) }
-        val after = composeRule.onNodeWithText("Settings").fetchSemanticsNode().boundsInRoot
-        assertSameBounds("AI chip must not shift Settings button", before, after)
-        McpRuntime.status.callFinished("write_file")
-        McpRuntime.status.sessionClosed(session)
+        try {
+            McpRuntime.status.callStarted("write_file")
+            waitFor("AI chip not visible") { hasText("AI active: write_file", substring = true) }
+            val after = composeRule.onNodeWithText("Settings").fetchSemanticsNode().boundsInRoot
+            assertSameBounds("AI chip must not shift Settings button", before, after)
+        } finally {
+            McpRuntime.status.callFinished("write_file")
+            McpRuntime.status.sessionClosed(session)
+        }
     }
 
     @Test

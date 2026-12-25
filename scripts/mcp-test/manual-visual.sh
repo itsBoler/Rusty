@@ -16,13 +16,17 @@ CLI="$TMP/cli.py"; PROJECT=""; CLEANUP_ASSERT="not-run"
 VIS1="FAIL"; VIS2="FAIL"; VIS3="FAIL"
 SS1=""; SS2=""; SS3=""
 
-cleanup() {
+remove_project() {
     if [ -n "$PROJECT" ] && [ -f "$CLI" ] && [ -f "$TOKEN_FILE" ]; then
         python3 "$CLI" call stop "{\"project\":\"$PROJECT\"}" >/dev/null 2>&1 || true
         python3 "$CLI" call delete_project "{\"name\":\"$PROJECT\"}" >/dev/null 2>&1 || true
         EX=$(python3 "$CLI" exists "$PROJECT" 2>/dev/null || echo error)
         if [ "$EX" = "no" ]; then CLEANUP_ASSERT="gone"; else CLEANUP_ASSERT="leftover:$PROJECT"; fi
+        PROJECT=""
     fi
+}
+cleanup() {
+    remove_project
     rm -rf "$TMP" 2>/dev/null || true
 }
 trap cleanup 0 2 15
@@ -178,7 +182,7 @@ python3 "$CLI" call write_file "{\"project\":\"$PROJECT\",\"path\":\"src/visual_
 python3 "$CLI" call rename_file "{\"project\":\"$PROJECT\",\"from\":\"src/visual_extra.rs\",\"to\":\"src/visual_moved.rs\"}" >/dev/null 2>&1 || true
 python3 "$CLI" call write_file "{\"project\":\"$PROJECT\",\"path\":\"src/main.rs\",\"content\":\"fn main() {\\n    println!(\\\"UI_VISUAL_FINAL\\\");\\n}\\n\"}" >/dev/null 2>&1 || true
 python3 "$CLI" ui_wait 15 "content~UI_VISUAL_FINAL" "fileHas=src/visual_moved.rs" > "$TMP/final.out" 2>&1 || true
-FINAL_OK=$(grep -c '^OK' "$TMP/final.out" 2>/dev/null || echo 0)
+FINAL_OK=$(grep -c '^OK' "$TMP/final.out" 2>/dev/null || true)
 A1=$(ask_yn "While AI edited the open file, did the editor stay stable (no flash/jump/cursor or scroll loss) and the AI chip/nav not shift?")
 if [ "$FINAL_OK" = "1" ] && [ "$A1" = "y" ]; then VIS1="PASS"; fi
 SS1="ai_edits_reloaded=$FINAL_OK user=$A1"
@@ -190,9 +194,9 @@ echo "TAP NOW: tap ← Back to Home, then open Settings."
 python3 "$CLI" banner "TAP: open Settings, look at cards; then go Back and open Diagnostics" >/dev/null 2>&1 || true
 echo "TAP NOW: open Settings and look at the cards/controls, then go Back and open Diagnostics."
 python3 "$CLI" ui_wait 240 "screen=settings" > "$TMP/settings.out" 2>&1 || true
-SET_OK=$(grep -c '^OK' "$TMP/settings.out" 2>/dev/null || echo 0)
+SET_OK=$(grep -c '^OK' "$TMP/settings.out" 2>/dev/null || true)
 python3 "$CLI" ui_wait 240 "screen=diagnostics" > "$TMP/diag.out" 2>&1 || true
-DIAG_OK=$(grep -c '^OK' "$TMP/diag.out" 2>/dev/null || echo 0)
+DIAG_OK=$(grep -c '^OK' "$TMP/diag.out" 2>/dev/null || true)
 A2=$(ask_yn "Do Home/Editor/Settings/Diagnostics share one consistent modern look (theme, cards, spacing, typography, readable states)?")
 if [ "$SET_OK" = "1" ] && [ "$DIAG_OK" = "1" ] && [ "$A2" = "y" ]; then VIS2="PASS"; fi
 SS2="settings_seen=$SET_OK diagnostics_seen=$DIAG_OK user=$A2"
@@ -203,7 +207,7 @@ python3 "$CLI" banner "TAP: Back Home, open project $PROJECT, tap editor; try ro
 echo "TAP NOW: go Back Home, open project $PROJECT, tap the editor (keyboard), and rotate the phone (optional: system large font scale). Check editor/controls/logs remain usable."
 python3 "$CLI" ui_wait 180 "screen=home" >/dev/null 2>&1 || true
 python3 "$CLI" ui_wait 180 "screen=editor" "editorProject=$PROJECT" > "$TMP/reopen.out" 2>&1 || true
-REOPEN_OK=$(grep -c '^OK' "$TMP/reopen.out" 2>/dev/null || echo 0)
+REOPEN_OK=$(grep -c '^OK' "$TMP/reopen.out" 2>/dev/null || true)
 A3=$(ask_yn "Are editor, Save/Run/Stop, snippets and logs usable in portrait/landscape, with the keyboard open, and with large font scale (no clipping/overlap)?")
 if [ "$REOPEN_OK" = "1" ] && [ "$A3" = "y" ]; then VIS3="PASS"; fi
 SS3="editor_reopened=$REOPEN_OK user=$A3"
@@ -213,7 +217,7 @@ python3 "$CLI" banner "TAP: Back to Home, Settings, turn OFF MCP test mode" >/de
 echo "TAP NOW: go Back to Home → Settings → AI access (MCP) and turn OFF \"MCP test mode\"."
 END=$(($(date +%s) + 120)); FM_OFF="no"
 while [ "$(date +%s)" -lt "$END" ]; do FM=$(python3 "$CLI" fixture_mode 2>/dev/null || echo other); if [ "$FM" = "off" ]; then FM_OFF="yes"; break; fi; sleep 1; done
-cleanup
+remove_project
 record "VIS-CLEANUP" "$([ "$CLEANUP_ASSERT" = "gone" ] && echo PASS || echo FAIL)" "visual test project cleaned up" "cleanup=$CLEANUP_ASSERT test_mode_off=$FM_OFF"
 write_report
 echo "report=$REPORT"

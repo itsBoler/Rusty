@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -77,7 +78,7 @@ fun ValidationScreen(controller: ValidationController, onBack: () -> Unit) {
                     ) {
                         Button(
                             onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         ) { Text("Pick + install toolchain bundle", maxLines = 1) }
                         OutlinedButton(
@@ -87,7 +88,7 @@ fun ValidationScreen(controller: ValidationController, onBack: () -> Unit) {
                                     .putExtra(Intent.EXTRA_TEXT, controller.reportText())
                                 context.startActivity(Intent.createChooser(send, "Share validation report"))
                             },
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         ) { Text("Share report", maxLines = 1) }
                     }
@@ -99,17 +100,17 @@ fun ValidationScreen(controller: ValidationController, onBack: () -> Unit) {
             ) {
                 Button(
                     onClick = { controller.runHello() },
-                    modifier = Modifier.height(40.dp),
+                    modifier = Modifier.heightIn(min = 40.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) { Text("Compile → execute", maxLines = 1) }
                 OutlinedButton(
                     onClick = { controller.runSpin() },
-                    modifier = Modifier.height(40.dp),
+                    modifier = Modifier.heightIn(min = 40.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) { Text("Compile long program", maxLines = 1) }
                 OutlinedButton(
                     onClick = { controller.stop() },
-                    modifier = Modifier.height(40.dp),
+                    modifier = Modifier.heightIn(min = 40.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) { Text("■ Stop running program", maxLines = 1) }
             }

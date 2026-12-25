@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -79,17 +80,17 @@ fun McpStatusScreen(onBack: () -> Unit) {
                         clipboard.setText(AnnotatedString(report))
                         notice = "Report copied to clipboard"
                     },
-                    modifier = Modifier.height(38.dp),
+                    modifier = Modifier.heightIn(min = 38.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) { Text("Copy report", maxLines = 1) }
                 OutlinedButton(
                     onClick = { tab = "report" },
-                    modifier = Modifier.height(38.dp),
+                    modifier = Modifier.heightIn(min = 38.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) { Text("Report", maxLines = 1) }
                 OutlinedButton(
                     onClick = { tab = "session" },
-                    modifier = Modifier.height(38.dp),
+                    modifier = Modifier.heightIn(min = 38.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 ) { Text("Session log", maxLines = 1) }
             }

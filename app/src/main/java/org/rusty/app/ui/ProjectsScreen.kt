@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -169,11 +170,11 @@ fun ProjectsScreen(
                 ) {
                     Button(
                         onClick = { showNew = !showNew; error = null },
-                        modifier = Modifier.height(40.dp),
+                        modifier = Modifier.heightIn(min = 40.dp),
                     ) { Text(if (showNew) "Close" else "New project", maxLines = 1) }
                     OutlinedButton(
                         onClick = { importLauncher.launch(null) },
-                        modifier = Modifier.height(40.dp),
+                        modifier = Modifier.heightIn(min = 40.dp),
                     ) { Text("Import project", maxLines = 1) }
                 }
             }
@@ -232,7 +233,7 @@ fun ProjectsScreen(
                                             recent = manager.recent()
                                             onOpen(project)
                                         },
-                                        modifier = Modifier.height(36.dp),
+                                        modifier = Modifier.heightIn(min = 36.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                     ) { Text(project.name, maxLines = 1) }
                                 }

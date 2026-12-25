@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -218,12 +219,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                                 McpRuntime.setEnabled(context, next)
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                         ) { Text(if (mcpEnabled) "Disable AI access (MCP)" else "Enable AI access (MCP)", maxLines = 1) }
                         OutlinedButton(
                             onClick = onOpenMcp,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                         ) { Text("MCP status / report", maxLines = 1) }
                     }
                     Row(
@@ -238,11 +239,11 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                                 mcpNotice = "Setup command copied and shown below — paste it in the Acode Alpine terminal"
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                         ) { Text("Copy setup command", maxLines = 1) }
                         TextButton(
                             onClick = { confirm = "rotate" },
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Rotate token", maxLines = 1) }
                     }
@@ -414,13 +415,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         OutlinedButton(
                             onClick = { confirm = "clear" },
                             enabled = !warming,
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Clear build cache", maxLines = 1) }
                         OutlinedButton(
                             onClick = { confirm = "reinstall" },
                             enabled = !warming && !toolchainBusy && abi != null,
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Reinstall toolchain", maxLines = 1) }
                     }
@@ -431,13 +432,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         OutlinedButton(
                             onClick = { importLauncher.launch(arrayOf("*/*")) },
                             enabled = !warming && !toolchainBusy && abi != null,
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Import toolchain", maxLines = 1) }
                         OutlinedButton(
                             onClick = { confirm = "remove" },
                             enabled = !warming && !toolchainBusy && installedPair != null,
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Remove toolchain", maxLines = 1) }
                     }

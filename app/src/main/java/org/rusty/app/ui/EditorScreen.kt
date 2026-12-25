@@ -732,7 +732,7 @@ private fun FileToolbar(
         Box {
             OutlinedButton(
                 onClick = onMenuOpen,
-                modifier = Modifier.testTag("file_dropdown").height(36.dp),
+                modifier = Modifier.testTag("file_dropdown").heightIn(min = 36.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
             ) {
                 Text(
@@ -753,19 +753,19 @@ private fun FileToolbar(
                 }
             }
         }
-        TextButton(onClick = onNew, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+        TextButton(onClick = onNew, modifier = Modifier.heightIn(min = 36.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text("New", maxLines = 1)
         }
         TextButton(
             onClick = onRename,
             enabled = !isProtected,
-            modifier = Modifier.height(36.dp),
+            modifier = Modifier.heightIn(min = 36.dp),
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) { Text("Rename", maxLines = 1) }
         TextButton(
             onClick = onDelete,
             enabled = !isProtected,
-            modifier = Modifier.height(36.dp),
+            modifier = Modifier.heightIn(min = 36.dp),
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) { Text("Delete", maxLines = 1) }
     }
@@ -919,7 +919,7 @@ private fun AssistantBars(
     }
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().height(32.dp).horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().heightIn(min = 32.dp).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -942,14 +942,14 @@ private fun AssistantBars(
                             )
                             onInsert(text, cursor)
                         },
-                        modifier = Modifier.height(30.dp),
+                        modifier = Modifier.heightIn(min = 30.dp),
                         contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
                     ) { Text(word, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium) }
                 }
             }
         }
         Row(
-            Modifier.fillMaxWidth().height(38.dp).horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().heightIn(min = 38.dp).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -964,7 +964,7 @@ private fun AssistantBars(
                         )
                         onInsert(text, cursor)
                     },
-                    modifier = (if (snippet == "fn ") Modifier.testTag("snippet_fn") else Modifier).height(32.dp),
+                    modifier = (if (snippet == "fn ") Modifier.testTag("snippet_fn") else Modifier).heightIn(min = 32.dp),
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
                 ) {
                     Text(snippet, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium)
@@ -992,23 +992,23 @@ private fun EditorActionRow(
         OutlinedButton(
             onClick = onSave,
             enabled = !fileMissing,
-            modifier = Modifier.testTag("save_button").height(40.dp),
+            modifier = Modifier.testTag("save_button").heightIn(min = 40.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
         ) { Text("Save", maxLines = 1) }
         Button(
             onClick = onRun,
-            modifier = Modifier.testTag("run_button").height(40.dp),
+            modifier = Modifier.testTag("run_button").heightIn(min = 40.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
         ) { Text(if (isGraphics) "Run (graphics)" else "Run", maxLines = 1) }
         OutlinedButton(
             onClick = onStop,
-            modifier = Modifier.height(40.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
         ) { Text("Stop", maxLines = 1) }
         if (compact) {
             OutlinedButton(
                 onClick = onLogs,
-                modifier = Modifier.height(40.dp),
+                modifier = Modifier.heightIn(min = 40.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             ) { Text("Logs", maxLines = 1) }
         }
@@ -1049,7 +1049,7 @@ private fun OutputPanel(
                 TextButton(
                     onClick = onToggleRaw,
                     contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.height(34.dp),
+                    modifier = Modifier.heightIn(min = 34.dp),
                 ) { Text(if (showRawLog) "Diagnostics" else "Raw log", maxLines = 1) }
             }
             Row(
@@ -1060,12 +1060,12 @@ private fun OutputPanel(
                 TextButton(
                     onClick = onCopy,
                     contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.height(32.dp),
+                    modifier = Modifier.heightIn(min = 32.dp),
                 ) { Text("Copy log", maxLines = 1) }
                 TextButton(
                     onClick = onShare,
                     contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.height(32.dp),
+                    modifier = Modifier.heightIn(min = 32.dp),
                 ) { Text("Share log", maxLines = 1) }
             }
             if (status == "Running") {

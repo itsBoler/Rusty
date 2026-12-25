@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -322,12 +323,12 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     ) {
                         OutlinedButton(
                             onClick = { confirmClear = true },
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Clear build cache", maxLines = 1) }
                         OutlinedButton(
                             onClick = { rerunWarmUp(force = true) },
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Retry warm-up", maxLines = 1) }
                     }
@@ -337,7 +338,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     ) {
                         OutlinedButton(
                             onClick = { clipboard.setText(AnnotatedString(fullText)) },
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Copy diagnostics", maxLines = 1) }
                         OutlinedButton(
@@ -345,7 +346,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, fullText)
                                 context.startActivity(Intent.createChooser(send, "Share diagnostics"))
                             },
-                            modifier = Modifier.height(40.dp),
+                            modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) { Text("Share diagnostics", maxLines = 1) }
                     }
