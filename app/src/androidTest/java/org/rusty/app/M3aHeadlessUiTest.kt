@@ -71,11 +71,18 @@ class M3aHeadlessUiTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
+        runCatching {
+            automation.executeShellCommand(
+                "pm grant org.rusty.app android.permission.POST_NOTIFICATIONS",
+            ).close()
+        }
     }
 
     private fun waitFor(message: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
+            runCatching { composeRule.mainClock.advanceTimeByFrame() }
+            runCatching { composeRule.waitForIdle() }
             if (condition()) return
             Thread.sleep(100)
         }

@@ -13,9 +13,17 @@ import androidx.compose.ui.text.input.VisualTransformation
  * length), so the offset mapping is the identity — safe for a text field.
  */
 class RustSyntaxHighlight : VisualTransformation {
+    private var cachedText: String? = null
+    private var cachedResult: AnnotatedString? = null
 
-    override fun filter(text: AnnotatedString): TransformedText =
-        TransformedText(highlight(text.text), OffsetMapping.Identity)
+    override fun filter(text: AnnotatedString): TransformedText {
+        val cached = if (cachedText == text.text) cachedResult else null
+        val result = cached ?: highlight(text.text).also {
+            cachedText = text.text
+            cachedResult = it
+        }
+        return TransformedText(result, OffsetMapping.Identity)
+    }
 
     private fun highlight(code: String): AnnotatedString = buildAnnotatedString {
         var i = 0
@@ -66,10 +74,10 @@ class RustSyntaxHighlight : VisualTransformation {
     }
 
     internal companion object {
-        val COMMENT = Color(0xFF6A9955)
-        val STRING = Color(0xFFCE9178)
-        val KEYWORD = Color(0xFFC792EA)
-        val TYPE = Color(0xFF4EC9B0)
+        val COMMENT = Color(0xFF7C8796)
+        val STRING = Color(0xFFD8B27C)
+        val KEYWORD = Color(0xFFE8926B)
+        val TYPE = Color(0xFF7FC8B2)
 
         /** Keywords and types, offered as autocomplete candidates. */
         val WORDS: Set<String> by lazy { KEYWORDS + TYPES }

@@ -2,6 +2,8 @@ package org.rusty.app
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -96,21 +98,24 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         surfaceView.holder.addCallback(this)
 
         status = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setPadding(24, 24, 24, 24)
+            setTextColor(Color.parseColor("#C9CFD9"))
+            setTypeface(Typeface.MONOSPACE)
+            textSize = 13f
+            setPadding(dp(16), dp(10), dp(16), dp(4))
             text = "Idle"
         }
-        val stop = Button(this).apply { text = "Stop"; setOnClickListener { stopProgram() } }
-        val restart = Button(this).apply { text = "Restart"; setOnClickListener { restart() } }
+        val stop = controlButton("Stop", primary = false).apply { setOnClickListener { stopProgram() } }
+        val restart = controlButton("Restart", primary = true).apply { setOnClickListener { restart() } }
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            addView(stop)
-            addView(restart)
+            setPadding(dp(12), dp(6), dp(12), dp(16))
+            addView(stop, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
+            addView(restart, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor("#0B0D10"))
             addView(
                 surfaceView,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
@@ -121,6 +126,29 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         setContentView(root)
         handler.post(poll)
     }
+
+    private fun controlButton(text: String, primary: Boolean): Button =
+        Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(if (primary) Color.parseColor("#1B0F09") else Color.parseColor("#ECEEF2"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                if (primary) {
+                    setColor(Color.parseColor("#E58A5E"))
+                } else {
+                    setColor(Color.parseColor("#1E232A"))
+                    setStroke(2, Color.parseColor("#303744"))
+                }
+            }
+            stateListAnimator = null
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun readOutcome(): String? {
         if (resultPath.isEmpty()) return null
