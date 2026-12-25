@@ -27,8 +27,9 @@ class EditorDiskWatcherTest {
             // First poll seeds the cache (1 list + 1 read).
             val initial = watcher.poll("src/main.rs")
             assertNotNull(initial)
-            assertEquals(listOf("src/main.rs"), initial!!.files)
-            assertEquals("fn main() {}\n", initial.file!!.text)
+            val seeded = initial!!
+            assertEquals(listOf("src/main.rs"), seeded.files)
+            assertEquals("fn main() {}\n", seeded.file!!.text)
             assertEquals(1, lists)
             assertEquals(1, reads)
 
@@ -79,8 +80,9 @@ class EditorDiskWatcherTest {
             before.writeText("fn extra() {}\n")
             val created = watcher.poll("src/main.rs")
             assertNotNull("creating src/extra.rs should relist files", created)
-            assertEquals(listOf("src/main.rs", "src/extra.rs"), created!!.files)
-            assertNull("content file is unchanged", created.file)
+            val createdUpdate = created!!
+            assertEquals(listOf("src/main.rs", "src/extra.rs"), createdUpdate.files)
+            assertNull("content file is unchanged", createdUpdate.file)
             assertNull(watcher.poll("src/main.rs"))
         } finally {
             dir.deleteRecursively()
