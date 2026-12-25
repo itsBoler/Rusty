@@ -177,7 +177,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         "rotate" -> {
                             mcpToken = McpTokenStore.rotate(context)
                             showToken = false
-                            mcpNotice = "Token rotated — copy setup command, update ~/.rusty-mcp.env and restart OpenCode"
+                            clipboard.setText(AnnotatedString(McpAuth.setupCommand(mcpToken)))
+                            mcpNotice = "Token rotated — new setup command copied to clipboard. Paste it in the terminal to update ~/.rusty-mcp.env, then restart OpenCode."
                             if (McpRuntime.isEnabled(context)) McpRuntime.restartService(context)
                         }
                         else -> reinstallToolchain()
@@ -313,13 +314,18 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         clipboard.setText(AnnotatedString(mcpToken))
                         mcpNotice = "Token copied"
                     }) { Text("Copy token") }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(onClick = {
+                        clipboard.setText(AnnotatedString(McpAuth.setupCommand(mcpToken)))
+                        mcpNotice = "Setup command copied — paste it in the Acode Alpine terminal"
+                    }) { Text("Copy setup command") }
                     TextButton(onClick = { confirm = "rotate" }) { Text("Rotate token") }
                 }
             }
-            OutlinedButton(onClick = {
-                clipboard.setText(AnnotatedString(McpAuth.setupCommand(mcpToken)))
-                mcpNotice = "Setup command copied — paste it in the Acode Alpine terminal"
-            }) { Text("Copy setup command") }
             if (mcpNotice.isNotEmpty()) {
                 Text(mcpNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }

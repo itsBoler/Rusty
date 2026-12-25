@@ -96,14 +96,14 @@ coverage from M1–M5 checks) plus M6 hardening checks.
 ## 3. Manual checklist — `scripts/mcp-test/manual-m6.sh`
 
 State-driven, no fixed timers, never prints the token. Taps/observations only, except
-pasting the **Copy setup command** once when rotating the token (token is app-private and
+pasting the auto-copied setup command once when rotating the token (or tapping the **Copy setup command** button next to Rotate token) (token is app-private and
 cannot cross UIDs automatically).
 
 | ID | Steps | Expected | Result |
 |---|---|---|---|
 | M6-M1 | Turn ON MCP test mode; script populates recent tool calls; open Settings → MCP status / report | Sessions + Session log show recent tool calls (tool, ok/error, duration, args); Copy report present; `/test/status` cross-check passes; user confirms | |
 | M6-M2 | In Settings → AI access (MCP), type port `18765` in the Port field and tap **Apply port**; wait for script to observe the server on 18765 and 8765 closed; then type `8765` and tap **Apply port** | Server restarts on 18765 (`get_settings` fixed/active=18765, not reselected), old port closed, test mode resets OFF; restoring 8765 works and 18765 closes; user confirms no crash/error | |
-| M6-M3 | Tap **Rotate token** → confirm **Rotate**; tap **Copy setup command** and paste it into the Acode Alpine terminal to update `~/.rusty-mcp.env` and `~/.rusty-mcp-token` | Token file changes; old token gets 401; new token works; env/token files mode 600; test mode OFF; user confirms rotated notice/new masked token | |
+| M6-M3 | Tap **Rotate token** → confirm **Rotate** (the new setup command is copied to clipboard automatically; **Copy setup command** sits next to Rotate token); paste the setup command into the Acode Alpine terminal to update `~/.rusty-mcp.env` and `~/.rusty-mcp-token` | Token file changes; old token gets 401; new token works; env/token files mode 600; test mode OFF; user confirms rotated notice/new masked token | |
 | carried | Re-run `manual-m5.sh`, `manual-m4.sh`, `manual-m3a.sh` on the final APK | All rows PASS, `cleanup=gone` | |
 
 Cleanup assertion: M6 creates no user projects and the project list is unchanged

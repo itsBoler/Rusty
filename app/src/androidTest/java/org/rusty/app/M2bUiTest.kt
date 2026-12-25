@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.PowerManager
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -379,6 +380,16 @@ class M2bUiTest {
         composeRule.onNodeWithTag("save_button").assertIsNotEnabled()
         assertTrue(nodeCount("editor_field") > 0)
     }
+    @Test
+    fun settingsHardeningControlsExist() {
+        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.waitUntil(5_000) { UiProbe.current().screen == "settings" }
+        composeRule.onNodeWithText("Apply port").assertExists()
+        composeRule.onNodeWithText("Copy setup command").assertExists()
+        composeRule.onNodeWithText("Rotate token").assertExists()
+        composeRule.onNodeWithText("MCP port (1024–65535)").assertExists()
+    }
+
     @Test
     fun statusScreenShowsSummaryAtTopAndNewestFirst() {
         composeRule.onNodeWithText("Settings").performClick()

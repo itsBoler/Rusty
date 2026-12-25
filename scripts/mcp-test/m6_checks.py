@@ -409,26 +409,28 @@ def main():
 
             # HTTP / JSON-RPC errors
             http_cases = []
+            def norm(t):
+                return (t or "").replace("\\/", "/")
             c, body, _ = rpc.raw_post(PATH, "{}", token=None)
-            http_cases.append(("missing-token", c == 401 and "RUSTY_MCP_TOKEN" in body and "restart OpenCode" in body, c))
+            http_cases.append(("missing-token", c == 401 and "RUSTY_MCP_TOKEN" in norm(body) and "restart OpenCode" in norm(body), c))
             c, body, _ = rpc.raw_post(PATH, "{}", token="wrong-token")
-            http_cases.append(("wrong-token", c == 401 and "Bearer token" in body, c))
+            http_cases.append(("wrong-token", c == 401 and "Bearer token" in norm(body), c))
             c, body, _ = rpc.raw_post("/nope", "{}")
-            http_cases.append(("unknown-path", c == 404 and "/mcp" in body, c))
+            http_cases.append(("unknown-path", c == 404 and "/mcp" in norm(body), c))
             c, body, _ = rpc.raw_post(PATH, "{}", method="GET")
-            http_cases.append(("get-mcp", c == 405 and "POST /mcp" in body, c))
+            http_cases.append(("get-mcp", c == 405 and "POST /mcp" in norm(body), c))
             c, body, _ = rpc.raw_post(PATH, "{}", headers_extra={"Origin": "http://evil.example"})
-            http_cases.append(("bad-origin", c == 403 and ("Origin" in body or "origin" in body) and ("127.0.0.1" in body or "localhost" in body), c))
+            http_cases.append(("bad-origin", c == 403 and ("Origin" in norm(body) or "origin" in norm(body)) and ("127.0.0.1" in norm(body) or "localhost" in norm(body)), c))
             c, body, _ = rpc.raw_post(PATH, "{not-json")
-            http_cases.append(("parse-error", c == 400 and "Parse error" in body, c))
+            http_cases.append(("parse-error", c == 400 and "Parse error" in norm(body), c))
             c, body, _ = rpc.raw_post(PATH, json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/list", "params": {}}))
-            http_cases.append(("missing-session", c == 400 and "initialize" in body, c))
+            http_cases.append(("missing-session", c == 400 and "initialize" in norm(body), c))
             c, body, _ = rpc.raw_post(PATH, json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/list", "params": {}}), session="bogus-session")
-            http_cases.append(("unknown-session", c == 404 and "initialize" in body, c))
+            http_cases.append(("unknown-session", c == 404 and "initialize" in norm(body), c))
             c, body, _ = rpc.raw_post(PATH, json.dumps({"jsonrpc": "2.0", "id": 9, "method": "server/discover", "params": {}}), session=rpc.session)
-            http_cases.append(("unknown-method", c == 200 and "supported methods" in body, c))
+            http_cases.append(("unknown-method", c == 200 and "supported methods" in norm(body), c))
             c, body, _ = rpc.raw_post(PATH, json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "not_a_tool", "arguments": {}}}), session=rpc.session)
-            http_cases.append(("unknown-tool", c == 200 and "tools/list" in body, c))
+            http_cases.append(("unknown-tool", c == 200 and "tools/list" in norm(body), c))
             for name, good, code in http_cases:
                 checked += 1
                 if not good:
@@ -520,8 +522,11 @@ def main():
                 rpc.fixture({"action": "set_banner", "text": f"M6 soak {minutes} min: keep phone charging and untouched"})
                 term = "m6_soak_t_" + suffix
                 gfx = "m6_soak_g_" + suffix
+                an = "m6_soak_a_" + suffix
                 ensure_project(term, "terminal", 'fn main() {\n    println!("M6_SOAK_0");\n}\n')
                 ensure_project(gfx, "graphics_triangle")
+                ensure_project(an, "terminal",
+                               "fn helper() -> u32 {\n    7\n}\nfn main() {\n    let v = helper();\n    println!(\"{}\", v);\n}\n")
                 ok_tb, _ = build_project(term, 300)
                 ok_gb, _ = build_project(gfx, 600)
                 if not ok_tb or not ok_gb:
@@ -553,7 +558,12 @@ def main():
                             rpc.ok("get_diagnostics_screen")
                         elif rot == 5:
                             rpc.ok("list_benchmarks")
-                        if cycles % 4 == 0:
+                    except Exception as e:
+                        errors += 1
+                        last_err = f"cycle {cycles} status: {e!r}"
+
+                    if cycles % 4 == 0:
+                        try:
                             val = f"M6_SOAK_{cycles}"
                             rpc.ok("write_file", {"project": term, "path": "src/main.rs",
                                                   "content": f'fn main() {{\n    println!("{val}");\n}}\n'})
@@ -571,14 +581,42 @@ def main():
                                 last_err = f"cycle {cycles} run {rjob.get('status')}/{rwhy}"
                             else:
                                 runs += 1
-                        if cycles % 8 == 0:
-                            d = rpc.ok("get_diagnostics", {"project": term, "timeoutMs": 60000})
-                            if (d.get("summary") or {}).get("total") != 0:
-                                errors += 1
-                                last_err = f"cycle {cycles} analyzer total={(d.get('summary') or {}).get('total')}"
-                            else:
+                        except Exception as e:
+                            errors += 1
+                            last_err = f"cycle {cycles} build/run: {e!r}"
+
+                    # Keep the analyzer session warm (<45 s idle TTL): every 2 cycles (~30 s),
+                    # on a dedicated unbuilt project; retry once if a stale session timed out.
+                    if cycles % 2 == 0:
+                        an_src = ("fn helper() -> u32 {\n    %d\n}\nfn main() {\n    let v = helper();\n"
+                                  "    println!(\"{}\", v);\n}\n" % (cycles % 100))
+                        try:
+                            rpc.ok("write_file", {"project": an, "path": "src/main.rs", "content": an_src})
+                            diag_ok = False
+                            last_diag_err = ""
+                            for attempt in (0, 1):
+                                try:
+                                    d = rpc.ok("get_diagnostics", {"project": an, "timeoutMs": 120000})
+                                    if (d.get("summary") or {}).get("total") != 0:
+                                        last_diag_err = f"total={(d.get('summary') or {}).get('total')}"
+                                        time.sleep(1)
+                                        continue
+                                    diag_ok = True
+                                    break
+                                except Exception as de:
+                                    last_diag_err = repr(de)
+                                    time.sleep(1)
+                            if diag_ok:
                                 analyzer += 1
-                        if cycles % 16 == 0:
+                            else:
+                                errors += 1
+                                last_err = f"cycle {cycles} analyzer {last_diag_err}"
+                        except Exception as e:
+                            errors += 1
+                            last_err = f"cycle {cycles} analyzer setup: {e!r}"
+
+                    if cycles % 16 == 0:
+                        try:
                             ok_s, _, content, err_s = rpc.tool_full(
                                 "screenshot_graphics",
                                 {"project": gfx, "width": 320, "height": 200},
@@ -592,10 +630,15 @@ def main():
                             else:
                                 errors += 1
                                 last_err = f"cycle {cycles} screenshot {err_s}"
-                        if cycles % 32 == 0:
+                        except Exception as e:
+                            errors += 1
+                            last_err = f"cycle {cycles} screenshot: {e!r}"
+
+                    if cycles % 32 == 0:
+                        try:
                             ok_f, _, _, err_f = rpc.tool_full(
                                 "get_frame_stats",
-                                {"project": gfx, "measurement_window_ms": 500, "timeoutMs": 15000},
+                                {"project": gfx, "measurement_window_ms": 500},
                                 timeout=60,
                             )
                             if ok_f:
@@ -603,7 +646,12 @@ def main():
                             else:
                                 errors += 1
                                 last_err = f"cycle {cycles} frame_stats {err_f}"
-                        if cycles % 40 == 0:
+                        except Exception as e:
+                            errors += 1
+                            last_err = f"cycle {cycles} frame_stats: {e!r}"
+
+                    if cycles % 40 == 0:
+                        try:
                             r = rpc.ok("run_benchmark", {"id": "3.5", "repeats": 1, "wait_for_idle": False})
                             bjob, bwhy = wait_job(rpc, r["jobId"], 240)
                             if bwhy == "timeout" or bjob.get("status") != "succeeded":
@@ -611,21 +659,22 @@ def main():
                                 last_err = f"cycle {cycles} benchmark {bjob.get('status')}/{bwhy}"
                             else:
                                 benchmarks += 1
-                        if rpc.reinits != reinit_start or rpc.session != session_start:
+                        except Exception as e:
                             errors += 1
-                            last_err = f"cycle {cycles} session reset/lost"
-                            reinit_start = rpc.reinits
-                            session_start = rpc.session
-                    except Exception as e:
+                            last_err = f"cycle {cycles} benchmark: {e!r}"
+
+                    if rpc.reinits != reinit_start or rpc.session != session_start:
                         errors += 1
-                        last_err = f"cycle {cycles}: {e!r}"
+                        last_err = f"cycle {cycles} session reset/lost"
+                        reinit_start = rpc.reinits
+                        session_start = rpc.session
                     rem = cycle_sec - (time.monotonic() - cycle_start)
                     if rem > 0:
                         time.sleep(rem)
                 elapsed = time.monotonic() - start
                 calls = rpc.tool_calls - calls_start
                 busy_ok = (wait_busy_free(rpc, term) and wait_busy_free(rpc, gfx)
-                           and wait_busy_free(rpc, "__rusty_cache__"))
+                           and wait_busy_free(rpc, an) and wait_busy_free(rpc, "__rusty_cache__"))
                 alive = isinstance(rpc.ok("list_projects"), dict) and isinstance(rpc.ok("get_settings"), dict)
                 session_ok = rpc.session == session_start and rpc.reinits == reinit_start
                 passed = (

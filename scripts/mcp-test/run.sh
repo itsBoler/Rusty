@@ -729,16 +729,18 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
             echo
             echo "TAP NOW: in Rusty Settings turn OFF \"MCP test mode\" (leave AI access ON)."
             echo "         Script is waiting for /test/fixture to return 404..."
-            wait_fixture_code 404 90
+            probe_test_route /test/fixture '{"action":"set_banner","text":"TAP: turn OFF MCP test mode in Settings now"}'
+            wait_fixture_code 404 300
             DISABLE_CODE="$PROBE_CODE"
 
             echo "TAP NOW: turn ON \"MCP test mode\" again (needed for the service-restart auto-off check)."
-            wait_fixture_code 200 90
+            wait_fixture_code 200 300
             REON_CODE="$PROBE_CODE"
 
             echo "TAP NOW: in Rusty Settings tap \"Disable AI access (MCP)\" (wait until the server stops)."
+            probe_test_route /test/fixture '{"action":"set_banner","text":"TAP: Disable AI access (MCP) in Settings now"}'
             DISABLED_OK=0
-            DIS_END=$(( $(date +%s) + 90 ))
+            DIS_END=$(( $(date +%s) + 240 ))
             while [ "$(date +%s)" -lt "$DIS_END" ]; do
                 OFF_CODE=$(curl -sS --max-time 2 -o "$BODY_FILE" -w '%{http_code}' -X POST \
                     -H 'Content-Type: application/json' --data-binary '{}' "$BASE/mcp" 2>/dev/null || true)
@@ -749,7 +751,7 @@ if [ "$PHASE" = "m2a" ] || [ "$PHASE" = "m2b" ] || [ "$PHASE" = "m3a" ] || [ "$P
             echo "TAP NOW: in Rusty Settings tap \"Enable AI access (MCP)\" to restart the service."
             echo "         Script is waiting for the restarted server to answer with /test/fixture 404..."
             RESTART_OK=0
-            if wait_fixture_code 404 120; then RESTART_OK=1; fi
+            if wait_fixture_code 404 300; then RESTART_OK=1; fi
             RESTART_CODE="$PROBE_CODE"
             probe_test_status
             RESTART_STATUS="$PROBE_CODE"

@@ -217,6 +217,12 @@ class RustAnalyzerClient(
                 value
             }
         } catch (e: AnalyzerException) {
+            if (e.code == "analyzer_timeout") {
+                synchronized(sessionsLock) {
+                    if (sessions[key] === session) sessions.remove(key)
+                }
+                runCatching { session.close() }
+            }
             throw e
         } catch (t: Throwable) {
             throw AnalyzerException("analyzer_failed", t.message ?: t.javaClass.simpleName)

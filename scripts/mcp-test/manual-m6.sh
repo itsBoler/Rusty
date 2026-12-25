@@ -354,7 +354,8 @@ cp "$TOKEN_FILE" "$TMP/oldtoken"
 chmod 600 "$TMP/oldtoken" 2>/dev/null || true
 OLD_HASH=$(python3 "$CLI" token_hash 2>/dev/null || echo none)
 echo "TAP NOW (M6-M3): Settings → AI access (MCP) → tap Rotate token → confirm Rotate."
-echo "Then tap Copy setup command, paste it in this Acode Alpine terminal, and press Enter (updates ~/.rusty-mcp.env and ~/.rusty-mcp-token)."
+echo "The new setup command is copied to the clipboard automatically (the Copy setup command button is also next to Rotate token)."
+echo "Paste it in this Acode Alpine terminal and press Enter (updates ~/.rusty-mcp.env and ~/.rusty-mcp-token)."
 TOK_CHANGED="no"
 if python3 "$CLI" wait_token_change "$OLD_HASH" 300 > "$TMP/m3_tokenchange.out" 2>&1; then TOK_CHANGED="yes"; fi
 UP_AFTER="no"; OLD_CODE="none"; NEW_OK="no"; ENV_OK="no"; FM_AFTER="not-run"
