@@ -127,12 +127,12 @@ class ProjectRunnerController(
     fun run(project: ProjectManager.Project) {
         val toolchain = toolchain()
         if (toolchain == null) {
-            _status.value = "Toolchain not installed (open Developer: Phase 2.5 validation to install it)"
+            setStatus("Toolchain not installed (open Developer: Phase 2.5 validation to install it)")
             return
         }
         val busyHandle = busy.acquire(project.name, "build")
         if (busyHandle == null) {
-            _status.value = "Project busy (${busy.kindOf(project.name) ?: "active"}); stop it first"
+            setStatus("Project busy (${busy.kindOf(project.name) ?: "active"}); stop it first")
             return
         }
         activeTerminalBusy = busyHandle
@@ -146,7 +146,7 @@ class ProjectRunnerController(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val self = coroutineContext[Job]
             try {
-                _status.value = "Compiling"
+                setStatus("Compiling")
                 val startedAt = System.currentTimeMillis()
                 val nativeDir = File(context.applicationInfo.nativeLibraryDir)
                 BuildForeground.start(context, "Compiling…")
@@ -161,20 +161,20 @@ class ProjectRunnerController(
                 recordSlowBuild(project, result, startedAt, "terminal build")
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
-                    _status.value = "Compile failed (${compileMs}ms)"
+                    setStatus("Compile failed (${compileMs}ms)")
                     // Keep the cache/phase header at the top; diagnostics render separately.
                     _output.value = result.output
                     return@launch
                 }
                 val so = result.sharedLibrary
                 if (so == null) {
-                    _status.value = "No library produced"
+                    setStatus("No library produced")
                     return@launch
                 }
 
                 busy.setKind(busyHandle, "terminal")
                 activeKind = "terminal"
-                _status.value = "Running"
+                setStatus("Running")
                 _output.value = result.output
                 val controller = ExecutionController(File(nativeDir, "librusty_runtime.so"), so)
                 run = controller
@@ -195,7 +195,7 @@ class ProjectRunnerController(
                 val runMs = System.currentTimeMillis() - startedAt - compileMs
                 run = null
                 if (stopRequested) {
-                    _status.value = "stopped by user (compile ${compileMs}ms)"
+                    setStatus("stopped by user (compile ${compileMs}ms)")
                     return@launch
                 }
                 val panicLoc = PANIC_LOCATION.find(program)?.groupValues?.get(1)
@@ -208,11 +208,11 @@ class ProjectRunnerController(
                     state is ExecutionState.Finished -> "Exited with code ${state.exitCode}"
                     else -> "Failed"
                 }
-                _status.value = "$outcome (compile ${compileMs}ms, run ${runMs}ms)"
+                setStatus("$outcome (compile ${compileMs}ms, run ${runMs}ms)")
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
-                _status.value = "Error: ${t.message}"
+                setStatus("Error: ${t.message}")
             } finally {
                 busy.release(busyHandle)
                 if (activeTerminalBusy === busyHandle) activeTerminalBusy = null
@@ -232,6 +232,11 @@ class ProjectRunnerController(
         val controller = run ?: return
         stopRequested = true
         controller.stop()
+    }
+
+    private fun setStatus(value: String) {
+        _status.value = value
+        if (BuildConfig.DEBUG) android.util.Log.d("RustyRunner", value)
     }
 
     /** Publish structured diagnostics and the phase-timing line for the UI. */
@@ -319,12 +324,12 @@ class ProjectRunnerController(
     fun runGraphics(project: ProjectManager.Project) {
         val toolchain = toolchain()
         if (toolchain == null) {
-            _status.value = "Toolchain not installed (open Developer: Phase 2.5 validation to install it)"
+            setStatus("Toolchain not installed (open Developer: Phase 2.5 validation to install it)")
             return
         }
         val busyHandle = busy.acquire(project.name, "build")
         if (busyHandle == null) {
-            _status.value = "Project busy (${busy.kindOf(project.name) ?: "active"}); stop it first"
+            setStatus("Project busy (${busy.kindOf(project.name) ?: "active"}); stop it first")
             return
         }
         activeGraphicsBusy = busyHandle
@@ -382,7 +387,7 @@ class ProjectRunnerController(
                 recordSlowBuild(project, result, startedAt, reason)
                 val compileMs = System.currentTimeMillis() - startedAt
                 if (!result.success) {
-                    _status.value = "Compile failed (${compileMs}ms)"
+                    setStatus("Compile failed (${compileMs}ms)")
                     // Keep the cache/phase header at the top; diagnostics render separately.
                     _output.value = result.output
                     return@launch
@@ -401,7 +406,7 @@ class ProjectRunnerController(
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
-                _status.value = "Error: ${t.message}"
+                setStatus("Error: ${t.message}")
             } finally {
                 if (!keepBusy) {
                     busy.release(busyHandle)

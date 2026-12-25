@@ -81,6 +81,7 @@ class M3aHeadlessUiTest {
     private fun waitFor(message: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
+            runCatching { composeRule.waitForIdle() }
             if (condition()) return
             Thread.sleep(100)
         }

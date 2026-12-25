@@ -90,6 +90,40 @@ class EditorDiskWatcherTest {
     }
 
     @Test
+    fun atomicReplaceWithSameSizeAndMtimeIsDetected() {
+        val dir = Files.createTempDirectory("editor-watch-atomic").toFile()
+        try {
+            File(dir, "src").mkdirs()
+            val main = File(dir, "src/main.rs")
+            main.writeText("aaa")
+            val watcher = EditorDiskWatcher(
+                projectDir = dir,
+                listFiles = { listOf("src/main.rs") },
+                resolve = { rel -> File(dir, rel) },
+            )
+            assertNotNull(watcher.poll("src/main.rs"))
+            assertNull(watcher.poll("src/main.rs"))
+
+            val originalTime = Files.getLastModifiedTime(main.toPath())
+            val temp = File(dir, "src/.replace")
+            temp.writeText("bbb")
+            Files.setLastModifiedTime(temp.toPath(), originalTime)
+            Files.move(
+                temp.toPath(),
+                main.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            )
+            // Same length and same mtime: only the inode/fileKey change reveals it.
+            val replaced = watcher.poll("src/main.rs")
+            assertNotNull("atomic replace with same size+mtime must be detected", replaced)
+            assertEquals("bbb", replaced!!.file!!.text)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fileDeletionAndRecreationAreDetected() {
         val dir = Files.createTempDirectory("editor-watch-del").toFile()
         try {

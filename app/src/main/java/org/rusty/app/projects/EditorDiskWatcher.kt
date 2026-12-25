@@ -20,14 +20,19 @@ class EditorDiskWatcher(
     data class FileChange(val text: String?, val exists: Boolean)
     data class Update(val files: List<String>?, val file: FileChange?)
 
-    private data class Stamp(val exists: Boolean, val seconds: Long, val nanos: Int, val size: Long) {
+    private data class Stamp(
+        val exists: Boolean,
+        val seconds: Long,
+        val nanos: Int,
+        val size: Long,
+        val fileKey: Any?,
+    ) {
         companion object {
-            val MISSING = Stamp(false, 0L, 0, -1L)
+            val MISSING = Stamp(false, 0L, 0, -1L, null)
         }
     }
 
-    private var rootStamp: Stamp? = null
-    private var srcStamp: Stamp? = null
+    private var dirFingerprint: String? = null
     private var filesCache: List<String>? = null
     private var fileStamp: Stamp? = null
 
@@ -39,13 +44,11 @@ class EditorDiskWatcher(
 
     fun poll(relPath: String): Update? {
         var changedFiles: List<String>? = null
-        val rootNow = stamp(projectDir)
-        val srcNow = stamp(File(projectDir, "src"))
-        if (filesCache == null || rootNow != rootStamp || srcNow != srcStamp) {
+        val fpNow = directoryFingerprint()
+        if (filesCache == null || fpNow != dirFingerprint) {
             listCalls++
             val listed = runCatching { listFiles() }.getOrElse { emptyList() }
-            rootStamp = rootNow
-            srcStamp = srcNow
+            dirFingerprint = fpNow
             val old = filesCache
             filesCache = listed
             if (old == null || old != listed) changedFiles = listed
@@ -79,7 +82,24 @@ class EditorDiskWatcher(
                 seconds = mt.epochSecond,
                 nanos = mt.nano,
                 size = attrs.size(),
+                fileKey = attrs.fileKey(),
             )
         }.getOrDefault(Stamp.MISSING)
     }
+
+    /**
+     * Cheap filename fingerprint of the editable files. Some Android filesystems expose
+     * only coarse directory mtimes, so a rename/create inside src/ can keep the same
+     * timestamp+size; this catches it without walking/reading file contents.
+     */
+    private fun directoryFingerprint(): String = runCatching {
+        val parts = ArrayList<String>()
+        if (File(projectDir, "Cargo.toml").isFile) parts.add("Cargo.toml")
+        val src = File(projectDir, "src")
+        src.list()?.asSequence()
+            ?.filter { it.endsWith(".rs") && File(src, it).isFile }
+            ?.sorted()
+            ?.forEach { parts.add("src/$it") }
+        parts.joinToString("|")
+    }.getOrDefault("")
 }

@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -253,9 +254,10 @@ fun EditorScreen(
             resolve = { rel -> manager.safeResolve(project, rel) },
         )
     }
-    LaunchedEffect(project, currentPath, isResumed, watcher) {
-        if (!isResumed) return@LaunchedEffect
+    val resumedState = rememberUpdatedState(isResumed)
+    LaunchedEffect(project, currentPath, watcher) {
         while (true) {
+            if (resumedState.value) {
             val update = withContext(Dispatchers.IO) { watcher.poll(currentPath) }
             if (update != null) {
                 update.files?.let { listed ->
@@ -291,6 +293,7 @@ fun EditorScreen(
                     }
                 }
             }
+            }
             kotlinx.coroutines.delay(400)
         }
     }
@@ -311,6 +314,9 @@ fun EditorScreen(
         EditorSync.canRestore(snapshotText, snapshotDiskText, savedText, fileMissing)
     val filesSnapshot = files
     SideEffect {
+        if (org.rusty.app.BuildConfig.DEBUG) {
+            android.util.Log.d("RustyEditor", "status=$status probe")
+        }
         EditorBufferStore.save(
             EditorBufferStore.State(
                 project = project.name,

@@ -106,14 +106,15 @@ class UiPolishTest {
 
     private fun waitFor(message: String, timeout: Long = 15_000, condition: () -> Boolean) {
         ensureResumed()
-        try {
-            composeRule.waitUntil(timeout) { condition() }
-        } catch (e: Throwable) {
-            throw AssertionError(
-                "$message; probe=${UiProbe.snapshotJson()} state=${composeRule.activity.lifecycle.currentState}",
-                e,
-            )
+        val end = System.currentTimeMillis() + timeout
+        while (System.currentTimeMillis() < end) {
+            runCatching { composeRule.waitForIdle() }
+            if (condition()) return
+            Thread.sleep(50)
         }
+        throw AssertionError(
+            "$message; probe=${UiProbe.snapshotJson()} state=${composeRule.activity.lifecycle.currentState}",
+        )
     }
 
     private fun assertSameBounds(message: String, before: Rect, after: Rect) {
