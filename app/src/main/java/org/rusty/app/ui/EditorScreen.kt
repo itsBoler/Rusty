@@ -83,6 +83,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -1102,30 +1104,45 @@ private fun EditorViewport(
                         .padding(horizontal = 6.dp, vertical = 8.dp),
                 ) {
                     val layout = textLayout
-                    if (!wordWrap || layout == null || layout.layoutInput.text.text != editor.text) {
-                        for (n in 1..logicalCount) {
-                            Text(
-                                text = n.toString().padStart(gutterDigits),
-                                style = codeStyle,
-                                color = if (n == cursorLine) RustyPalette.Rust else RustyPalette.CodeMuted,
-                                textAlign = TextAlign.End,
-                            )
+                    // One multi-line Text keeps the gutter's line height identical to BasicTextField.
+                    val gutterLabels: List<Pair<String, Boolean>> =
+                        if (!wordWrap || layout == null || layout.layoutInput.text.text != editor.text) {
+                            (1..logicalCount).map { n ->
+                                n.toString().padStart(gutterDigits) to (n == cursorLine)
+                            }
+                        } else {
+                            var lastLogical = -1
+                            (0 until layout.lineCount).map { visual ->
+                                val offset = layout.getLineStart(visual).coerceIn(0, editor.text.length)
+                                val logical = EditorLogic.position(editor.text, offset).first
+                                val label = if (logical != lastLogical) {
+                                    logical.toString().padStart(gutterDigits)
+                                } else {
+                                    ""
+                                }
+                                lastLogical = logical
+                                label to (logical == cursorLine)
+                            }
                         }
-                    } else {
-                        var lastLogical = -1
-                        for (visual in 0 until layout.lineCount) {
-                            val offset = layout.getLineStart(visual).coerceIn(0, editor.text.length)
-                            val logical = EditorLogic.position(editor.text, offset).first
-                            val label = if (logical != lastLogical) logical.toString().padStart(gutterDigits) else ""
-                            lastLogical = logical
-                            Text(
-                                text = label,
-                                style = codeStyle,
-                                color = if (logical == cursorLine) RustyPalette.Rust else RustyPalette.CodeMuted,
-                                textAlign = TextAlign.End,
-                            )
+                    val gutterText = buildAnnotatedString {
+                        gutterLabels.forEachIndexed { index, (label, current) ->
+                            if (index > 0) append("\n")
+                            val start = length
+                            append(label)
+                            if (current) {
+                                addStyle(
+                                    SpanStyle(color = RustyPalette.Rust),
+                                    start,
+                                    length,
+                                )
+                            }
                         }
                     }
+                    Text(
+                        text = gutterText,
+                        style = codeStyle.copy(color = RustyPalette.CodeMuted),
+                        textAlign = TextAlign.End,
+                    )
                 }
                 val highlightColor = RustyPalette.Rust.copy(alpha = 0.10f)
                 val codeModifier = Modifier
@@ -1260,18 +1277,18 @@ private fun EditorAccessoryRow(
                     )
                 }
             } else {
-                ACCESSORY_TOKENS.forEach { token ->
-                    AccessoryKey(
-                        label = token,
-                        onClick = { onToken(token) },
-                    )
-                }
                 // Keep the old fn snippet shortcut available without the removed placeholder row.
                 AccessoryKey(
                     label = "fn ",
                     modifier = Modifier.testTag("snippet_fn"),
                     onClick = { onSnippet("fn ") },
                 )
+                ACCESSORY_TOKENS.forEach { token ->
+                    AccessoryKey(
+                        label = token,
+                        onClick = { onToken(token) },
+                    )
+                }
             }
         }
     }

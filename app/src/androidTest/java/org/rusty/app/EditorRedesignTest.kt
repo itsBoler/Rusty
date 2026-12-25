@@ -130,11 +130,14 @@ class EditorRedesignTest {
         assertFalse("placeholder completion text must be gone", hasText("Completions appear as you type", substring = true))
 
         composeRule.onNodeWithTag("snippet_fn").performClick()
-        waitFor("snippet did not make buffer dirty") { UiProbe.current().dirty && editorText().startsWith("fn ") }
+        waitFor("snippet did not make buffer dirty") {
+            UiProbe.current().dirty && editorText().length == original.length + 3
+        }
+        val afterSnippet = editorText()
         composeRule.onNodeWithTag("accessory_undo").performClick()
         waitFor("undo did not restore text") { editorText() == original }
         composeRule.onNodeWithTag("accessory_redo").performClick()
-        waitFor("redo did not reapply edit") { editorText().startsWith("fn ") }
+        waitFor("redo did not reapply edit") { editorText() == afterSnippet }
 
         composeRule.onNodeWithTag("editor_overflow").performClick()
         waitFor("overflow menu not shown") { hasText("Word wrap: Off") }
