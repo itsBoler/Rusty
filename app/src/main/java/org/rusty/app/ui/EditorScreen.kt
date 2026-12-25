@@ -94,6 +94,11 @@ fun EditorScreen(
     onBack: () -> Unit,
 ) {
     val status by runner.status.collectAsState()
+    if (org.rusty.app.BuildConfig.DEBUG) {
+        LaunchedEffect(runner) {
+            runner.status.collect { android.util.Log.d("RustyStatus", "collected $it") }
+        }
+    }
     val output by runner.output.collectAsState()
     val diagnostics by runner.diagnostics.collectAsState()
     val graphicsLaunch by runner.graphicsLaunch.collectAsState()
@@ -802,8 +807,12 @@ private fun FileToolbar(
 
 @Composable
 private fun EditorStatusRow(dirty: Boolean, status: String, line: Int, column: Int) {
+    val fontScale = LocalDensity.current.fontScale
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height((24f * fontScale).dp)
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
