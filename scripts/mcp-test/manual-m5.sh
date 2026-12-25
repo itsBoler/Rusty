@@ -230,6 +230,15 @@ if __name__ == "__main__":
     sys.exit(main())
 PY
 export RUSTY_MCP_TOKEN_FILE="$TOKEN_FILE"
+# Auth preflight: fail fast if the client token file is stale (401) or server unreachable.
+PF_CODE=$(sh "$ROOT/scripts/mcp-test/preflight.sh" "$TOKEN_FILE" "${RUSTY_MCP_URL:-http://127.0.0.1:8765/mcp}" 2>/dev/null || echo 000)
+if [ "$PF_CODE" = "401" ]; then
+    echo "BLOCKED: token file $TOKEN_FILE is stale (HTTP 401). In Rusty tap Settings → AI access (MCP) → Copy setup command (top; also shown on screen), paste/run it in the terminal, then rerun this script." >&2
+    exit 2
+elif [ "$PF_CODE" = "000" ]; then
+    echo "BLOCKED: MCP server not reachable (enable AI access MCP in Rusty Settings)." >&2
+    exit 2
+fi
 
 echo "Rusty MCP M5 state-driven manual pass"
 echo "Environment: $(uname -a 2>/dev/null || echo unknown)"
