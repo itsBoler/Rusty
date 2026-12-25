@@ -108,6 +108,7 @@ class UiPolishTest {
         ensureResumed()
         val end = System.currentTimeMillis() + timeout
         while (System.currentTimeMillis() < end) {
+            runCatching { composeRule.mainClock.advanceTimeByFrame() }
             runCatching { composeRule.waitForIdle() }
             if (condition()) return
             Thread.sleep(50)
