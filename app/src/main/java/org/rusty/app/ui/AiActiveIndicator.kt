@@ -1,6 +1,7 @@
 package org.rusty.app.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -32,7 +35,7 @@ import org.rusty.app.mcp.McpRuntime
  * inactive (no idle recomposition).
  */
 @Composable
-fun AiActiveIndicator(modifier: Modifier = Modifier) {
+fun AiActiveIndicator(modifier: Modifier = Modifier, compact: Boolean = false) {
     val activeTools by McpRuntime.status.activeCalls.collectAsState()
     var sessionActive by remember { mutableStateOf(false) }
 
@@ -50,6 +53,33 @@ fun AiActiveIndicator(modifier: Modifier = Modifier) {
     SideEffect { UiProbe.setChip(active, if (active) label else null) }
     DisposableEffect(Unit) { onDispose { UiProbe.setChip(false, null) } }
 
+    if (compact) {
+        // Editor top bar has no room for the full chip: a fixed 28dp slot keeps the title
+        // and action icons stable while still showing/semantics-announcing AI activity.
+        Box(
+            modifier = modifier.width(44.dp).height(48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (active) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.semantics { contentDescription = label },
+                ) {
+                    Text(
+                        "● AI",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
+            } else {
+                Box(Modifier.size(1.dp))
+            }
+        }
+        return
+    }
     Box(
         modifier = modifier.width(156.dp).heightIn(min = 28.dp),
         contentAlignment = Alignment.CenterEnd,

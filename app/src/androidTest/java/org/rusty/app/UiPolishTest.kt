@@ -160,6 +160,14 @@ class UiPolishTest {
         waitFor("editor viewport not composed") {
             runCatching { composeRule.onNodeWithTag("editor_viewport").fetchSemanticsNode(); true }.getOrDefault(false)
         }
+        waitFor("editor field not composed") {
+            runCatching { composeRule.onNodeWithTag("editor_field").fetchSemanticsNode(); true }.getOrDefault(false)
+        }
+        composeRule.onNodeWithTag("editor_field").performClick()
+        waitFor("editor accessory not composed") {
+            runCatching { composeRule.onNodeWithTag("editor_accessory").fetchSemanticsNode(); true }.getOrDefault(false)
+        }
+        composeRule.waitForIdle()
         val editorBefore = composeRule.onNodeWithTag("editor_viewport").fetchSemanticsNode().boundsInRoot
 
         // AI clean edit: reload notice appears as an overlay, not a layout row; bounds stay.
