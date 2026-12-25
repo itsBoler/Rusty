@@ -1,7 +1,7 @@
 # Rusty — Product Requirements Document (PRD)
 
 **Version:** 1.3
-**Status:** Implemented MVP — device-verified through v0.3.8-m5 for MCP phases M1–M5 (arm64-v8a, Android 12) and v0.2.11 for the core app; M6 hardening implemented awaiting device verification on v0.3.9-m6. See §9/§12 and `docs/device-test-matrix.md` + `docs/device-test-mcp-m6.md`; x86_64 physical-device behavior is **NOT TESTED** by decision.
+**Status:** Implemented and device-verified through **v0.3.9-m6** for MCP phases M1–M6 (arm64-v8a, Android 12) and v0.2.11 for the core app. See §9/§10.1/§12 and `docs/device-test-matrix.md` + `docs/device-test-mcp-m6.md`; x86_64 physical-device behavior and Android versions other than 12 are **NOT TESTED** by decision.
 **Last updated:** 2026-12-25
 **Platform:** Android
 **Primary language:** Rust  
@@ -665,9 +665,11 @@ Capabilities (all files on disk are the source of truth; no editor buffer access
   visible main PSS/CPU; 3.7 headless `:gfxshot` PSS); device context, raw samples/units,
   `clean`/`cleanFailed` idle criteria, 40% spread variance threshold, cancellable jobs;
   every result is labeled `mode: headless|visible` and modes are never compared.
-- **M6 hardening:** Settings port field + Apply port, Rotate token, MCP status screen with
-  Sessions + Session log + Copy report, 30–60 min soak, low-memory trim scenario, full
-  33-tool matrix, actionable error codes/messages/hints (`docs/mcp/error-catalog.md`), and
+- **M6 hardening (APPROVED on v0.3.9-m6):** Settings port field + Apply port, Rotate token
+  (auto-copied + visible setup command at top of AI access), MCP status screen with
+  Sessions + Session log + Copy report, 30–60 min soak (approved run: 30 min, 120 cycles,
+  767 calls, 0 errors), low-memory trim scenario, full 33-tool matrix, actionable error
+  codes/messages/hints (`docs/mcp/error-catalog.md`), stale-token fail-fast preflight, and
   client setup docs.
 
 Knowledge/limits: heavy graphics concurrency verified only for the light triangle;
