@@ -353,7 +353,7 @@ fun EditorScreen(
     LaunchedEffect(editor.selection, textLayout, viewportWidth, viewportHeight, followCaret) {
         if (!followCaret) return@LaunchedEffect
         val layout = textLayout ?: return@LaunchedEffect
-        if (layout.layoutInput.text != editor.text) return@LaunchedEffect
+        if (layout.layoutInput.text.text != editor.text) return@LaunchedEffect
         if (editor.text.isEmpty() || viewportWidth == 0 || viewportHeight == 0) {
             followCaret = false
             return@LaunchedEffect

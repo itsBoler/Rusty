@@ -518,9 +518,9 @@ private fun ToolchainCard(
     RustyCard {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RustySectionTitle("Rust toolchain", "Install once to build and run Rust programs on-device.")
-            when (state) {
+            when (val toolchain = state) {
                 is ToolchainProvisioner.State.Downloading -> {
-                    val s = state as ToolchainProvisioner.State.Downloading
+                    val s = toolchain
                     val pct = if (s.total > 0) (s.bytes * 100 / s.total).toInt() else null
                     Text(
                         "Downloading" + (pct?.let { " $it%" } ?: "") +
@@ -543,7 +543,7 @@ private fun ToolchainCard(
                 }
                 is ToolchainProvisioner.State.Failed ->
                     Text(
-                        "Toolchain error: ${state.message}",
+                        "Toolchain error: ${toolchain.message}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
