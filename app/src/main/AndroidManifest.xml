@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Keep long compiles/warm-ups alive while the app is backgrounded. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Android 13+ notification permission for the build foreground-service notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keep the opt-in localhost MCP server reachable while the screen is off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

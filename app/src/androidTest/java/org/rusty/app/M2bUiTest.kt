@@ -99,6 +99,11 @@ class M2bUiTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
+        runCatching {
+            automation.executeShellCommand(
+                "pm grant org.rusty.app android.permission.POST_NOTIFICATIONS",
+            ).close()
+        }
     }
 
     /** Recover from an emulator screen/keyguard pause during a long build/run. */

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.json.JSONObject
@@ -49,8 +50,7 @@ class UiPolishTest {
         composeRule.activityRule.scenario.onActivity { activity ->
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
+        wakeAndUnlock()
         @Suppress("DEPRECATION")
         wakeLock = context.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "Rusty:UiPolishTest")
@@ -64,6 +64,25 @@ class UiPolishTest {
         for (name in created.reversed()) {
             manager.list().firstOrNull { it.name == name }?.let { runCatching { manager.delete(it) } }
         }
+    }
+
+    private fun wakeAndUnlock() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
+        runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
+        runCatching {
+            automation.executeShellCommand(
+                "pm grant org.rusty.app android.permission.POST_NOTIFICATIONS",
+            ).close()
+        }
+    }
+
+    private fun ensureResumed() {
+        wakeAndUnlock()
+        if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+        composeRule.waitForIdle()
     }
 
     private fun createProject(name: String, main: String): ProjectManager.Project {
@@ -86,12 +105,15 @@ class UiPolishTest {
         }.getOrDefault(false)
 
     private fun waitFor(message: String, timeout: Long = 15_000, condition: () -> Boolean) {
-        val end = System.currentTimeMillis() + timeout
-        while (System.currentTimeMillis() < end) {
-            if (condition()) return
-            Thread.sleep(100)
+        ensureResumed()
+        try {
+            composeRule.waitUntil(timeout) { condition() }
+        } catch (e: Throwable) {
+            throw AssertionError(
+                "$message; probe=${UiProbe.snapshotJson()} state=${composeRule.activity.lifecycle.currentState}",
+                e,
+            )
         }
-        throw AssertionError("$message; probe=${UiProbe.snapshotJson()}")
     }
 
     private fun assertSameBounds(message: String, before: Rect, after: Rect) {
@@ -103,7 +125,10 @@ class UiPolishTest {
 
     @Test
     fun aiChipDoesNotShiftHomeActions() {
-        waitFor("home not composed") { UiProbe.current().screen == "home" }
+        waitFor("home not composed") {
+            UiProbe.current().screen == "home" && UiProbe.current().appResumed
+        }
+        waitFor("home Settings not composed") { hasText("Settings") }
         val before = composeRule.onNodeWithText("Settings").fetchSemanticsNode().boundsInRoot
         val session = "sess-polish-${System.currentTimeMillis()}"
         McpRuntime.status.sessionOpened(session, "OpenCode", "2.5.1")
@@ -122,13 +147,15 @@ class UiPolishTest {
     fun aiEditsDoNotResizeEditor() {
         val name = "ui_polish_${System.currentTimeMillis()}"
         createProject(name, "fn main() {\n    println!(\"V1\");\n}\n")
-        waitFor("home not composed") { UiProbe.current().screen == "home" }
+        waitFor("home not composed") {
+            UiProbe.current().screen == "home" && UiProbe.current().appResumed
+        }
         waitFor("project not listed") {
             runCatching { composeRule.onNodeWithTag("open_project_$name").fetchSemanticsNode(); true }.getOrDefault(false)
         }
         composeRule.onNodeWithTag("open_project_$name").performClick()
         waitFor("editor did not open") { UiProbe.current().editorProject == name && UiProbe.current().editorContent.contains("V1") }
-        composeRule.waitUntil(5_000) {
+        waitFor("editor viewport not composed") {
             runCatching { composeRule.onNodeWithTag("editor_viewport").fetchSemanticsNode(); true }.getOrDefault(false)
         }
         val editorBefore = composeRule.onNodeWithTag("editor_viewport").fetchSemanticsNode().boundsInRoot
@@ -147,6 +174,7 @@ class UiPolishTest {
         // Dirty marker + snippet strip/completions are fixed-height rows; bounds stay.
         composeRule.onNodeWithTag("snippet_fn").performClick()
         waitFor("dirty marker missing") { hasText("● unsaved changes — not included in Run") }
+        composeRule.waitForIdle()
         val editorDirty = composeRule.onNodeWithTag("editor_viewport").fetchSemanticsNode().boundsInRoot
         assertSameBounds("dirty state must not resize editor", editorBefore, editorDirty)
 
