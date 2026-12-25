@@ -318,6 +318,10 @@ fun EditorScreen(
     val canRestore = snapshotPath == currentPath &&
         EditorSync.canRestore(snapshotText, snapshotDiskText, savedText, fileMissing)
     val filesSnapshot = files
+    // Read runner flows in the outer composition scope so the probe SideEffect reruns when
+    // they change (they are also passed into the inner BoxWithConstraints content scope).
+    val probeStatus = status
+    val probeOutput = output
     SideEffect {
         if (org.rusty.app.BuildConfig.DEBUG) {
             android.util.Log.d("RustyEditor", "status=$status probe")
@@ -347,8 +351,8 @@ fun EditorScreen(
             restoreButton = canRestore,
             restoreButtonShown = canRestore && notice.isNotEmpty(),
             unsavedMarkerShown = dirty,
-            runStatus = status,
-            runOutput = output,
+            runStatus = probeStatus,
+            runOutput = probeOutput,
         )
     }
     DisposableEffect(Unit) {
