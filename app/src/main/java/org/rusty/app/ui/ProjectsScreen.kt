@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,15 +113,33 @@ fun ProjectsScreen(
     }
 
     // Keep Home in sync with AI/other apps (IO off the UI thread; state writes only on change).
-    LaunchedEffect(isResumed) {
-        if (!isResumed) return@LaunchedEffect
+    val resumedState = rememberUpdatedState(isResumed)
+    LaunchedEffect(manager) {
         while (true) {
-            val snap = withContext(Dispatchers.IO) {
-                manager.list() to manager.recent()
+            if (resumedState.value) {
+                try {
+                    val snap = withContext(Dispatchers.IO) {
+                        manager.list() to manager.recent()
+                    }
+                    if (snap.first != projects) {
+                        if (org.rusty.app.BuildConfig.DEBUG) {
+                            android.util.Log.d(
+                                "RustyProjects",
+                                "projects=" + snap.first.map { it.name },
+                            )
+                        }
+                        projects = snap.first
+                    }
+                    if (snap.second != recent) recent = snap.second
+                    if (!loaded) loaded = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    if (org.rusty.app.BuildConfig.DEBUG) {
+                        android.util.Log.e("RustyProjects", "poll failed", t)
+                    }
+                }
             }
-            if (snap.first != projects) projects = snap.first
-            if (snap.second != recent) recent = snap.second
-            if (!loaded) loaded = true
             delay(500)
         }
     }
