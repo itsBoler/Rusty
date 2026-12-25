@@ -1,14 +1,16 @@
 package org.rusty.app.ui
 
-import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +43,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -58,9 +61,9 @@ import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUpState
 
 /**
- * Settings (item 3.3): toolchain/cache/free-space sizes, reinstall or remove the toolchain,
- * clear the build cache, and a free-space warning. All destructive actions confirm and run
- * off the UI thread.
+ * Settings: AI access (MCP) controls first, then resources, toolchain/storage and
+ * dangerous actions. Heavy reads/sampling stay off the UI thread; resource sampling is
+ * isolated to its own card so it never recomposes the whole screen.
  */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
@@ -96,8 +99,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val installedPair = production?.installedOrNull()?.let { it to production }
         ?: validation?.installedOrNull()?.let { it to validation }
     val rustVersion = installedPair?.first?.rustVersion ?: "not installed"
-    // Sizes walk the toolchain and the target tree (thousands of files) — never on the UI
-    // thread. The screen shows "calculating…" until they are ready.
     val stats by produceState<SettingsStats?>(null, refresh, installedPair?.first, state) {
         value = withContext(Dispatchers.IO) {
             SettingsStats(
@@ -112,18 +113,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val cacheBytes = stats?.cacheBytes ?: 0L
     val freeBytes = stats?.freeBytes ?: 0L
     val lowSpace = sizesReady && freeBytes < REQUIRED_FREE_BYTES
-
-    // Live resource sample, only while this screen is composed; always off the UI thread.
-    val resources by produceState<ResourceStats.Snapshot?>(null) {
-        var prevCpu = Process.getElapsedCpuTime()
-        var prevWall = SystemClock.elapsedRealtime()
-        while (true) {
-            value = withContext(Dispatchers.IO) { ResourceStats.sample(context, prevCpu, prevWall) }
-            prevCpu = Process.getElapsedCpuTime()
-            prevWall = SystemClock.elapsedRealtime()
-            delay(2000)
-        }
-    }
 
     fun refreshAll() {
         refresh++
@@ -148,8 +137,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     }
 
     fun reinstallToolchain() {
-        // installFromZip replaces the toolchain atomically only after download+checksum
-        // succeed; do not delete the working toolchain before the new one is ready.
         provisioner.install()
         refreshAll()
     }
@@ -193,224 +180,317 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
         )
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back") }
-            Text("Settings", style = MaterialTheme.typography.titleLarge)
-        }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        RustyTopBar(title = "Settings", onBack = onBack, showAi = true)
 
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            val toolchainBusy = state is ToolchainProvisioner.State.Downloading ||
-                state is ToolchainProvisioner.State.Extracting
-            Info(
-                "Toolchain",
-                when {
-                    state is ToolchainProvisioner.State.Downloading -> {
-                        val s = state as ToolchainProvisioner.State.Downloading
-                        val pct = if (s.total > 0) " ${s.bytes * 100 / s.total}%" else ""
-                        "downloading$pct — ${s.bytes / (1024 * 1024)} / ${s.total / (1024 * 1024)} MB"
+        Column(
+            Modifier.fillMaxSize().weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // ---- AI access (MCP) — kept first so status/config controls are immediately visible.
+            RustyCard {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("AI access (MCP)", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Localhost-only server for local AI agents.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RustyBadge(
+                            text = if (mcpState.running) "running" else if (mcpState.starting) "starting" else "off",
+                            color = if (mcpState.running) RustyPalette.Mint else RustyPalette.Amber,
+                        )
                     }
-                    state is ToolchainProvisioner.State.Extracting -> "extracting / importing…"
-                    installedPair == null -> "not installed"
-                    else -> "rustc $rustVersion"
-                },
-            )
-            (state as? ToolchainProvisioner.State.Failed)?.let {
-                Text("Toolchain error: ${it.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            Info("Toolchain size", if (sizesReady) humanBytes(toolchainBytes) else "calculating…")
-            Info("Build cache", if (sizesReady) humanBytes(cacheBytes) else "calculating…")
-            Info("Free space", if (sizesReady) humanBytes(freeBytes) else "calculating…")
-            resources?.let { r ->
-                Info("App memory (main, PSS)", "${r.mainPssKb / 1024} MB")
-                Info(
-                    "App memory (:gfx, PSS)",
-                    r.gfxPssKb?.let { "${it / 1024} MB" } ?: "not running",
-                )
-                Info(
-                    "System memory",
-                    "${humanBytes(r.availMemBytes)} free / ${humanBytes(r.totalMemBytes)}" +
-                        if (r.lowMemory) " (low)" else "",
-                )
-                Info("Main-process CPU", "%.0f%% (100%% = one core)".format(r.cpuPercent))
-            } ?: Info("Resources", "sampling…")
-            Text(
-                "PSS = proportional set size; memory is per process (main and :gfx). " +
-                    "CPU covers the main process only. Sampled only while Settings is open.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (lowSpace) {
-                Text(
-                    "Low storage: a toolchain install needs about 2.5 GB free.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            if (warming) {
-                Text(
-                    "A build/warm-up is running; cache and toolchain actions are disabled.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            Text("AI access (MCP)", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    val next = !mcpEnabled
-                    mcpEnabled = next
-                    mcpNotice = if (next) "Starting MCP server…" else "Stopping MCP server…"
-                    McpRuntime.setEnabled(context, next)
-                }) { Text(if (mcpEnabled) "Disable AI access (MCP)" else "Enable AI access (MCP)") }
-                OutlinedButton(onClick = onOpenMcp) { Text("MCP status / report") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    val setup = McpAuth.setupCommand(mcpToken)
-                    mcpSetupCommand = setup
-                    clipboard.setText(AnnotatedString(setup))
-                    mcpNotice = "Setup command copied and shown below — paste it in the Acode Alpine terminal"
-                }) { Text("Copy setup command") }
-                TextButton(onClick = { confirm = "rotate" }) { Text("Rotate token") }
-            }
-            if (mcpNotice.isNotEmpty()) {
-                Text(mcpNotice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-            mcpSetupCommand?.let { setup ->
-                Text(
-                    "Setup command (copied to clipboard; paste into the Acode Alpine/Termux terminal):",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SelectionContainer {
-                    Text(
-                        setup,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
-            }
-            val portLine = when {
-                mcpState.running && mcpState.port != null ->
-                    "port ${mcpState.port}" +
-                        if (mcpState.reselected) " (fixed ${mcpState.fixedPort} busy; reselected)" else " (fixed ${mcpState.fixedPort})"
-                mcpState.starting -> "starting… (fixed port ${mcpState.fixedPort})"
-                else -> "not running (fixed port ${mcpState.fixedPort})"
-            }
-            Info("MCP server", if (mcpState.running) "on" else if (mcpState.starting) "starting" else "off")
-            Info("MCP active port", portLine)
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = mcpPortInput,
-                    onValueChange = { mcpPortInput = it },
-                    label = { Text("MCP port (1024–65535)") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(onClick = {
-                    val parsed = McpRuntime.parsePort(mcpPortInput)
-                    if (parsed == null) {
-                        mcpNotice = "Invalid port: enter an integer 1024–65535 (default 8765)"
-                    } else {
-                        McpRuntime.setConfiguredPort(context, parsed)
-                        mcpPortInput = parsed.toString()
-                        mcpNotice = if (McpRuntime.isEnabled(context)) {
-                            "Port set to $parsed — restarting MCP server…"
-                        } else {
-                            "Port set to $parsed (applies when AI access is enabled)"
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val next = !mcpEnabled
+                                mcpEnabled = next
+                                mcpNotice = if (next) "Starting MCP server…" else "Stopping MCP server…"
+                                McpRuntime.setEnabled(context, next)
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(40.dp),
+                        ) { Text(if (mcpEnabled) "Disable AI access (MCP)" else "Enable AI access (MCP)", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = onOpenMcp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(40.dp),
+                        ) { Text("MCP status / report", maxLines = 1) }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val setup = McpAuth.setupCommand(mcpToken)
+                                mcpSetupCommand = setup
+                                clipboard.setText(AnnotatedString(setup))
+                                mcpNotice = "Setup command copied and shown below — paste it in the Acode Alpine terminal"
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(40.dp),
+                        ) { Text("Copy setup command", maxLines = 1) }
+                        TextButton(
+                            onClick = { confirm = "rotate" },
+                            modifier = Modifier.height(40.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        ) { Text("Rotate token", maxLines = 1) }
+                    }
+                    if (mcpNotice.isNotEmpty()) {
+                        Text(
+                            mcpNotice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    mcpSetupCommand?.let { setup ->
+                        Column(
+                            Modifier.fillMaxWidth().background(
+                                RustyPalette.EditorBackground,
+                                MaterialTheme.shapes.small,
+                            ).padding(10.dp),
+                        ) {
+                            Text(
+                                "Setup command (copied to clipboard; paste into the Acode Alpine/Termux terminal):",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            SelectionContainer {
+                                Text(
+                                    setup,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = RustyPalette.CodeText,
+                                )
+                            }
                         }
                     }
-                }) { Text("Apply port") }
-            }
-            mcpState.error?.let {
-                Text("MCP error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            Column {
-                Text(
-                    "MCP token: " + if (showToken) mcpToken else "••••••••••••",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") }
-                    TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(mcpToken))
-                        mcpNotice = "Token copied"
-                    }) { Text("Copy token") }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("MCP test mode", style = MaterialTheme.typography.titleSmall)
+                    val portLine = when {
+                        mcpState.running && mcpState.port != null ->
+                            "port ${mcpState.port}" +
+                                if (mcpState.reselected) " (fixed ${mcpState.fixedPort} busy; reselected)" else " (fixed ${mcpState.fixedPort})"
+                        mcpState.starting -> "starting… (fixed port ${mcpState.fixedPort})"
+                        else -> "not running (fixed port ${mcpState.fixedPort})"
+                    }
+                    RustyInfoRow("Server", if (mcpState.running) "on" else if (mcpState.starting) "starting" else "off")
+                    RustyInfoRow("Active port", portLine)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = mcpPortInput,
+                            onValueChange = { mcpPortInput = it },
+                            label = { Text("MCP port (1024–65535)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val parsed = McpRuntime.parsePort(mcpPortInput)
+                                if (parsed == null) {
+                                    mcpNotice = "Invalid port: enter an integer 1024–65535 (default 8765)"
+                                } else {
+                                    McpRuntime.setConfiguredPort(context, parsed)
+                                    mcpPortInput = parsed.toString()
+                                    mcpNotice = if (McpRuntime.isEnabled(context)) {
+                                        "Port set to $parsed — restarting MCP server…"
+                                    } else {
+                                        "Port set to $parsed (applies when AI access is enabled)"
+                                    }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        ) { Text("Apply port", maxLines = 1) }
+                    }
+                    mcpState.error?.let {
+                        Text("MCP error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Column {
+                        Text(
+                            "MCP token: " + if (showToken) mcpToken else "••••••••••••",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "Hide" else "Show") }
+                            TextButton(onClick = {
+                                clipboard.setText(AnnotatedString(mcpToken))
+                                mcpNotice = "Token copied"
+                            }) { Text("Copy token") }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("MCP test mode", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Test-only /test/fixture and /test/status endpoints. OFF by default; " +
+                                    "auto-off on service/app restart.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = mcpTestMode,
+                            onCheckedChange = { McpRuntime.setTestMode(it) },
+                        )
+                    }
                     Text(
-                        "Test-only /test/fixture and /test/status endpoints. OFF by default; " +
-                            "auto-off when the MCP service or app restarts.",
+                        "127.0.0.1 only. Client setup: docs/mcp-client-setup.md; config: mcp.servers.rusty " +
+                            "(remote, protocol legacy, oauth false, Bearer via token file/env).",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
-                    checked = mcpTestMode,
-                    onCheckedChange = { McpRuntime.setTestMode(it) },
-                )
             }
-            Text(
-                "The server listens only on 127.0.0.1. OpenCode 2.5.1 (Acode Alpine/Termux) config: " +
-                    "mcp.servers.rusty, type remote, protocol legacy, oauth false, " +
-                    "Authorization: Bearer {file:<absolute-token-path>} (or {env:RUSTY_MCP_TOKEN}). " +
-                    "See docs/mcp-client-setup.md and docs/mcp/spikes/README.md.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            Text("Actions", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { confirm = "clear" },
-                    enabled = !warming,
-                ) { Text("Clear build cache") }
-                OutlinedButton(
-                    onClick = { confirm = "reinstall" },
-                    enabled = !warming && !toolchainBusy && abi != null,
-                ) { Text("Reinstall toolchain") }
+            ResourceStatsCard(context)
+
+            RustyCard {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    RustySectionTitle("Toolchain & storage")
+                    val toolchainBusy = state is ToolchainProvisioner.State.Downloading ||
+                        state is ToolchainProvisioner.State.Extracting
+                    val toolchainText = when {
+                        state is ToolchainProvisioner.State.Downloading -> {
+                            val s = state as ToolchainProvisioner.State.Downloading
+                            val pct = if (s.total > 0) " ${s.bytes * 100 / s.total}%" else ""
+                            "downloading$pct — ${s.bytes / (1024 * 1024)} / ${s.total / (1024 * 1024)} MB"
+                        }
+                        state is ToolchainProvisioner.State.Extracting -> "extracting / importing…"
+                        installedPair == null -> "not installed"
+                        else -> "rustc $rustVersion"
+                    }
+                    RustyInfoRow("Toolchain", toolchainText)
+                    (state as? ToolchainProvisioner.State.Failed)?.let {
+                        Text(
+                            "Toolchain error: ${it.message}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    RustyInfoRow("Toolchain size", if (sizesReady) humanBytes(toolchainBytes) else "calculating…")
+                    RustyInfoRow("Build cache", if (sizesReady) humanBytes(cacheBytes) else "calculating…")
+                    RustyInfoRow("Free space", if (sizesReady) humanBytes(freeBytes) else "calculating…")
+                    if (lowSpace) {
+                        Text(
+                            "Low storage: a toolchain install needs about 2.5 GB free.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (warming) {
+                        Text(
+                            "A build/warm-up is running; cache and toolchain actions are disabled.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { confirm = "clear" },
+                            enabled = !warming,
+                            modifier = Modifier.height(40.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        ) { Text("Clear build cache", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { confirm = "reinstall" },
+                            enabled = !warming && !toolchainBusy && abi != null,
+                            modifier = Modifier.height(40.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        ) { Text("Reinstall toolchain", maxLines = 1) }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { importLauncher.launch(arrayOf("*/*")) },
+                            enabled = !warming && !toolchainBusy && abi != null,
+                            modifier = Modifier.height(40.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        ) { Text("Import toolchain", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { confirm = "remove" },
+                            enabled = !warming && !toolchainBusy && installedPair != null,
+                            modifier = Modifier.height(40.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        ) { Text("Remove toolchain", maxLines = 1) }
+                    }
+                    Text(
+                        "Import installs a .zip bundle offline (manifest/layout verified). Reinstall downloads the bundle. " +
+                            "Clearing the cache keeps the pinned dependency lock.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { importLauncher.launch(arrayOf("*/*")) },
-                    enabled = !warming && !toolchainBusy && abi != null,
-                ) { Text("Import toolchain") }
-                OutlinedButton(
-                    onClick = { confirm = "remove" },
-                    enabled = !warming && !toolchainBusy && installedPair != null,
-                ) { Text("Remove toolchain") }
-            }
-            Text(
-                "Import toolchain installs a .zip bundle you already downloaded (no network; " +
-                    "manifest rust version/ABI and layout are verified). Reinstall downloads the " +
-                    "bundle via network. Clearing the cache keeps the pinned dependency lock.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
 
 @Composable
-private fun Info(label: String, value: String) {
-    Text("$label: $value", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+private fun ResourceStatsCard(context: android.content.Context) {
+    val resources by produceState<ResourceStats.Snapshot?>(null) {
+        var prevCpu = Process.getElapsedCpuTime()
+        var prevWall = SystemClock.elapsedRealtime()
+        while (true) {
+            value = withContext(Dispatchers.IO) { ResourceStats.sample(context, prevCpu, prevWall) }
+            prevCpu = Process.getElapsedCpuTime()
+            prevWall = SystemClock.elapsedRealtime()
+            delay(2000)
+        }
+    }
+    RustyCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            RustySectionTitle("Resources", "Live sample only while Settings is open; off the UI thread.")
+            val r = resources
+            if (r == null) {
+                Text("Sampling…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                RustyInfoRow("App memory (main, PSS)", "${r.mainPssKb / 1024} MB")
+                RustyInfoRow(
+                    "App memory (:gfx, PSS)",
+                    r.gfxPssKb?.let { "${it / 1024} MB" } ?: "not running",
+                )
+                RustyInfoRow(
+                    "System memory",
+                    "${humanBytes(r.availMemBytes)} free / ${humanBytes(r.totalMemBytes)}" +
+                        if (r.lowMemory) " (low)" else "",
+                )
+                RustyInfoRow("Main-process CPU", "%.0f%% (100%% = one core)".format(r.cpuPercent))
+            }
+            Text(
+                "PSS = proportional set size; memory is per process (main and :gfx). CPU covers the main process only.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 private data class SettingsStats(

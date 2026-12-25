@@ -3,9 +3,13 @@ package org.rusty.app.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,10 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -39,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -54,8 +60,9 @@ import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUpState
 
 /**
- * Home: first-run toolchain onboarding (when needed), then the project list and
- * "New project" with templates. The execution mode follows the project type.
+ * Home: toolchain onboarding, quick actions, recent projects and the project list.
+ * A single LazyColumn keeps it responsive with many projects, landscape, keyboard and
+ * large font scale; background polling runs on Dispatchers.IO.
  */
 @Composable
 fun ProjectsScreen(
@@ -70,8 +77,9 @@ fun ProjectsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var projects by remember { mutableStateOf(manager.list()) }
-    var recent by remember { mutableStateOf(manager.recent()) }
+    var projects by remember { mutableStateOf<List<ProjectManager.Project>>(emptyList()) }
+    var recent by remember { mutableStateOf<List<ProjectManager.Project>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
     var importUri by remember { mutableStateOf<Uri?>(null) }
     var importName by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
@@ -91,74 +99,332 @@ fun ProjectsScreen(
     var newName by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(ProjectManager.Template.TerminalHello) }
     var error by remember { mutableStateOf<String?>(null) }
+    var busyAction by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
     var renameName by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
-    val toolchain by provisioner.state.collectAsState()
-    val warming by WarmUpState.running.collectAsState()
-    val warmCompiled by WarmUpState.compiled.collectAsState()
     val isResumed by rememberIsResumed()
     SideEffect {
         UiProbe.setHome(projects.map { it.name })
         ColdStartRecorder.recordHomeReady(context)
     }
 
-    // M2b: refresh the project list/recent chips while Home is visible so AI
-    // create/import/delete changes appear without reopening the screen.
+    // Keep Home in sync with AI/other apps (IO off the UI thread; state writes only on change).
     LaunchedEffect(isResumed) {
         if (!isResumed) return@LaunchedEffect
         while (true) {
-            val nextProjects = manager.list()
-            if (nextProjects != projects) projects = nextProjects
-            val nextRecent = manager.recent()
-            if (nextRecent != recent) recent = nextRecent
+            val snap = withContext(Dispatchers.IO) {
+                manager.list() to manager.recent()
+            }
+            if (snap.first != projects) projects = snap.first
+            if (snap.second != recent) recent = snap.second
+            if (!loaded) loaded = true
             delay(500)
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Rusty", style = MaterialTheme.typography.headlineMedium)
-                Text("Projects", style = MaterialTheme.typography.titleMedium)
-            }
-            AiActiveIndicator()
+    fun reload() {
+        scope.launch {
+            val snap = withContext(Dispatchers.IO) { manager.list() to manager.recent() }
+            projects = snap.first
+            recent = snap.second
+            loaded = true
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        RustyTopBar(title = "Rusty", subtitle = "Projects", showAi = true)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
             TextButton(onClick = onOpenSettings) { Text("Settings") }
-        }
-
-        ToolchainSection(toolchain, provisioner, showDeveloperTools, onOpenValidation)
-
-        if (warming) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.weight(1f))
             Text(
-                "Preparing graphics… (${WarmUpState.progressText(warmCompiled)} crates; first run only)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { WarmUpState.progress(warmCompiled) },
-                modifier = Modifier.fillMaxWidth(),
+                "${projects.size} project" + if (projects.size == 1) "" else "s",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 8.dp),
             )
         }
 
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { showNew = true }) { Text("New project") }
-            OutlinedButton(onClick = { importLauncher.launch(null) }) { Text("Import project") }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().weight(1f),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "toolchain") {
+                ToolchainCard(provisioner, showDeveloperTools, onOpenValidation)
+            }
+            item(key = "warmup") {
+                WarmUpBanner()
+            }
+            item(key = "actions") {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = { showNew = !showNew; error = null },
+                        modifier = Modifier.height(40.dp),
+                    ) { Text(if (showNew) "Close" else "New project", maxLines = 1) }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(null) },
+                        modifier = Modifier.height(40.dp),
+                    ) { Text("Import project", maxLines = 1) }
+                }
+            }
+            if (showNew) {
+                item(key = "new_form") {
+                    NewProjectCard(
+                        newName = newName,
+                        onNameChange = { newName = it },
+                        template = template,
+                        onTemplate = { template = it },
+                        busy = busyAction,
+                        onCreate = {
+                            if (!busyAction) {
+                                busyAction = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching { manager.create(newName, template, graphicsSdkDir()) }
+                                    }
+                                    busyAction = false
+                                    result.onSuccess {
+                                        newName = ""
+                                        showNew = false
+                                        error = null
+                                        reload()
+                                    }.onFailure { error = it.message ?: "Could not create project" }
+                                }
+                            }
+                        },
+                        onCancel = { showNew = false; error = null },
+                    )
+                }
+            }
+            error?.let { message ->
+                item(key = "error") {
+                    MessageCard(message, error = true)
+                }
+            }
+            importNotice?.let { message ->
+                item(key = "import_notice") {
+                    MessageCard(message, error = false)
+                }
+            }
+            if (recent.isNotEmpty()) {
+                item(key = "recent") {
+                    RustyCard {
+                        Column(Modifier.padding(12.dp)) {
+                            RustySectionTitle("Recent")
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                recent.forEach { project ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            manager.markOpened(project)
+                                            recent = manager.recent()
+                                            onOpen(project)
+                                        },
+                                        modifier = Modifier.height(36.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    ) { Text(project.name, maxLines = 1) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (projects.isEmpty()) {
+                item(key = "empty") {
+                    if (loaded) {
+                        RustyEmptyState(
+                            title = "No projects yet",
+                            body = "Create your first Rust project to start writing and running code on this device.",
+                        )
+                    } else {
+                        RustyEmptyState(
+                            title = "Loading projects…",
+                            body = "Reading your local projects.",
+                        )
+                    }
+                }
+            } else {
+                items(projects, key = { it.name }) { project ->
+                    ProjectCard(
+                        project = project,
+                        onOpen = {
+                            manager.markOpened(project)
+                            recent = manager.recent()
+                            onOpen(project)
+                        },
+                        onRename = {
+                            renameTarget = project
+                            renameName = project.name
+                        },
+                        onDelete = { deleteTarget = project },
+                    )
+                }
+            }
+            if (showDeveloperTools) {
+                item(key = "developer") {
+                    DeveloperCard(
+                        context = context,
+                        provisioner = provisioner,
+                        onOpenValidation = onOpenValidation,
+                    )
+                }
+            }
         }
+    }
 
-        if (showNew) {
-            Spacer(Modifier.height(8.dp))
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename project") },
+            text = {
+                OutlinedTextField(
+                    value = renameName,
+                    onValueChange = { renameName = it },
+                    label = { Text("Project name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = renameName
+                    renameTarget = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { manager.renameProject(target, name) }
+                        }
+                        result.onSuccess {
+                            error = null
+                            reload()
+                        }.onFailure { error = it.message ?: "Rename failed" }
+                    }
+                }) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
+        )
+    }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete ${target.name}?") },
+            text = { Text("Deletes the project and its build outputs. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { runCatching { manager.delete(target) } }
+                        reload()
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+        )
+    }
+
+    importUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { if (!importing) importUri = null },
+            title = { Text("Import project") },
+            text = {
+                Column {
+                    Text(
+                        "Imports a copy into Rusty. Edits here do not affect the original " +
+                            "folder. Requires Cargo.toml and src/main.rs.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = importName,
+                        onValueChange = { importName = it },
+                        label = { Text("New project name") },
+                        singleLine = true,
+                    )
+                    importError?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Error: $it", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (importing) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Copying…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !importing, onClick = {
+                    importing = true
+                    importError = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                ProjectImporter.importFromTree(
+                                    context,
+                                    manager.projectsDir,
+                                    uri,
+                                    importName,
+                                )
+                            }
+                        }
+                        importing = false
+                        result.onSuccess { imported ->
+                            val snap = withContext(Dispatchers.IO) {
+                                manager.markOpened(imported.project)
+                                manager.list() to manager.recent()
+                            }
+                            projects = snap.first
+                            recent = snap.second
+                            loaded = true
+                            importUri = null
+                            importNotice = buildString {
+                                append("Imported \"${imported.project.name}\" as a copy")
+                                if (imported.warnings.isNotEmpty()) {
+                                    append(" — ")
+                                    append(imported.warnings.joinToString("; "))
+                                }
+                            }
+                        }.onFailure {
+                            importError = it.message ?: "Import failed"
+                        }
+                    }
+                }) { Text("Import") }
+            },
+            dismissButton = {
+                TextButton(enabled = !importing, onClick = { importUri = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun NewProjectCard(
+    newName: String,
+    onNameChange: (String) -> Unit,
+    template: ProjectManager.Template,
+    onTemplate: (ProjectManager.Template) -> Unit,
+    busy: Boolean,
+    onCreate: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    RustyCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RustySectionTitle("New project", "Choose a name and a starting template.")
             OutlinedTextField(
                 value = newName,
-                onValueChange = { newName = it },
+                onValueChange = onNameChange,
                 label = { Text("Project name") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -166,215 +432,185 @@ fun ProjectsScreen(
                 ProjectManager.Template.entries.forEach { option ->
                     FilterChip(
                         selected = template == option,
-                        onClick = { template = option },
+                        onClick = { onTemplate(option) },
                         label = { Text(option.label) },
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    try {
-                        manager.create(newName, template, graphicsSdkDir())
-                        projects = manager.list()
-                        newName = ""
-                        showNew = false
-                        error = null
-                    } catch (e: Exception) {
-                        error = e.message
-                    }
-                }) { Text("Create") }
-                OutlinedButton(onClick = { showNew = false; error = null }) { Text("Cancel") }
+                Button(onClick = onCreate, enabled = !busy) {
+                    Text(if (busy) "Creating…" else "Create", maxLines = 1)
+                }
+                OutlinedButton(onClick = onCancel, enabled = !busy) { Text("Cancel", maxLines = 1) }
             }
         }
+    }
+}
 
-        error?.let {
-            Spacer(Modifier.height(4.dp))
-            Text("Error: $it", color = MaterialTheme.colorScheme.error)
-        }
-
-        renameTarget?.let { target ->
-            AlertDialog(
-                onDismissRequest = { renameTarget = null },
-                title = { Text("Rename project") },
-                text = {
-                    OutlinedTextField(
-                        value = renameName,
-                        onValueChange = { renameName = it },
-                        label = { Text("Project name") },
-                        singleLine = true,
+@Composable
+private fun ProjectCard(
+    project: ProjectManager.Project,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val graphics = remember(project) { project.kind == ProjectManager.Kind.Graphics }
+    RustyCard {
+        Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
+                    Text(
+                        project.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        runCatching { manager.renameProject(target, renameName) }
-                            .onSuccess {
-                                renameTarget = null
-                                projects = manager.list()
-                                recent = manager.recent()
-                                error = null
-                            }
-                            .onFailure { error = it.message }
-                    }) { Text("Rename") }
-                },
-                dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
-            )
-        }
-        deleteTarget?.let { target ->
-            AlertDialog(
-                onDismissRequest = { deleteTarget = null },
-                title = { Text("Delete ${target.name}?") },
-                text = { Text("Deletes the project and its build outputs. This cannot be undone.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        manager.delete(target)
-                        deleteTarget = null
-                        projects = manager.list()
-                        recent = manager.recent()
-                    }) { Text("Delete") }
-                },
-                dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
-            )
-        }
-
-        importUri?.let { uri ->
-            AlertDialog(
-                onDismissRequest = { if (!importing) importUri = null },
-                title = { Text("Import project") },
-                text = {
-                    Column {
-                        Text(
-                            "Imports a copy into Rusty. Edits here do not affect the original " +
-                                "folder. Requires Cargo.toml and src/main.rs.",
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = importName,
-                            onValueChange = { importName = it },
-                            label = { Text("New project name") },
-                            singleLine = true,
-                        )
-                        importError?.let {
-                            Spacer(Modifier.height(6.dp))
-                            Text("Error: $it", color = MaterialTheme.colorScheme.error)
-                        }
-                        if (importing) {
-                            Spacer(Modifier.height(6.dp))
-                            Text("Copying…", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(enabled = !importing, onClick = {
-                        importing = true
-                        importError = null
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    ProjectImporter.importFromTree(
-                                        context,
-                                        manager.projectsDir,
-                                        uri,
-                                        importName,
-                                    )
-                                }
-                            }
-                            importing = false
-                            result.onSuccess { imported ->
-                                manager.markOpened(imported.project)
-                                projects = manager.list()
-                                recent = manager.recent()
-                                importUri = null
-                                importNotice = buildString {
-                                    append("Imported \"${imported.project.name}\" as a copy")
-                                    if (imported.warnings.isNotEmpty()) {
-                                        append(" — ")
-                                        append(imported.warnings.joinToString("; "))
-                                    }
-                                }
-                            }.onFailure {
-                                importError = it.message ?: "Import failed"
-                            }
-                        }
-                    }) { Text("Import") }
-                },
-                dismissButton = {
-                    TextButton(enabled = !importing, onClick = { importUri = null }) { Text("Cancel") }
-                },
-            )
-        }
-
-        importNotice?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall)
-        }
-
-        if (recent.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text("Recent", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(3.dp))
+                    RustyBadge(
+                        text = if (graphics) "wgpu graphics" else "terminal",
+                        color = if (graphics) RustyPalette.Mint else RustyPalette.Amber,
+                    )
+                }
+                TextButton(
+                    modifier = Modifier.testTag("open_project_${project.name}"),
+                    onClick = onOpen,
+                ) { Text("Open") }
+            }
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                recent.forEach { project ->
-                    OutlinedButton(onClick = {
-                        manager.markOpened(project)
-                        recent = manager.recent()
-                        onOpen(project)
-                    }) { Text(project.name) }
-                }
+                TextButton(onClick = onRename) { Text("Rename") }
+                TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             }
         }
+    }
+}
 
-        Spacer(Modifier.height(8.dp))
-        if (projects.isEmpty()) {
-            Text("No projects yet. Create one to start writing Rust.")
-        } else {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                items(projects) { project ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(project.name)
-                            Text(
-                                if (project.kind == ProjectManager.Kind.Graphics) "wgpu graphics" else "terminal",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        TextButton(
-                            modifier = Modifier.testTag("open_project_${project.name}"),
-                            onClick = {
-                                manager.markOpened(project)
-                                recent = manager.recent()
-                                onOpen(project)
-                            },
-                        ) { Text("Open") }
-                            TextButton(onClick = {
-                                renameTarget = project
-                                renameName = project.name
-                            }) { Text("Rename") }
-                            TextButton(onClick = { deleteTarget = project }) { Text("Delete") }
+@Composable
+private fun MessageCard(message: String, error: Boolean) {
+    RustyCard {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolchainCard(
+    provisioner: ToolchainProvisioner,
+    showDeveloperTools: Boolean,
+    onOpenValidation: () -> Unit,
+) {
+    val state by provisioner.state.collectAsState()
+    if (state is ToolchainProvisioner.State.Installed) return
+    val busy = state is ToolchainProvisioner.State.Downloading ||
+        state is ToolchainProvisioner.State.Extracting
+    RustyCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            RustySectionTitle("Rust toolchain", "Install once to build and run Rust programs on-device.")
+            when (state) {
+                is ToolchainProvisioner.State.Downloading -> {
+                    val s = state as ToolchainProvisioner.State.Downloading
+                    val pct = if (s.total > 0) (s.bytes * 100 / s.total).toInt() else null
+                    Text(
+                        "Downloading" + (pct?.let { " $it%" } ?: "") +
+                            " — ${s.bytes / MB} MB" +
+                            if (s.total > 0) " / ${s.total / MB} MB" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (s.total > 0) {
+                        LinearProgressIndicator(
+                            progress = { (s.bytes.toFloat() / s.total).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
-                    HorizontalDivider()
                 }
+                is ToolchainProvisioner.State.Extracting -> {
+                    Text("Extracting toolchain…", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                is ToolchainProvisioner.State.Failed ->
+                    Text(
+                        "Toolchain error: ${state.message}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                else ->
+                    Text(
+                        "Install the Rust toolchain to build and run programs (~470 MB download, ~1.5 GB on disk).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+            }
+            if (provisioner.configured) {
+                Button(onClick = { provisioner.install() }, enabled = !busy) {
+                    Text(if (state is ToolchainProvisioner.State.Failed) "Retry install" else "Download toolchain")
+                }
+            } else if (showDeveloperTools) {
+                TextButton(onClick = onOpenValidation) {
+                    Text("Developer: install via Phase 2.5 validation")
+                }
+            } else {
+                Text(
+                    "Toolchain download is not configured in this build.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
+    }
+}
 
-        if (showDeveloperTools) {
-            var jobs by remember { mutableStateOf(BuildOptions.jobs) }
-            val warmLog by WarmUpState.log.collectAsState()
-            val warmFailed by WarmUpState.failed.collectAsState()
+@Composable
+private fun WarmUpBanner() {
+    val warming by WarmUpState.running.collectAsState()
+    val warmCompiled by WarmUpState.compiled.collectAsState()
+    if (!warming) return
+    RustyCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Preparing graphics… (${WarmUpState.progressText(warmCompiled)} crates; first run only)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            LinearProgressIndicator(
+                progress = { WarmUpState.progress(warmCompiled) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
 
+@Composable
+private fun DeveloperCard(
+    context: android.content.Context,
+    provisioner: ToolchainProvisioner,
+    onOpenValidation: () -> Unit,
+) {
+    var jobs by remember { mutableStateOf(BuildOptions.jobs) }
+    val warmLog by WarmUpState.log.collectAsState()
+    val warmFailed by WarmUpState.failed.collectAsState()
+    RustyCard {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            RustySectionTitle("Developer tools", "Debug build helpers; not shown in release builds.")
             if (warmFailed) {
                 TextButton(onClick = { provisioner.warmUp() }) { Text("Developer: retry warm-up") }
             }
             if (warmLog.isNotBlank()) {
                 Text(
                     "warm-up: " + warmLog.trim().lines().last(),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -390,74 +626,6 @@ fun ProjectsScreen(
                 File(context.filesDir, "rusty/target").deleteRecursively()
             }) { Text("Developer: clear build cache") }
             TextButton(onClick = onOpenValidation) { Text("Developer: Phase 2.5 validation") }
-        }
-    }
-}
-
-@Composable
-private fun ToolchainSection(
-    state: ToolchainProvisioner.State,
-    provisioner: ToolchainProvisioner,
-    showDeveloperTools: Boolean,
-    onOpenValidation: () -> Unit,
-) {
-    if (state is ToolchainProvisioner.State.Installed) return
-
-    val busy = state is ToolchainProvisioner.State.Downloading ||
-        state is ToolchainProvisioner.State.Extracting
-
-    Spacer(Modifier.height(8.dp))
-    Surface(
-        Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Rust toolchain", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(4.dp))
-            when (state) {
-                is ToolchainProvisioner.State.Downloading -> {
-                    val pct = if (state.total > 0) (state.bytes * 100 / state.total).toInt() else null
-                    Text(
-                        "Downloading" + (pct?.let { " $it%" } ?: "") +
-                            " — ${state.bytes / MB} MB" +
-                            if (state.total > 0) " / ${state.total / MB} MB" else "",
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    if (state.total > 0) {
-                        LinearProgressIndicator(
-                            progress = { (state.bytes.toFloat() / state.total).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                }
-                is ToolchainProvisioner.State.Extracting -> {
-                    Text("Extracting toolchain…")
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                is ToolchainProvisioner.State.Failed ->
-                    Text("Error: ${state.message}", color = MaterialTheme.colorScheme.error)
-                else ->
-                    Text("Install the Rust toolchain to build and run programs (~470 MB download, ~1.5 GB on disk).")
-            }
-
-            Spacer(Modifier.height(8.dp))
-            if (provisioner.configured) {
-                Button(onClick = { provisioner.install() }, enabled = !busy) {
-                    Text(if (state is ToolchainProvisioner.State.Failed) "Retry install" else "Download toolchain")
-                }
-            } else if (showDeveloperTools) {
-                TextButton(onClick = onOpenValidation) {
-                    Text("Developer: install via Phase 2.5 validation")
-                }
-            } else {
-                Text(
-                    "Toolchain download is not configured in this build.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
         }
     }
 }

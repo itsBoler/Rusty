@@ -1,9 +1,12 @@
 package org.rusty.app.ui
 
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -34,7 +38,7 @@ import org.rusty.app.BuildConfig
 import org.rusty.app.UiProbe
 import org.rusty.app.mcp.McpRuntime
 
-/** In-app MCP status/self-test screen (M1): selectable text + Copy report. */
+/** In-app MCP status/session log with selectable report and Copy report. */
 @Composable
 fun McpStatusScreen(onBack: () -> Unit) {
     val clipboard = LocalClipboardManager.current
@@ -55,73 +59,104 @@ fun McpStatusScreen(onBack: () -> Unit) {
         onDispose { }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back") }
-            Text("MCP status", style = MaterialTheme.typography.titleLarge)
-        }
-        Text(
-            "Localhost only: 127.0.0.1. The token is never included in this report.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        RustyTopBar(
+            title = "MCP status",
+            subtitle = "Localhost only · token never included in reports",
+            onBack = onBack,
+            showAi = true,
         )
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                clipboard.setText(AnnotatedString(report))
-                notice = "Report copied to clipboard"
-            }) { Text("Copy report") }
-            OutlinedButton(onClick = { tab = "report" }) { Text("Report") }
-            OutlinedButton(onClick = { tab = "session" }) { Text("Session log") }
-        }
-        if (notice.isNotEmpty()) {
-            Text(notice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            SelectionContainer {
-                if (tab == "session") {
-                    val logText = remember(state, sessions, calls, activeCalls) {
-                        buildString {
-                            appendLine("Sessions (${sessions.size})")
-                            sessions.sortedByDescending { it.lastSeenMs }.forEach { s ->
-                                appendLine(
-                                    "  - client=${s.clientName} ${s.clientVersion} " +
-                                        "id=${s.id.take(8)}… lastSeenMs=${s.lastSeenMs}",
-                                )
+        Column(
+            Modifier.fillMaxSize().weight(1f).padding(horizontal = 12.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(report))
+                        notice = "Report copied to clipboard"
+                    },
+                    modifier = Modifier.height(38.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                ) { Text("Copy report", maxLines = 1) }
+                OutlinedButton(
+                    onClick = { tab = "report" },
+                    modifier = Modifier.height(38.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                ) { Text("Report", maxLines = 1) }
+                OutlinedButton(
+                    onClick = { tab = "session" },
+                    modifier = Modifier.height(38.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                ) { Text("Session log", maxLines = 1) }
+            }
+            if (notice.isNotEmpty()) {
+                Text(
+                    notice,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            RustyCard(Modifier.fillMaxSize().weight(1f)) {
+                Box(
+                    Modifier.fillMaxSize().padding(12.dp).background(
+                        RustyPalette.EditorBackground,
+                        MaterialTheme.shapes.small,
+                    ).padding(10.dp),
+                ) {
+                    SelectionContainer {
+                        if (tab == "session") {
+                            val logText = remember(state, sessions, calls, activeCalls) {
+                                buildString {
+                                    appendLine("Sessions (${sessions.size})")
+                                    sessions.sortedByDescending { it.lastSeenMs }.forEach { s ->
+                                        appendLine(
+                                            "  - client=${s.clientName} ${s.clientVersion} " +
+                                                "id=${s.id.take(8)}… lastSeenMs=${s.lastSeenMs}",
+                                        )
+                                    }
+                                    appendLine()
+                                    appendLine("Session log — recent tool calls (${calls.size}, newest first)")
+                                    if (calls.isEmpty()) appendLine("  (none yet)")
+                                    calls.asReversed().forEach { call ->
+                                        appendLine(
+                                            "  - #${call.id} ${call.timestampMs} ${call.tool} " +
+                                                "${if (call.ok) "ok" else "error"} ${call.durationMs}ms " +
+                                                "args=${call.argsSummary}" +
+                                                (call.error?.let { " error=$it" } ?: ""),
+                                        )
+                                    }
+                                    if (activeCalls.isNotEmpty()) {
+                                        appendLine()
+                                        appendLine("Active tool calls: ${activeCalls.joinToString(",")}")
+                                    }
+                                }
                             }
-                            appendLine()
-                            appendLine("Session log — recent tool calls (${calls.size}, newest first)")
-                            if (calls.isEmpty()) appendLine("  (none yet)")
-                            calls.asReversed().forEach { call ->
-                                appendLine(
-                                    "  - #${call.id} ${call.timestampMs} ${call.tool} " +
-                                        "${if (call.ok) "ok" else "error"} ${call.durationMs}ms " +
-                                        "args=${call.argsSummary}" +
-                                        (call.error?.let { " error=$it" } ?: ""),
-                                )
-                            }
-                            if (activeCalls.isNotEmpty()) {
-                                appendLine()
-                                appendLine("Active tool calls: ${activeCalls.joinToString(",")}")
-                            }
+                            Text(
+                                logText,
+                                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = RustyPalette.CodeText,
+                            )
+                        } else {
+                            Text(
+                                report,
+                                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = RustyPalette.CodeText,
+                            )
                         }
                     }
-                    Text(
-                        logText,
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                } else {
-                    Text(
-                        report,
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
                 }
             }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
