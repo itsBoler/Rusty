@@ -106,6 +106,7 @@ import org.rusty.app.projects.EditorLogic
 import org.rusty.app.projects.EditorSync
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
+import kotlinx.coroutines.CoroutineScope
 
 /** Result file the `:gfx` process writes its outcome to, next to the project. */
 private const val RESULT_FILE = ".rusty-graphics-result"
@@ -1318,7 +1319,7 @@ private fun OutputSheet(
     height: Dp,
     fraction: Float,
     dragState: androidx.compose.foundation.gestures.DraggableState,
-    onDragStopped: suspend (Float) -> Unit,
+    onDragStopped: suspend CoroutineScope.(Float) -> Unit,
     dirty: Boolean,
     status: String,
     line: Int,
