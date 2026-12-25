@@ -20,6 +20,11 @@ try:
     c.request("POST", path, body=body, headers={"Content-Type":"application/json","Accept":"application/json","Authorization":"Bearer "+tok})
     r = c.getresponse(); r.read(); code = r.status; c.close()
     print(code)
+    if code == 401:
+        print("Stale token: ~/.rusty-mcp.env / ~/.rusty-mcp-token do not match Rusty. In Rusty open Settings -> AI access (MCP), tap Copy setup command (top row; the full command appears on screen), paste/run it in this terminal, then rerun.", file=sys.stderr)
+    elif code is None:
+        print("Server not reachable: enable AI access (MCP) in Rusty Settings.", file=sys.stderr)
 except Exception:
     print("000")
+    print("Server not reachable at "+url+": enable AI access (MCP) in Rusty Settings.", file=sys.stderr)
 PY
