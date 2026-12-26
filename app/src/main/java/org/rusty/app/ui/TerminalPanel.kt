@@ -30,6 +30,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -47,6 +49,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CoroutineScope
 import com.termux.view.TerminalView
 import org.rusty.app.compilation.Diagnostic
+import org.rusty.app.projects.AiLogStore
 import org.rusty.app.terminal.RustyTerminalSession
 
 private val TerminalBg = RustyPalette.EditorBackground
@@ -107,8 +110,10 @@ fun TerminalExpandedPanel(
     session: RustyTerminalSession?,
     activeTab: String,
     onTabSelected: (String) -> Unit,
-    aiLogText: String,
-    aiUnread: Boolean,
+    aiLogStore: AiLogStore,
+    projectName: String,
+    aiSeenLen: Int,
+    onAiSeen: (Int) -> Unit,
     dragState: DraggableState,
     onDragStopped: suspend CoroutineScope.(Float) -> Unit,
     maximized: Boolean,
@@ -166,27 +171,13 @@ fun TerminalExpandedPanel(
                 TerminalTabLabel("Terminal", activeTab == "terminal", Modifier.testTag("terminal_tab_terminal")) {
                     onTabSelected("terminal")
                 }
-                Row(
-                    modifier = Modifier
-                        .height(44.dp)
-                        .testTag("terminal_tab_ai_log")
-                        .clickable { onTabSelected("ai") }
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        "AI log",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (activeTab == "ai") MaterialTheme.colorScheme.onSurface else TerminalMuted,
-                    )
-                    if (aiUnread && activeTab != "ai") {
-                        Box(
-                            Modifier.size(6.dp).clip(RoundedCornerShape(3.dp))
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
-                }
+                AiLogTabLabel(
+                    aiLogStore = aiLogStore,
+                    projectName = projectName,
+                    aiSeenLen = aiSeenLen,
+                    active = activeTab == "ai",
+                    onClick = { onTabSelected("ai") },
+                )
                 Box(Modifier.weight(1f))
                 IconButton(onClick = onCopy, modifier = Modifier.size(44.dp).testTag("terminal_copy")) {
                     Icon(RustyIcons.Copy, contentDescription = "Copy terminal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -203,7 +194,12 @@ fun TerminalExpandedPanel(
                 }
             }
             if (activeTab == "ai") {
-                AiLogView(aiLogText, Modifier.weight(1f).fillMaxWidth())
+                AiLogContent(
+                    aiLogStore = aiLogStore,
+                    projectName = projectName,
+                    onSeen = onAiSeen,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
             } else {
                 Box(Modifier.weight(1f).fillMaxWidth().background(TerminalBg)) {
                     if (session != null) {
@@ -283,6 +279,53 @@ private fun TerminalTabLabel(label: String, selected: Boolean, modifier: Modifie
             )
         }
     }
+}
+
+@Composable
+private fun AiLogTabLabel(
+    aiLogStore: AiLogStore,
+    projectName: String,
+    aiSeenLen: Int,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val logs by aiLogStore.logs.collectAsState()
+    val unread = logs[projectName].orEmpty().length > aiSeenLen && !active
+    Row(
+        modifier = Modifier
+            .height(44.dp)
+            .testTag("terminal_tab_ai_log")
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            "AI log",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (active) MaterialTheme.colorScheme.onSurface else TerminalMuted,
+        )
+        if (unread) {
+            Box(
+                Modifier.size(6.dp).clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiLogContent(
+    aiLogStore: AiLogStore,
+    projectName: String,
+    onSeen: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val logs by aiLogStore.logs.collectAsState()
+    val text = logs[projectName].orEmpty()
+    val seen = rememberUpdatedState(onSeen)
+    LaunchedEffect(text) { seen.value(text.length) }
+    AiLogView(text, modifier)
 }
 
 @Composable

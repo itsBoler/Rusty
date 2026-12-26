@@ -53,7 +53,7 @@ class ProjectManager(baseDir: File) {
 
     fun list(): List<Project> =
         base.listFiles()
-            ?.filter { it.isDirectory }
+            ?.filter { it.isDirectory && !it.name.startsWith(".") }
             ?.map { Project(it.name, it) }
             ?.filter { it.cargoToml.isFile }
             ?.sortedBy { it.name.lowercase() }
@@ -362,8 +362,8 @@ class ProjectManager(baseDir: File) {
         val baseName = if (dot > 0) name.substring(0, dot) else name
         val ext = if (dot > 0) name.substring(dot) else ""
         var n = 1
-        var candidate: String
-        var dst: File
+        var candidate = ""
+        var dst = File(project.dir, "")
         while (true) {
             val suffix = if (n == 1) "_copy" else "_copy$n"
             val newName = "$baseName$suffix$ext"

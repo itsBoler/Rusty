@@ -159,8 +159,6 @@ fun EditorScreen(
     val output by runner.output.collectAsState()
     val diagnostics by runner.diagnostics.collectAsState()
     val graphicsLaunch by runner.graphicsLaunch.collectAsState()
-    val aiLogs by domain.aiLog.logs.collectAsState()
-    val aiLogText = aiLogs[project.name].orEmpty()
 
     val workspace = remember(project.name) { domain.workspace.load(project.name) }
     val restored = remember(project) { EditorBufferStore.get(project.name) }
@@ -229,6 +227,7 @@ fun EditorScreen(
     var terminalSession by remember(project.name) { mutableStateOf(domain.terminalSessions.get(project.name)) }
     var aiSeenLen by remember(project.name) { mutableStateOf(workspace.aiLogSeenLen) }
     var runObserved by remember(project.name) { mutableStateOf(false) }
+    var runStdinLine by remember(project.name) { mutableStateOf("") }
     var lastRunStatus by remember(project.name) { mutableStateOf("") }
     var lastRunOutputLen by remember(project.name) { mutableIntStateOf(0) }
     val vScroll = rememberScrollState()
@@ -459,6 +458,7 @@ fun EditorScreen(
         val oldOutputLen = output.length
         if (isGraphics) runner.runGraphics(project) else runner.run(project)
         runObserved = true
+        runStdinLine = ""
         lastRunStatus = ""
         lastRunOutputLen = if (runner.output.value.isEmpty()) 0 else runner.output.value.length
         if (runner.output.value.length != oldOutputLen) lastRunOutputLen = runner.output.value.length
@@ -466,7 +466,6 @@ fun EditorScreen(
 
     fun stopRun() {
         runner.stop()
-        terminalSession?.sendCtrlC()
     }
 
     fun workspaceSnapshot(): WorkspaceState {
@@ -628,6 +627,45 @@ fun EditorScreen(
         diagnostics.mapNotNull { manager.diagnosticPath(project, it.file) }.toSet()
     }
 
+    // While a Run program is running, route terminal input to its stdin (Enter sends the
+    // line, Ctrl+C stops it) and echo locally; otherwise input goes to the PTY shell.
+    SideEffect {
+        val s = terminalSession
+        s?.inputInterceptor = { codePoint, ctrl ->
+            val running = status == "Running" || status.startsWith("Running ")
+            if (!running) {
+                false
+            } else {
+                when {
+                    ctrl && (codePoint == 'c'.code || codePoint == 'C'.code || codePoint == 3) -> {
+                        runner.stop()
+                        s.appendOutput("^C\r\n")
+                        true
+                    }
+                    codePoint == 13 || codePoint == 10 -> {
+                        runner.sendInput(runStdinLine)
+                        s.appendOutput("\r\n")
+                        runStdinLine = ""
+                        true
+                    }
+                    codePoint == 127 || codePoint == 8 -> {
+                        if (runStdinLine.isNotEmpty()) {
+                            runStdinLine = runStdinLine.dropLast(1)
+                            s.appendOutput("\b \b")
+                        }
+                        true
+                    }
+                    codePoint >= 32 -> {
+                        runStdinLine += codePoint.toChar()
+                        s.appendOutput(codePoint.toChar().toString())
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+    }
+
     val filesSnapshot = files
     val probeStatus = status
     val probeOutput = output
@@ -714,11 +752,11 @@ fun EditorScreen(
     LaunchedEffect(project.name, textLayout, vScroll.maxValue, hScroll.maxValue) {
         val pending = pendingScroll ?: return@LaunchedEffect
         if (textLayout?.layoutInput?.text?.text != editor.text) return@LaunchedEffect
-        if (pending.second <= vScroll.maxValue && pending.first <= hScroll.maxValue) {
-            vScroll.scrollTo(pending.second.coerceAtLeast(0))
-            hScroll.scrollTo(pending.first.coerceAtLeast(0))
-            pendingScroll = null
-        }
+        delay(40)
+        if (pendingScroll != pending) return@LaunchedEffect
+        vScroll.scrollTo(pending.second.coerceIn(0, vScroll.maxValue))
+        hScroll.scrollTo(pending.first.coerceIn(0, hScroll.maxValue))
+        pendingScroll = null
     }
 
     // Terminal session is created lazily when the panel opens/Run runs, never on idle.
@@ -753,10 +791,6 @@ fun EditorScreen(
             }
             lastRunStatus = status
         }
-    }
-
-    LaunchedEffect(aiLogText, terminalTab) {
-        if (terminalTab == "ai" && aiSeenLen != aiLogText.length) aiSeenLen = aiLogText.length
     }
 
     BackHandler(enabled = true) {
@@ -961,10 +995,11 @@ fun EditorScreen(
                                 activeTab = terminalTab,
                                 onTabSelected = { tab ->
                                     terminalTab = tab
-                                    if (tab == "ai") aiSeenLen = aiLogText.length
                                 },
-                                aiLogText = aiLogText,
-                                aiUnread = aiLogText.length > aiSeenLen && terminalTab != "ai",
+                                aiLogStore = domain.aiLog,
+                                projectName = project.name,
+                                aiSeenLen = aiSeenLen,
+                                onAiSeen = { aiSeenLen = it },
                                 dragState = dragState,
                                 onDragStopped = {
                                     persistWorkspace()
@@ -972,7 +1007,7 @@ fun EditorScreen(
                                 maximized = terminalMaximized,
                                 onCopy = {
                                     if (terminalTab == "ai") {
-                                        clipboard.setText(AnnotatedString(aiLogText))
+                                        clipboard.setText(AnnotatedString(domain.aiLog.textFor(project.name)))
                                         notice = "copied"
                                     } else {
                                         terminalSession?.copyTranscript()
@@ -1036,7 +1071,10 @@ fun EditorScreen(
                         terminalCtrl = !terminalCtrl
                         session?.setCtrl(terminalCtrl)
                     },
-                    onCtrlC = { session?.sendCtrlC() },
+                    onCtrlC = {
+                        if (status == "Running" || status.startsWith("Running ")) stopRun()
+                        else session?.sendCtrlC()
+                    },
                     onLeft = { session?.sendArrow('D') },
                     onUp = { session?.sendArrow('A') },
                     onDown = { session?.sendArrow('B') },

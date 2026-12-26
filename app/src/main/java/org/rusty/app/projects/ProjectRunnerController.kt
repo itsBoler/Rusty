@@ -176,7 +176,35 @@ class ProjectRunnerController(
                 activeKind = "terminal"
                 setStatus("Running")
                 _output.value = result.output
-                val controller = ExecutionController(File(nativeDir, "librusty_runtime.so"), so)
+                val programStream = StringBuilder()
+                val streamLock = Any()
+                var lastStreamPublish = 0L
+                val controller = ExecutionController(
+                    runtimeLib = File(nativeDir, "librusty_runtime.so"),
+                    sampleLib = so,
+                    onOutput = { chunk ->
+                        val snapshot = synchronized(streamLock) {
+                            programStream.append(chunk)
+                            if (programStream.length > 256_000) {
+                                programStream.delete(0, programStream.length - 256_000)
+                            }
+                            val now = System.currentTimeMillis()
+                            if (now - lastStreamPublish >= 100) {
+                                lastStreamPublish = now
+                                buildString {
+                                    append(result.output)
+                                    if (programStream.isNotEmpty()) {
+                                        append('\n')
+                                        append(programStream)
+                                    }
+                                }
+                            } else {
+                                null
+                            }
+                        }
+                        if (snapshot != null) _output.value = snapshot
+                    },
+                )
                 run = controller
                 controller.runSample()
                 // Wait until the program exits or Stop signals it. No fixed timeout: a

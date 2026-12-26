@@ -164,7 +164,10 @@ class EditorScreenshotTest {
         openOverflowItem("Open terminal")
         waitFor("terminal panel not shown") { nodeExists("terminal_panel") }
         waitFor("terminal view not attached") { nodeExists("terminal_view") }
-        val session = (context.applicationContext as RustyApp).domain.terminalSessions.getOrCreate(p)
+        lateinit var session: org.rusty.app.terminal.RustyTerminalSession
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            session = (context.applicationContext as RustyApp).domain.terminalSessions.getOrCreate(p)
+        }
         waitFor("shell prompt did not appear", 15_000) { session.transcript().contains(name) || session.transcript().contains("$") }
         session.write("echo \"Hello, Rusty!\"\n")
         waitFor("PTY output did not appear", 15_000) { session.transcript().contains("Hello, Rusty!") }

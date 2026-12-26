@@ -46,6 +46,8 @@ class RustyTerminalSession private constructor(
     var onCtrlChanged: ((Boolean) -> Unit)? = null
     /** Return true if a tapped terminal line was handled (e.g. file:line error jump). */
     var onLineTap: ((String) -> Boolean)? = null
+    /** Optional input hook (used to route stdin/Ctrl+C to a Run program). */
+    var inputInterceptor: ((codePoint: Int, ctrlDown: Boolean) -> Boolean)? = null
 
     val session: TerminalSession = TerminalSession(
         SHELL,
@@ -226,7 +228,7 @@ class RustyTerminalSession private constructor(
         if (ctrlDown && this.ctrlDown.getAndSet(false)) {
             onCtrlChanged?.invoke(false)
         }
-        return false
+        return inputInterceptor?.invoke(codePoint, ctrlDown) ?: false
     }
 
     override fun onEmulatorSet() {

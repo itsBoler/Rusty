@@ -11,6 +11,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.rusty.app.projects.ProjectManager
+import org.rusty.app.terminal.RustyTerminalSession
 
 /** Real PTY shell via Termux terminal-emulator: cwd, cargo on PATH, stdin, Ctrl+C. */
 @RunWith(AndroidJUnit4::class)
@@ -52,7 +53,10 @@ class TerminalShellTest {
         val name = "pty_shell_${System.currentTimeMillis()}"
         val project = manager.create(name, ProjectManager.Template.TerminalHello)
         created += project.name
-        val session = domain.terminalSessions.getOrCreate(project)
+        lateinit var session: RustyTerminalSession
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            session = domain.terminalSessions.getOrCreate(project)
+        }
         try {
             waitFor("shell did not start") { session.transcript().isNotEmpty() }
 
@@ -97,7 +101,7 @@ class TerminalShellTest {
                 session.transcript().contains("NEVER_PRINTED"),
             )
         } finally {
-            session.close()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { session.close() }
         }
     }
 }
