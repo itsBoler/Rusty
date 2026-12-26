@@ -544,8 +544,7 @@ private fun MinimizedWindowHeader(
     onMaximizedChanged: (Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    val cornerPadDp = with(density) { 20.dp.toDp() }
+    val cornerPadDp = 20.dp
     var dragStart by remember { mutableStateOf<WindowRect?>(null) }
     var totalDx = 0f
     var totalDy = 0f
