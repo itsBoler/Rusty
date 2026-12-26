@@ -157,6 +157,7 @@ class ProjectRunnerController(
                 } finally {
                     BuildForeground.stop(context)
                 }
+                if (activeJob !== self) return@launch
                 record(result)
                 recordSlowBuild(project, result, startedAt, "terminal build")
                 val compileMs = System.currentTimeMillis() - startedAt
@@ -202,7 +203,7 @@ class ProjectRunnerController(
                                 null
                             }
                         }
-                        if (snapshot != null) _output.value = snapshot
+                        if (snapshot != null && activeJob === self) _output.value = snapshot
                     },
                 )
                 run = controller
@@ -212,6 +213,7 @@ class ProjectRunnerController(
                 val state = controller.state.first {
                     it is ExecutionState.Finished || it is ExecutionState.Failed
                 }
+                if (activeJob !== self) return@launch
                 val program = controller.output.value
                 _output.value = buildString {
                     append(result.output)
@@ -240,7 +242,7 @@ class ProjectRunnerController(
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
-                setStatus("Error: ${t.message}")
+                if (activeJob === self) setStatus("Error: ${t.message}")
             } finally {
                 busy.release(busyHandle)
                 if (activeTerminalBusy === busyHandle) activeTerminalBusy = null
@@ -428,6 +430,7 @@ class ProjectRunnerController(
                 // Live feedback: warm-up progress, or elapsed compile time.
                 val ticker = launch {
                     while (true) {
+                        if (activeJob !== self) break
                         val s = (System.currentTimeMillis() - startedAt) / 1000
                         val warm = WarmUpState.running.value
                         val n = WarmUpState.compiled.value
@@ -447,12 +450,12 @@ class ProjectRunnerController(
                     when {
                         needed -> {
                             reason = "graphics build after cache invalidation"
-                            _status.value = "Preparing graphics…"
+                            if (activeJob === self) _status.value = "Preparing graphics…"
                             WarmUp.runNow(context, toolchain, ignoreBattery = true)
                         }
                         WarmUpState.running.value -> {
                             reason = "graphics build after waiting for warm-up"
-                            _status.value = "Waiting for warm-up…"
+                            if (activeJob === self) _status.value = "Waiting for warm-up…"
                             WarmUp.awaitIdle()
                         }
                     }
@@ -463,6 +466,7 @@ class ProjectRunnerController(
                     ticker.cancel()
                     BuildForeground.stop(context)
                 }
+                if (activeJob !== self) return@launch
                 record(result)
                 recordSlowBuild(project, result, startedAt, reason)
                 val compileMs = System.currentTimeMillis() - startedAt
@@ -486,7 +490,7 @@ class ProjectRunnerController(
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
-                setStatus("Error: ${t.message}")
+                if (activeJob === self) setStatus("Error: ${t.message}")
             } finally {
                 if (!keepBusy) {
                     busy.release(busyHandle)
@@ -503,13 +507,33 @@ class ProjectRunnerController(
         job.start()
     }
 
-    /** Release graphics busy state when the editor result/exit is known or the editor closes. */
+    /**
+     * Stop any UI-started program and clear shared runner state when the editor closes.
+     * The controller is shared across projects, so leaving a running project must not
+     * leave its "Running" status behind for the next project's Run/Stop button (or let
+     * an old terminal job keep running/overwrite the next project's state).
+     */
     fun onEditorClosed() {
+        stopRequested = true
+        run?.let { runCatching { it.stop() } }
+        run = null
+
+        activeTerminalBusy?.let { busy.release(it) }
+        activeTerminalBusy = null
         activeGraphicsBusy?.let { busy.release(it) }
         activeGraphicsBusy = null
+
+        val job = activeJob
         activeJob = null
         activeProject = null
         activeKind = null
+        job?.cancel()
+
+        _graphicsLaunch.value = null
+        _status.value = "Idle"
+        _output.value = ""
+        _diagnostics.value = emptyList()
+        _phaseTiming.value = null
     }
 
     private companion object {

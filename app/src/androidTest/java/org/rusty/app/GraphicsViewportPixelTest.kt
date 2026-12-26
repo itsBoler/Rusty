@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -373,6 +374,30 @@ class GraphicsViewportPixelTest {
         composeRule.onNodeWithTag("graphics_window_close").performClick()
         waitFor("viewport did not close") { !UiProbe.current().graphicsVisible }
         assertTrue("editor must survive close", nodeExists("editor_field"))
+    }
+
+    @Test
+    fun leavingRunningProjectResetsRunButtonForNextProject() {
+        val nameA = openGraphicsProjectAndRun()
+        val nameB = "gfx_switch_${System.currentTimeMillis()}"
+        val projectB = manager.create(nameB, ProjectManager.Template.TerminalHello)
+        created += projectB.name
+
+        composeRule.onNodeWithTag("open_explorer").performClick()
+        waitFor("explorer drawer not shown") { nodeExists("explorer_drawer") }
+        composeRule.onNodeWithTag("all_projects_button").performClick()
+        waitFor("did not return home") { UiProbe.current().screen == "home" }
+        val runner = (context.applicationContext as RustyApp).domain.uiRunner
+            ?: error("ui runner missing")
+        waitFor("runner state did not clear after leaving $nameA") { runner.status.value == "Idle" }
+        assertTrue("busy must be released after leaving $nameA", !(context.applicationContext as RustyApp).domain.busy.isBusy(nameA))
+
+        waitFor("second project not listed") { nodeExists("open_project_$nameB") }
+        composeRule.onNodeWithTag("open_project_$nameB").performClick()
+        waitFor("second editor did not open") { UiProbe.current().editorProject == nameB }
+        waitFor("run button missing in second project") { nodeExists("run_button") }
+        composeRule.onNodeWithTag("run_button").assertContentDescriptionEquals("Run")
+        assertEquals("Idle", runner.status.value)
     }
 
     @Test
