@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -257,7 +258,7 @@ fun EditorScreen(
     val padPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     val bottomReservePx = with(LocalDensity.current) { 8.dp.roundToPx() }
     var graphicsVisible by remember(project.name) { mutableStateOf(false) }
-    var graphicsPhase by remember(project.name) { mutableStateOf(GraphicsPhase.Idle) }
+    var graphicsPhase by remember(project.name) { mutableStateOf(GraphicsPhase.IDLE) }
     var graphicsError by remember(project.name) { mutableStateOf<String?>(null) }
     var graphicsOutcome by remember(project.name) { mutableStateOf<String?>(null) }
     var graphicsProgramPath by remember(project.name) { mutableStateOf<String?>(null) }

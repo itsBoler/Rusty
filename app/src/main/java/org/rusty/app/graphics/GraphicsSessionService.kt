@@ -27,6 +27,7 @@ class GraphicsSessionService : Service() {
     private lateinit var worker: HandlerThread
     private lateinit var handler: Handler
     private var reply: Messenger? = null
+    private var replyMessenger: Messenger? = null
 
     private var active = false
     private var outcomeSent = false

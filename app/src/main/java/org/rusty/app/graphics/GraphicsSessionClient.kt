@@ -139,7 +139,7 @@ class GraphicsSessionClient(
         startSent = false
         outcomeHandled = false
         surfaceLost = false
-        startedAt = SystemClock.currentTimeMillis()
+        startedAt = System.currentTimeMillis()
         if (initialSurface != null) {
             surface = initialSurface
             width = initialWidth
@@ -179,11 +179,11 @@ class GraphicsSessionClient(
             return
         }
         if (changed) {
-            val data = Bundle().apply {
+            val bundle = Bundle().apply {
                 putInt(GraphicsSessionService.KEY_WIDTH, w)
                 putInt(GraphicsSessionService.KEY_HEIGHT, h)
             }
-            send(Message.obtain(null, GraphicsSessionService.MSG_RESIZE).apply { data = data })
+            send(Message.obtain(null, GraphicsSessionService.MSG_RESIZE).apply { this.data = bundle })
         }
     }
 
@@ -274,7 +274,10 @@ class GraphicsSessionClient(
 
     private fun send(msg: Message): Boolean {
         val svc = service ?: return false
-        return runCatching { svc.send(msg) }.getOrDefault(false)
+        return runCatching {
+            svc.send(msg)
+            true
+        }.getOrDefault(false)
     }
 
     private fun pollOutputs(flush: Boolean) {
