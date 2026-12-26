@@ -1083,7 +1083,7 @@ python3 "$CLI" tree "$BUSY_PROJECT" > "$TMP/busy_tree.before" 2>&1 || true
 python3 "$CLI" projects > "$TMP/busy_projects.before" 2>&1 || true
 # User may still be in Settings/MCP status or the old editor: guide back to Home
 # first, verify the busy project is listed, then open it.
-banner "TAP: go to Rusty Home (tap ← Back until the project list is shown); the script will wait"
+banner "TAP: go to Rusty Home (tap ☰ then ← All projects, or system Back until the project list is shown); the script will wait"
 if ! python3 "$CLI" ui_wait 180 "screen=home" > "$TMP/ui_busy_home.out" 2>&1; then
     M229L_SUMMARY="project=$BUSY_PROJECT could-not-reach-home ($(cat "$TMP/ui_busy_home.out" 2>/dev/null))"
 fi

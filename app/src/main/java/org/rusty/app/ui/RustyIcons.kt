@@ -172,6 +172,119 @@ object RustyIcons {
         }
     }
 
+
+    val Menu: ImageVector by lazy {
+        buildIcon("Menu") {
+            moveTo(4f, 6f); lineTo(20f, 6f); lineTo(20f, 8f); lineTo(4f, 8f); close()
+            moveTo(4f, 11f); lineTo(20f, 11f); lineTo(20f, 13f); lineTo(4f, 13f); close()
+            moveTo(4f, 16f); lineTo(20f, 16f); lineTo(20f, 18f); lineTo(4f, 18f); close()
+        }
+    }
+
+    val Folder: ImageVector by lazy {
+        buildIcon("Folder") {
+            moveTo(3f, 6f); lineTo(9f, 6f); lineTo(11f, 8f); lineTo(21f, 8f)
+            lineTo(21f, 19f); lineTo(3f, 19f); close()
+        }
+    }
+
+    val FolderOpen: ImageVector by lazy {
+        buildIcon("FolderOpen") {
+            moveTo(3f, 6f); lineTo(9f, 6f); lineTo(11f, 8f); lineTo(20f, 8f)
+            lineTo(20f, 10f); lineTo(5f, 10f); lineTo(3f, 19f); close()
+            moveTo(5.6f, 11f); lineTo(22f, 11f); lineTo(19.5f, 19f); lineTo(3f, 19f); close()
+        }
+    }
+
+    val FilePlus: ImageVector by lazy {
+        buildIcon("FilePlus") {
+            moveTo(5f, 3f); lineTo(14f, 3f); lineTo(19f, 8f); lineTo(19f, 21f)
+            lineTo(5f, 21f); close()
+            moveTo(11f, 10f); lineTo(13f, 10f); lineTo(13f, 13f); lineTo(16f, 13f)
+            lineTo(16f, 15f); lineTo(13f, 15f); lineTo(13f, 18f); lineTo(11f, 18f)
+            lineTo(11f, 15f); lineTo(8f, 15f); lineTo(8f, 13f); lineTo(11f, 13f); close()
+        }
+    }
+
+    val FolderPlus: ImageVector by lazy {
+        buildIcon("FolderPlus") {
+            moveTo(3f, 6f); lineTo(9f, 6f); lineTo(11f, 8f); lineTo(21f, 8f)
+            lineTo(21f, 19f); lineTo(3f, 19f); close()
+            moveTo(11f, 10.5f); lineTo(13f, 10.5f); lineTo(13f, 13f); lineTo(15.5f, 13f)
+            lineTo(15.5f, 15f); lineTo(13f, 15f); lineTo(13f, 17.5f); lineTo(11f, 17.5f)
+            lineTo(11f, 15f); lineTo(8.5f, 15f); lineTo(8.5f, 13f); lineTo(11f, 13f); close()
+        }
+    }
+
+    val Search: ImageVector by lazy {
+        buildIcon("Search") {
+            moveTo(10.5f, 4f); curveTo(14.1f, 4f, 17f, 6.9f, 17f, 10.5f)
+            curveTo(17f, 14.1f, 14.1f, 17f, 10.5f, 17f)
+            curveTo(6.9f, 17f, 4f, 14.1f, 4f, 10.5f)
+            curveTo(4f, 6.9f, 6.9f, 4f, 10.5f, 4f); close()
+            moveTo(10.5f, 6f); curveTo(8f, 6f, 6f, 8f, 6f, 10.5f)
+            curveTo(6f, 13f, 8f, 15f, 10.5f, 15f)
+            curveTo(13f, 15f, 15f, 13f, 15f, 10.5f)
+            curveTo(15f, 8f, 13f, 6f, 10.5f, 6f); close()
+            moveTo(15.2f, 13.8f); lineTo(20.4f, 19f); lineTo(19f, 20.4f)
+            lineTo(13.8f, 15.2f); close()
+        }
+    }
+
+    val Copy: ImageVector by lazy {
+        buildIcon("Copy", evenOdd = true) {
+            moveTo(8f, 8f); lineTo(20f, 8f); lineTo(20f, 21f); lineTo(8f, 21f); close()
+            moveTo(10f, 10f); lineTo(10f, 19f); lineTo(18f, 19f); lineTo(18f, 10f); close()
+            moveTo(4f, 3f); lineTo(16f, 3f); lineTo(16f, 5f); lineTo(6f, 5f)
+            lineTo(6f, 17f); lineTo(4f, 17f); close()
+        }
+    }
+
+    val Trash: ImageVector by lazy {
+        buildIcon("Trash", evenOdd = true) {
+            moveTo(6f, 7f); lineTo(18f, 7f); lineTo(17f, 21f); lineTo(7f, 21f); close()
+            moveTo(8f, 9f); lineTo(8.7f, 19f); lineTo(15.3f, 19f); lineTo(16f, 9f); close()
+            moveTo(4f, 4f); lineTo(20f, 4f); lineTo(20f, 6f); lineTo(4f, 6f); close()
+            moveTo(9f, 2f); lineTo(15f, 2f); lineTo(15f, 3.5f); lineTo(9f, 3.5f); close()
+        }
+    }
+
+    val Maximize: ImageVector by lazy {
+        buildIcon("Maximize") {
+            moveTo(4f, 4f); lineTo(10f, 4f); lineTo(10f, 6f); lineTo(6f, 6f)
+            lineTo(6f, 10f); lineTo(4f, 10f); close()
+            moveTo(20f, 4f); lineTo(20f, 10f); lineTo(18f, 10f); lineTo(18f, 6f)
+            lineTo(14f, 6f); lineTo(14f, 4f); close()
+            moveTo(4f, 14f); lineTo(6f, 14f); lineTo(6f, 18f); lineTo(10f, 18f)
+            lineTo(10f, 20f); lineTo(4f, 20f); close()
+            moveTo(18f, 14f); lineTo(20f, 14f); lineTo(20f, 20f); lineTo(14f, 20f)
+            lineTo(14f, 18f); lineTo(18f, 18f); close()
+        }
+    }
+
+    val Minimize: ImageVector by lazy {
+        buildIcon("Minimize") {
+            moveTo(4f, 9f); lineTo(9f, 9f); lineTo(9f, 4f); lineTo(11f, 4f)
+            lineTo(11f, 11f); lineTo(4f, 11f); close()
+            moveTo(13f, 4f); lineTo(15f, 4f); lineTo(15f, 9f); lineTo(20f, 9f)
+            lineTo(20f, 11f); lineTo(13f, 11f); close()
+            moveTo(4f, 13f); lineTo(11f, 13f); lineTo(11f, 20f); lineTo(9f, 20f)
+            lineTo(9f, 15f); lineTo(4f, 15f); close()
+            moveTo(13f, 13f); lineTo(20f, 13f); lineTo(20f, 15f); lineTo(15f, 15f)
+            lineTo(15f, 20f); lineTo(13f, 20f); close()
+        }
+    }
+
+    val Terminal: ImageVector by lazy {
+        buildIcon("Terminal") {
+            moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 19f); lineTo(4f, 19f); close()
+            moveTo(6f, 7f); lineTo(6f, 17f); lineTo(18f, 17f); lineTo(18f, 7f); close()
+            moveTo(8f, 9f); lineTo(12f, 12f); lineTo(8f, 15f); lineTo(8f, 13.4f)
+            lineTo(9.8f, 12f); lineTo(8f, 10.6f); close()
+            moveTo(12.5f, 13.6f); lineTo(16f, 13.6f); lineTo(16f, 15f); lineTo(12.5f, 15f); close()
+        }
+    }
+
 }
 
 private fun buildIcon(

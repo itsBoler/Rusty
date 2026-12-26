@@ -205,6 +205,10 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Termux terminal emulator + view (Phase 3b choice): real PTY shell via libtermux.so.
+    // Vendored AARs keep CI/offline builds deterministic; see NOTICE for license.
+    implementation(files("libs/terminal-emulator-v0.118.3.aar"))
+    implementation(files("libs/terminal-view-v0.118.3.aar"))
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

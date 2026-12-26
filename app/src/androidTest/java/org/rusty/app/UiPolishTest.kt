@@ -183,7 +183,7 @@ class UiPolishTest {
 
         // Dirty marker + snippet strip/completions are fixed-height rows; bounds stay.
         composeRule.onNodeWithTag("snippet_fn").performClick()
-        waitFor("dirty marker missing") { hasText("● unsaved changes — not included in Run") }
+        waitFor("dirty marker missing") { hasText("● unsaved · Save") }
         composeRule.waitForIdle()
         val editorDirty = composeRule.onNodeWithTag("editor_viewport").fetchSemanticsNode().boundsInRoot
         assertSameBounds("dirty state must not resize editor", editorBefore, editorDirty)

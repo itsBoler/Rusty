@@ -1,6 +1,7 @@
 package org.rusty.app.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,7 +41,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -62,16 +61,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,14 +81,16 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -97,32 +101,43 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.rusty.app.GraphicsActivity
 import org.rusty.app.GraphicsExit
+import org.rusty.app.RustyApp
 import org.rusty.app.UiProbe
+import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.projects.EditorBufferStore
 import org.rusty.app.projects.EditorDiskWatcher
 import org.rusty.app.projects.EditorLogic
 import org.rusty.app.projects.EditorSync
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
-import kotlinx.coroutines.CoroutineScope
+import org.rusty.app.projects.TabState
+import org.rusty.app.projects.WorkspaceState
+import org.rusty.app.terminal.RustyTerminalSession
 
 /** Result file the `:gfx` process writes its outcome to, next to the project. */
 private const val RESULT_FILE = ".rusty-graphics-result"
 private const val DEFAULT_FONT_SP = 13f
 private const val MIN_FONT_SP = 9f
 private const val MAX_FONT_SP = 24f
-private const val SHEET_HEADER_DP = 48
-private const val ACCESSORY_DP = 48
+private const val ACCESSORY_DP = 44
+private const val DEFAULT_TERMINAL_FRACTION = 0.42f
+private const val MIN_TERMINAL_FRACTION = 0.22f
+private const val MAX_TERMINAL_FRACTION = 0.85f
 
 private val ACCESSORY_TOKENS = listOf(
     "{", "}", "(", ")", "[", "]", ";", ":", "\"", "&", "|", "->", "::",
 )
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+private val FILE_LINE_ERROR = Regex("([A-Za-z0-9_./-]+\\.(?:rs|toml)):(\\d+)(?::(\\d+))?")
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun EditorScreen(
     manager: ProjectManager,
@@ -130,12 +145,103 @@ fun EditorScreen(
     project: ProjectManager.Project,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val domain = (appContext as RustyApp).domain
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val imeOpen = WindowInsets.ime.getBottom(density) > 0
+
     val status by runner.status.collectAsState()
     val output by runner.output.collectAsState()
     val diagnostics by runner.diagnostics.collectAsState()
     val graphicsLaunch by runner.graphicsLaunch.collectAsState()
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
+
+    val workspace = remember(project.name) { domain.workspace.load(project.name) }
+    val restored = remember(project) { EditorBufferStore.get(project.name) }
+    val isResumed by rememberIsResumed()
+    val highlight = remember { RustSyntaxHighlight() }
+    val isGraphics = project.kind == ProjectManager.Kind.Graphics
+    val initialFiles = remember(project.name) { runCatching { manager.listFiles(project) }.getOrDefault(emptyList()) }
+    val initialTabs: List<String> = remember(project.name) {
+        val defaults = buildList {
+            add("src/main.rs")
+            if (File(project.dir, "Cargo.toml").isFile) add("Cargo.toml")
+        }
+        val saved = workspace.tabs.map { it.path }.filter { it.isNotEmpty() }
+        val base = (if (saved.isEmpty()) defaults else saved).toMutableList()
+        val active = restored?.path ?: workspace.activeTab?.takeIf { it.isNotEmpty() } ?: base.firstOrNull() ?: "src/main.rs"
+        if (active !in base) base.add(0, active)
+        base.toList()
+    }
+    val initialPath = remember(project.name) {
+        restored?.path ?: workspace.activeTab?.takeIf { it.isNotEmpty() } ?: initialTabs.firstOrNull() ?: "src/main.rs"
+    }
+    val initialText = remember(project) {
+        restored?.editorText
+            ?: runCatching { manager.readFile(project, initialPath) }.getOrElse { "" }
+    }
+    val initialTabState = remember(project.name) { workspace.tabs.firstOrNull { it.path == initialPath } }
+    val initialCursorStart = initialTabState?.cursorStart?.coerceIn(0, initialText.length) ?: 0
+    val initialCursorEnd = initialTabState?.cursorEnd?.coerceIn(0, initialText.length) ?: initialCursorStart
+
+    var files by remember(project.name) { mutableStateOf(initialFiles) }
+    var treeEntries by remember(project.name) { mutableStateOf(runCatching { manager.listTree(project) }.getOrDefault(emptyList())) }
+    var currentPath by remember(project.name) { mutableStateOf(initialPath) }
+    var editor by remember(project) {
+        mutableStateOf(TextFieldValue(initialText, selection = TextRange(initialCursorStart, initialCursorEnd)))
+    }
+    var savedText by remember(project) { mutableStateOf(restored?.savedText ?: initialText) }
+    var notice by remember(project) { mutableStateOf(restored?.notice ?: "") }
+    var fileMissing by remember(project) { mutableStateOf(restored?.fileMissing ?: false) }
+    var snapshotText by remember(project) { mutableStateOf(restored?.snapshotText) }
+    var snapshotDiskText by remember(project) { mutableStateOf(restored?.snapshotDiskText) }
+    var snapshotPath by remember(project) { mutableStateOf(restored?.snapshotPath) }
+    var openTabs by remember(project.name) { mutableStateOf<List<String>>(initialTabs) }
+    var tabStates by remember(project.name) { mutableStateOf(workspace.tabs.associateBy { it.path }) }
+    var expandedFolders by remember(project.name) { mutableStateOf(workspace.expandedFolders) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    var fileMenu by remember { mutableStateOf(false) }
+    var topMenu by remember { mutableStateOf(false) }
+    var showNewFile by remember { mutableStateOf(false) }
+    var newFileName by remember { mutableStateOf("") }
+    var showRename by remember { mutableStateOf(false) }
+    var renameName by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var followCaret by remember(project) { mutableStateOf(false) }
+    var editorFocused by remember { mutableStateOf(false) }
+    var terminalFocused by remember { mutableStateOf(false) }
+    var terminalCtrl by remember { mutableStateOf(false) }
+    var wordWrap by remember(project.name) { mutableStateOf(workspace.wordWrap) }
+    var fontSize by remember(project.name) { mutableStateOf(workspace.fontSize) }
+    var terminalOpen by remember(project.name) { mutableStateOf(workspace.terminalOpen) }
+    var terminalCollapsed by remember(project.name) { mutableStateOf(workspace.terminalCollapsed) }
+    var terminalFraction by remember(project.name) {
+        mutableStateOf(workspace.terminalFraction.coerceIn(MIN_TERMINAL_FRACTION, MAX_TERMINAL_FRACTION))
+    }
+    var terminalMaximized by remember(project.name) { mutableStateOf(workspace.terminalMaximized) }
+    var terminalTab by remember(project.name) { mutableStateOf(workspace.terminalTab) }
+    var terminalSession by remember(project.name) { mutableStateOf(domain.terminalSessions.get(project.name)) }
+    var aiSeenLen by remember(project.name) { mutableStateOf(workspace.aiLogSeenLen) }
+    var runObserved by remember(project.name) { mutableStateOf(false) }
+    var runStdinLine by remember(project.name) { mutableStateOf("") }
+    var lastRunStatus by remember(project.name) { mutableStateOf("") }
+    var lastRunOutputLen by remember(project.name) { mutableIntStateOf(0) }
+    val vScroll = rememberScrollState()
+    val hScroll = rememberScrollState()
+    var pendingScroll by remember(project.name) {
+        mutableStateOf(initialTabState?.let { it.scrollX to it.scrollY })
+    }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    val undoStack = remember(project) { mutableStateListOf<TextFieldValue>() }
+    val redoStack = remember(project) { mutableStateListOf<TextFieldValue>() }
+    val padPx = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val bottomReservePx = with(LocalDensity.current) { 8.dp.roundToPx() }
     var graphicsStartedAt by remember { mutableStateOf(0L) }
 
     val graphicsLauncher = rememberLauncherForActivityResult(
@@ -161,48 +267,6 @@ fun EditorScreen(
         graphicsLauncher.launch(intent)
         runner.consumeGraphicsLaunch()
     }
-    val isResumed by rememberIsResumed()
-    val highlight = remember { RustSyntaxHighlight() }
-    val isGraphics = project.kind == ProjectManager.Kind.Graphics
-    val restored = remember(project) { EditorBufferStore.get(project.name) }
-    val initialPath = restored?.path ?: "src/main.rs"
-    val initialText = remember(project) {
-        restored?.editorText
-            ?: runCatching { manager.readFile(project, initialPath) }.getOrElse { "" }
-    }
-    var files by remember(project) { mutableStateOf(manager.listFiles(project)) }
-    var currentPath by remember(project) { mutableStateOf(initialPath) }
-    var editor by remember(project) { mutableStateOf(TextFieldValue(initialText)) }
-    var savedText by remember(project) { mutableStateOf(restored?.savedText ?: initialText) }
-    var notice by remember(project) { mutableStateOf(restored?.notice ?: "") }
-    var fileMissing by remember(project) { mutableStateOf(restored?.fileMissing ?: false) }
-    var snapshotText by remember(project) { mutableStateOf(restored?.snapshotText) }
-    var snapshotDiskText by remember(project) { mutableStateOf(restored?.snapshotDiskText) }
-    var snapshotPath by remember(project) { mutableStateOf(restored?.snapshotPath) }
-    var fileMenu by remember { mutableStateOf(false) }
-    var topMenu by remember { mutableStateOf(false) }
-    var outputMenu by remember { mutableStateOf(false) }
-    var showNewFile by remember { mutableStateOf(false) }
-    var newFileName by remember { mutableStateOf("") }
-    var showRename by remember { mutableStateOf(false) }
-    var renameName by remember { mutableStateOf("") }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var showRawLog by remember { mutableStateOf(false) }
-    var followCaret by remember(project) { mutableStateOf(false) }
-    var editorFocused by remember { mutableStateOf(false) }
-    var wordWrap by rememberSaveable { mutableStateOf(false) }
-    var fontSize by rememberSaveable { mutableStateOf(DEFAULT_FONT_SP) }
-    var sheetFraction by rememberSaveable { mutableStateOf(0f) }
-    var input by remember { mutableStateOf("") }
-    val vScroll = rememberScrollState()
-    val hScroll = rememberScrollState()
-    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var viewportWidth by remember { mutableIntStateOf(0) }
-    var viewportHeight by remember { mutableIntStateOf(0) }
-    val undoStack = remember(project) { mutableStateListOf<TextFieldValue>() }
-    val redoStack = remember(project) { mutableStateListOf<TextFieldValue>() }
-    val padPx = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val bottomReservePx = with(LocalDensity.current) { (SHEET_HEADER_DP + 8).dp.roundToPx() }
 
     fun clearSnapshot() {
         snapshotText = null
@@ -211,7 +275,20 @@ fun EditorScreen(
     }
 
     fun refreshFiles() {
-        files = manager.listFiles(project)
+        files = runCatching { manager.listFiles(project) }.getOrDefault(files)
+        treeEntries = runCatching { manager.listTree(project) }.getOrDefault(treeEntries)
+    }
+
+    fun refreshInBackground() {
+        scope.launch {
+            val snap = withContext(Dispatchers.IO) {
+                runCatching { manager.listFiles(project) to manager.listTree(project) }.getOrNull()
+            }
+            if (snap != null) {
+                files = snap.first
+                treeEntries = snap.second
+            }
+        }
     }
 
     fun clearHistory() {
@@ -242,11 +319,7 @@ fun EditorScreen(
     fun insertToken(token: String) {
         val s = minOf(editor.selection.start, editor.selection.end)
         val e = maxOf(editor.selection.start, editor.selection.end)
-        if (token == "\"") {
-            insertReplacement(s, e, "\"\"", 1)
-        } else {
-            insertReplacement(s, e, token, token.length)
-        }
+        if (token == "\"") insertReplacement(s, e, "\"\"", 1) else insertReplacement(s, e, token, token.length)
     }
 
     fun undo() {
@@ -267,7 +340,6 @@ fun EditorScreen(
         followCaret = true
     }
 
-    /** Write the current buffer; returns false (and shows a notice) if it can't. */
     fun saveCurrent(): Boolean {
         if (fileMissing) {
             notice = "save failed: file removed from disk"
@@ -286,27 +358,70 @@ fun EditorScreen(
         }
     }
 
+    fun saveCurrentTabState() {
+        tabStates = tabStates + (
+            currentPath to TabState(
+                path = currentPath,
+                cursorStart = editor.selection.start,
+                cursorEnd = editor.selection.end,
+                scrollY = vScroll.value,
+                scrollX = hScroll.value,
+            )
+        )
+    }
+
     /** Auto-save the current buffer, then load [path] (optionally selecting [selection]). */
     fun loadFile(path: String, selection: TextRange? = null) {
         if (path == currentPath) return
         if (!fileMissing) saveCurrent()
-        currentPath = path
+        saveCurrentTabState()
+        val state = tabStates[path]
         val text = runCatching { manager.readFile(project, path) }.getOrElse { "" }
-        editor = TextFieldValue(text, selection = selection ?: TextRange(0))
+        val start = (selection?.start ?: state?.cursorStart ?: 0).coerceIn(0, text.length)
+        val end = (selection?.end ?: state?.cursorEnd ?: start).coerceIn(0, text.length)
+        currentPath = path
+        editor = TextFieldValue(text, selection = TextRange(start, end))
         savedText = text
         fileMissing = false
         clearSnapshot()
         clearHistory()
         notice = ""
-        followCaret = true
+        followCaret = false
+        pendingScroll = state?.let { it.scrollX to it.scrollY }
+        if (path !in openTabs) openTabs = openTabs + path
     }
 
-    /** Open the file a diagnostic refers to and select its span. */
-    fun openDiagnostic(diag: org.rusty.app.compilation.Diagnostic) {
+    fun closeTab(path: String) {
+        if (openTabs.size <= 1) return
+        saveCurrentTabState()
+        val remaining = openTabs.filter { it != path }
+        openTabs = remaining
+        tabStates = tabStates - path
+        if (currentPath == path) {
+            val next = remaining.firstOrNull { it in files } ?: remaining.firstOrNull() ?: "src/main.rs"
+            currentPath = next
+            val text = runCatching { manager.readFile(project, next) }.getOrElse { "" }
+            val state = tabStates[next]
+            val start = (state?.cursorStart ?: 0).coerceIn(0, text.length)
+            val end = (state?.cursorEnd ?: start).coerceIn(0, text.length)
+            editor = TextFieldValue(text, selection = TextRange(start, end))
+            savedText = text
+            fileMissing = false
+            clearSnapshot()
+            clearHistory()
+            notice = ""
+            followCaret = false
+            pendingScroll = state?.let { it.scrollX to it.scrollY }
+        }
+    }
+
+    fun openDiagnostic(diag: Diagnostic) {
         val path = manager.diagnosticPath(project, diag.file) ?: return
         if (path != currentPath) {
             if (!fileMissing) saveCurrent()
+            saveCurrentTabState()
             currentPath = path
+            if (path !in openTabs) openTabs = openTabs + path
         }
         val text = runCatching { manager.readFile(project, path) }.getOrElse { editor.text }
         savedText = text
@@ -322,12 +437,86 @@ fun EditorScreen(
         editor = TextFieldValue(text, selection = TextRange(start, maxOf(start, end)))
         notice = ""
         followCaret = true
-        sheetFraction = 0f
+        if (terminalMaximized) terminalMaximized = false
     }
 
-    /** M2b: Run never saves; it builds from the saved bytes on disk. */
-    fun runFromDisk() {
+    fun ensureTerminalSession(): RustyTerminalSession? {
+        val existing = terminalSession
+        if (existing != null && existing.projectDir.absolutePath == project.dir.absolutePath) return existing
+        val created = runCatching { domain.terminalSessions.getOrCreate(project) }.getOrNull()
+        terminalSession = created
+        return created
+    }
+
+    fun startRun() {
+        if (!terminalOpen) {
+            terminalOpen = true
+            terminalCollapsed = false
+        }
+        terminalTab = "terminal"
+        ensureTerminalSession()
+        val oldOutputLen = output.length
         if (isGraphics) runner.runGraphics(project) else runner.run(project)
+        runObserved = true
+        runStdinLine = ""
+        lastRunStatus = ""
+        lastRunOutputLen = if (runner.output.value.isEmpty()) 0 else runner.output.value.length
+        if (runner.output.value.length != oldOutputLen) lastRunOutputLen = runner.output.value.length
+    }
+
+    fun stopRun() {
+        runner.stop()
+    }
+
+    fun workspaceSnapshot(): WorkspaceState {
+        val states = tabStates + (
+            currentPath to TabState(
+                path = currentPath,
+                cursorStart = editor.selection.start,
+                cursorEnd = editor.selection.end,
+                scrollY = vScroll.value,
+                scrollX = hScroll.value,
+            )
+        )
+        return WorkspaceState(
+            tabs = openTabs.map { states[it] ?: TabState(it) },
+            activeTab = currentPath,
+            expandedFolders = expandedFolders,
+            terminalOpen = terminalOpen,
+            terminalCollapsed = terminalCollapsed,
+            terminalFraction = terminalFraction,
+            terminalMaximized = terminalMaximized,
+            terminalTab = terminalTab,
+            wordWrap = wordWrap,
+            fontSize = fontSize,
+            aiLogSeenLen = aiSeenLen,
+        )
+    }
+
+    fun persistWorkspace() {
+        domain.workspace.save(project.name, workspaceSnapshot())
+    }
+
+    fun leaveProject() {
+        persistWorkspace()
+        EditorBufferStore.clear()
+        onBack()
+    }
+
+    fun restoreSnapshot() {
+        val snap = snapshotText
+        if (snap != null) {
+            val (start, end) = EditorSync.clampSelection(
+                editor.selection.start,
+                editor.selection.end,
+                snap.length,
+            )
+            editor = TextFieldValue(snap, selection = TextRange(start, end))
+            notice = "restored your version (not saved)"
+            clearSnapshot()
+            clearHistory()
+            followCaret = true
+        }
     }
 
     val onEditorValueChange: (TextFieldValue) -> Unit = remember(project) {
@@ -349,8 +538,6 @@ fun EditorScreen(
         { result -> textLayout = result }
     }
 
-    // M2b watcher: stamps + single IO poll; only reads/changes state on real disk changes.
-    // External reloads never request caret-follow scrolling, so cursor/scroll stay put.
     val watcher = remember(project, currentPath) {
         EditorDiskWatcher(
             projectDir = project.dir,
@@ -403,12 +590,40 @@ fun EditorScreen(
         }
     }
 
+    // Explorer tree refresh (external AI/disk changes) while the editor is visible.
+    LaunchedEffect(project.name) {
+        while (true) {
+            if (resumedState.value) {
+                val snap = withContext(Dispatchers.IO) {
+                    runCatching { manager.listFiles(project) to manager.listTree(project) }.getOrNull()
+                }
+                if (snap != null) {
+                    if (snap.first != files) files = snap.first
+                    if (snap.second != treeEntries) treeEntries = snap.second
+                }
+            }
+            delay(600)
+        }
+    }
+
+    // Keep non-active tabs from lingering after external renames/deletes; the active
+    // file keeps its tab so the missing-file notice/restore flow stays visible.
+    LaunchedEffect(files) {
+        val stale = openTabs.filter { it != currentPath && it !in files }
+        if (stale.isNotEmpty()) {
+            openTabs = openTabs.filter { it == currentPath || it in files }
+            stale.forEach { tabStates = tabStates - it }
+        }
+    }
+
     // Transient user-action notices auto-dismiss so the overlay never lingers over code.
     LaunchedEffect(notice) {
         val shown = notice
         val transient = shown.startsWith("saved ") || shown.startsWith("created ") ||
-            shown.startsWith("renamed ") || shown.startsWith("deleted ") ||
-            shown == "log copied"
+            shown.startsWith("renamed ") || shown.startsWith("moved ") ||
+            shown.startsWith("duplicated ") || shown.startsWith("deleted ") ||
+            shown.startsWith("restored ") || shown == "path copied" ||
+            shown == "copied" || shown == "log copied"
         if (transient) {
             delay(2500)
             if (notice == shown) notice = ""
@@ -424,16 +639,50 @@ fun EditorScreen(
         status.startsWith("Failed") ||
         status.contains("panicked") ||
         (status.startsWith("Exited with code") && !status.startsWith("Exited with code 0"))
-    LaunchedEffect(hasError) {
-        if (hasError) sheetFraction = 1f
+    val errorFiles = remember(diagnostics, project.name) {
+        diagnostics.mapNotNull { manager.diagnosticPath(project, it.file) }.toSet()
     }
-    LaunchedEffect(status) {
-        if (status == "Compiling") sheetFraction = 0f
+
+    // While a Run program is running, route terminal input to its stdin (Enter sends the
+    // line, Ctrl+C stops it) and echo locally; otherwise input goes to the PTY shell.
+    SideEffect {
+        val s = terminalSession
+        s?.inputInterceptor = { codePoint, ctrl ->
+            val running = status == "Running" || status.startsWith("Running ")
+            if (!running) {
+                false
+            } else {
+                when {
+                    ctrl && (codePoint == 'c'.code || codePoint == 'C'.code || codePoint == 3) -> {
+                        runner.stop()
+                        s.appendOutput("^C\r\n")
+                        true
+                    }
+                    codePoint == 13 || codePoint == 10 -> {
+                        runner.sendInput(runStdinLine)
+                        s.appendOutput("\r\n")
+                        runStdinLine = ""
+                        true
+                    }
+                    codePoint == 127 || codePoint == 8 -> {
+                        if (runStdinLine.isNotEmpty()) {
+                            runStdinLine = runStdinLine.dropLast(1)
+                            s.appendOutput("\b \b")
+                        }
+                        true
+                    }
+                    codePoint >= 32 -> {
+                        runStdinLine += codePoint.toChar()
+                        s.appendOutput(codePoint.toChar().toString())
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
     }
 
     val filesSnapshot = files
-    // Read runner flows in the outer composition scope so the probe SideEffect reruns when
-    // they change (they are also passed into the inner BoxWithConstraints content scope).
     val probeStatus = status
     val probeOutput = output
     SideEffect {
@@ -466,13 +715,24 @@ fun EditorScreen(
             runOutput = probeOutput,
         )
     }
+    val latestWorkspace = rememberUpdatedState(workspaceSnapshot())
+    DisposableEffect(project.name) {
+        onDispose {
+            domain.workspace.save(project.name, latestWorkspace.value)
+        }
+    }
     DisposableEffect(Unit) {
         onDispose { UiProbe.clearEditor() }
     }
 
-    fun asRsPath(name: String): String {
-        val trimmed = name.trim()
-        return "src/" + if (trimmed.endsWith(".rs")) trimmed else "$trimmed.rs"
+    // Persist workspace state (debounced) whenever the user-visible state changes.
+    LaunchedEffect(
+        editor.selection, vScroll.value, hScroll.value, openTabs, currentPath, tabStates,
+        expandedFolders, terminalOpen, terminalCollapsed, terminalFraction, terminalMaximized,
+        terminalTab, wordWrap, fontSize, aiSeenLen,
+    ) {
+        delay(250)
+        persistWorkspace()
     }
 
     // Cursor follow only when the user edited/selected; never on external AI reloads.
@@ -504,42 +764,107 @@ fun EditorScreen(
         followCaret = false
     }
 
+    // Restore the saved scroll position once the editor layout can satisfy it.
+    LaunchedEffect(project.name, textLayout, vScroll.maxValue, hScroll.maxValue) {
+        val pending = pendingScroll ?: return@LaunchedEffect
+        if (textLayout?.layoutInput?.text?.text != editor.text) return@LaunchedEffect
+        delay(40)
+        if (pendingScroll != pending) return@LaunchedEffect
+        vScroll.scrollTo(pending.second.coerceIn(0, vScroll.maxValue))
+        hScroll.scrollTo(pending.first.coerceIn(0, hScroll.maxValue))
+        pendingScroll = null
+    }
+
+    // Terminal session is created lazily when the panel opens/Run runs, never on idle.
+    LaunchedEffect(terminalOpen, project.name) {
+        if (terminalOpen) ensureTerminalSession()
+    }
+
+    // Mirror the user's Run output/status into the terminal transcript (the real PTY
+    // shell remains interactive; AI jobs never write here or switch tabs).
+    LaunchedEffect(status, output, terminalSession, runObserved) {
+        val session = terminalSession ?: return@LaunchedEffect
+        if (!runObserved) return@LaunchedEffect
+        if (status == "Compiling" && !lastRunStatus.startsWith("Compiling")) {
+            val triple = if (isGraphics) "aarch64-linux-android" else "aarch64-linux-android"
+            session.appendOutput("\r\n\u001b[32m${project.name} $\u001b[0m cargo build --target $triple\r\n")
+            lastRunOutputLen = 0
+        }
+        if (output.length < lastRunOutputLen) lastRunOutputLen = 0
+        if (output.length > lastRunOutputLen) {
+            session.appendOutput(output.substring(lastRunOutputLen))
+            lastRunOutputLen = output.length
+        }
+        if (status != lastRunStatus) {
+            val final = status.startsWith("Finished") || status.startsWith("Exited") ||
+                status.startsWith("Compile failed") || status.startsWith("Error") ||
+                status.startsWith("Failed") || status.contains("panicked") ||
+                status.startsWith("stopped") || status.startsWith("Toolchain not installed") ||
+                status.startsWith("Project busy") || status.startsWith("No library") ||
+                status.startsWith("Program panicked")
+            if (final) {
+                session.appendOutput("\r\n[${status}]\r\n\u001b[32m${project.name} $\u001b[0m ")
+            }
+            lastRunStatus = status
+        }
+    }
+
+    BackHandler(enabled = true) {
+        when {
+            topMenu -> topMenu = false
+            fileMenu -> fileMenu = false
+            drawerOpen -> drawerOpen = false
+            showNewFile -> showNewFile = false
+            showRename -> showRename = false
+            confirmDelete -> confirmDelete = false
+            imeOpen -> {
+                keyboardController?.hide()
+                focusManager.clearFocus()
+                editorFocused = false
+                terminalFocused = false
+                terminalSession?.setCtrl(false)
+                terminalCtrl = false
+            }
+            terminalMaximized -> terminalMaximized = false
+            else -> leaveProject()
+        }
+    }
+
     val (line, column) = EditorLogic.position(editor.text, editor.selection.start)
-
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val density = LocalDensity.current
-        val imeOpen = WindowInsets.ime.getBottom(density) > 0
-        val accessoryVisible = imeOpen || editorFocused
-        val collapsedHeight = SHEET_HEADER_DP.dp
-        val expandedSheetHeight = minOf(maxHeight * 0.62f, 420.dp)
-        val sheetHeight = collapsedHeight + (expandedSheetHeight - collapsedHeight) * sheetFraction
-        val dragRange = with(density) {
-            (expandedSheetHeight - collapsedHeight).toPx().coerceAtLeast(1f)
+    var terminalRunning by remember(terminalSession) { mutableStateOf(terminalSession?.running?.value ?: true) }
+    var terminalExit by remember(terminalSession) { mutableStateOf(terminalSession?.exitCode?.value) }
+    LaunchedEffect(terminalSession) {
+        val s = terminalSession ?: return@LaunchedEffect
+        terminalRunning = s.running.value
+        terminalExit = s.exitCode.value
+        launch { s.running.collect { terminalRunning = it } }
+        launch { s.exitCode.collect { terminalExit = it } }
+    }
+    val terminalStatusLabel = when {
+        status.startsWith("Finished") -> "Finished (exit 0)"
+        status == "Idle" || status.isEmpty() -> when {
+            terminalSession == null -> "ready"
+            terminalRunning -> "ready"
+            else -> "exited (${terminalExit ?: 0})"
         }
-        val currentDragRange = rememberUpdatedState(dragRange)
-        val dragState = rememberDraggableState { delta ->
-            sheetFraction = (sheetFraction - delta / currentDragRange.value).coerceIn(0f, 1f)
-        }
-        val running = status == "Running" || status.startsWith("Running ")
-        val tabFiles = if (currentPath in files) files else listOf(currentPath) + files
+        else -> status.substringBefore(" (")
+    }
+    val showTerminalAccessory = terminalOpen && !terminalCollapsed && terminalFocused && terminalTab == "terminal"
+    val showEditorAccessory = !showTerminalAccessory && (imeOpen || editorFocused)
 
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             EditorTopBar(
                 projectName = project.name,
-                currentPath = currentPath,
                 isGraphics = isGraphics,
-                isRunning = running,
-                fileMissing = fileMissing,
+                isRunning = status == "Running" || status.startsWith("Running "),
                 topMenuOpen = topMenu,
                 onMenuOpen = { topMenu = true },
                 onMenuDismiss = { topMenu = false },
-                onBack = {
-                    EditorBufferStore.clear()
-                    onBack()
-                },
+                onDrawerOpen = { drawerOpen = true },
                 onSave = { saveCurrent() },
-                onRun = { runFromDisk() },
-                onStop = { runner.stop() },
+                onRun = { startRun() },
+                onStop = { stopRun() },
                 onNewFile = {
                     topMenu = false
                     newFileName = ""
@@ -554,6 +879,7 @@ fun EditorScreen(
                     topMenu = false
                     confirmDelete = true
                 },
+                saveEnabled = !fileMissing,
                 isProtected = manager.isProtected(currentPath),
                 wordWrap = wordWrap,
                 onToggleWordWrap = {
@@ -567,11 +893,37 @@ fun EditorScreen(
                     followCaret = true
                 },
                 cargoHint = currentPath == "Cargo.toml",
+                terminalOpen = terminalOpen,
+                terminalCollapsed = terminalCollapsed,
+                onCollapseTerminal = {
+                    topMenu = false
+                    terminalMaximized = false
+                    terminalCollapsed = true
+                },
+                onToggleTerminal = {
+                    topMenu = false
+                    if (terminalOpen) {
+                        terminalOpen = false
+                        terminalCollapsed = false
+                        terminalMaximized = false
+                        terminalFocused = false
+                    } else {
+                        terminalOpen = true
+                        terminalCollapsed = false
+                        ensureTerminalSession()
+                    }
+                },
+                canCloseTab = openTabs.size > 1,
+                onCloseTab = {
+                    topMenu = false
+                    closeTab(currentPath)
+                },
             )
             FileTabs(
-                tabs = tabFiles,
+                tabs = openTabs,
                 currentPath = currentPath,
                 dirty = dirty,
+                files = files,
                 menuOpen = fileMenu,
                 onMenuOpen = { fileMenu = true },
                 onMenuDismiss = { fileMenu = false },
@@ -579,93 +931,184 @@ fun EditorScreen(
                     fileMenu = false
                     loadFile(path)
                 },
+                onSaveHint = { saveCurrent() },
             )
-            Box(Modifier.fillMaxSize().weight(1f)) {
-                EditorViewport(
-                    modifier = Modifier.fillMaxSize(),
-                    editor = editor,
-                    onValueChange = onEditorValueChange,
-                    highlight = highlight,
-                    onLayout = onEditorLayout,
-                    textLayout = textLayout,
-                    vScroll = vScroll,
-                    hScroll = hScroll,
-                    wordWrap = wordWrap,
-                    fontSize = fontSize,
-                    onZoom = { factor ->
-                        fontSize = (fontSize * factor).coerceIn(MIN_FONT_SP, MAX_FONT_SP)
-                        followCaret = true
-                    },
-                    onFocusChanged = { editorFocused = it },
-                    onViewportWidth = { viewportWidth = it },
-                    onViewportHeight = { viewportHeight = it },
-                    notice = notice,
-                    canRestore = canRestore,
-                    onRestore = {
-                        val snap = snapshotText
-                        if (snap != null) {
-                            val (start, end) = EditorSync.clampSelection(
-                                editor.selection.start,
-                                editor.selection.end,
-                                snap.length,
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val density2 = LocalDensity.current
+                val workspaceHeight = maxHeight
+                val dragRange = with(density2) { workspaceHeight.toPx().coerceAtLeast(1f) }
+                val currentDragRange = rememberUpdatedState(dragRange)
+                val dragState = rememberDraggableState { delta ->
+                    terminalFraction = (terminalFraction - delta / currentDragRange.value)
+                        .coerceIn(MIN_TERMINAL_FRACTION, MAX_TERMINAL_FRACTION)
+                }
+                Column(Modifier.fillMaxSize()) {
+                    if (!(terminalOpen && terminalMaximized)) {
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                            EditorViewport(
+                                modifier = Modifier.fillMaxSize(),
+                                editor = editor,
+                                onValueChange = onEditorValueChange,
+                                highlight = highlight,
+                                onLayout = onEditorLayout,
+                                textLayout = textLayout,
+                                vScroll = vScroll,
+                                hScroll = hScroll,
+                                wordWrap = wordWrap,
+                                fontSize = fontSize,
+                                onZoom = { factor ->
+                                    fontSize = (fontSize * factor).coerceIn(MIN_FONT_SP, MAX_FONT_SP)
+                                    followCaret = true
+                                },
+                                onFocusChanged = { focused ->
+                                    editorFocused = focused
+                                    if (focused) terminalFocused = false
+                                },
+                                onViewportWidth = { viewportWidth = it },
+                                onViewportHeight = { viewportHeight = it },
+                                bottomInset = 0.dp,
                             )
-                            editor = TextFieldValue(snap, selection = TextRange(start, end))
-                            notice = "restored your version (not saved)"
-                            clearSnapshot()
-                            clearHistory()
-                            followCaret = true
+                            if (notice.isNotEmpty()) {
+                                Surface(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(8.dp)
+                                        .fillMaxWidth()
+                                        .zIndex(3f),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    shape = MaterialTheme.shapes.medium,
+                                    tonalElevation = 3.dp,
+                                    shadowElevation = 4.dp,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            notice,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (canRestore) {
+                                            TextButton(onClick = { restoreSnapshot() }) { Text("Restore my version") }
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    },
-                    bottomInset = SHEET_HEADER_DP.dp,
-                )
-                OutputSheet(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    height = sheetHeight,
-                    fraction = sheetFraction,
-                    dragState = dragState,
-                    onDragStopped = {
-                        sheetFraction = if (sheetFraction > 0.32f) 1f else 0f
-                    },
-                    dirty = dirty,
-                    status = status,
-                    line = line,
-                    column = column,
-                    hasError = hasError,
-                    output = output,
-                    diagnostics = diagnostics,
-                    showRawLog = showRawLog,
-                    onToggleRaw = {
-                        outputMenu = false
-                        showRawLog = !showRawLog
-                    },
-                    onCopy = {
-                        outputMenu = false
-                        clipboard.setText(AnnotatedString(output))
-                        notice = "log copied"
-                    },
-                    onShare = {
-                        outputMenu = false
-                        val send = Intent(Intent.ACTION_SEND)
-                            .setType("text/plain")
-                            .putExtra(Intent.EXTRA_TEXT, output)
-                        context.startActivity(Intent.createChooser(send, "Share log"))
-                    },
-                    menuOpen = outputMenu,
-                    onMenuOpen = { outputMenu = true },
-                    onMenuDismiss = { outputMenu = false },
-                    onToggleSheet = {
-                        sheetFraction = if (sheetFraction > 0.5f) 0f else 1f
-                    },
-                    onOpenDiagnostic = { diag -> openDiagnostic(diag) },
-                    input = input,
-                    onInputChange = { input = it },
-                    onSend = {
-                        runner.sendInput(input)
-                        input = ""
-                    },
-                )
+                    }
+                    if (terminalOpen) {
+                        if (terminalCollapsed) {
+                            TerminalCollapsedBar(
+                                status = terminalStatusLabel,
+                                line = line,
+                                column = column,
+                                error = hasError,
+                                onExpand = {
+                                    terminalCollapsed = false
+                                    ensureTerminalSession()
+                                },
+                            )
+                        } else {
+                            val panelHeight = if (terminalMaximized) {
+                                workspaceHeight
+                            } else {
+                                (workspaceHeight * terminalFraction).coerceAtLeast(120.dp)
+                            }
+                            TerminalExpandedPanel(
+                                modifier = Modifier.height(panelHeight),
+                                session = terminalSession,
+                                activeTab = terminalTab,
+                                onTabSelected = { tab ->
+                                    terminalTab = tab
+                                },
+                                aiLogStore = domain.aiLog,
+                                projectName = project.name,
+                                aiSeenLen = aiSeenLen,
+                                onAiSeen = { aiSeenLen = it },
+                                dragState = dragState,
+                                onDragStopped = {
+                                    persistWorkspace()
+                                },
+                                maximized = terminalMaximized,
+                                onCopy = {
+                                    if (terminalTab == "ai") {
+                                        clipboard.setText(AnnotatedString(domain.aiLog.textFor(project.name)))
+                                        notice = "copied"
+                                    } else {
+                                        terminalSession?.copyTranscript()
+                                        notice = "copied"
+                                    }
+                                },
+                                onClear = {
+                                    if (terminalTab == "ai") {
+                                        domain.aiLog.clear(project.name)
+                                        aiSeenLen = 0
+                                    } else {
+                                        val s = terminalSession
+                                        if (s != null && !s.running.value) {
+                                            terminalSession = runCatching { domain.terminalSessions.restart(project) }.getOrNull()
+                                            terminalCtrl = false
+                                        } else {
+                                            s?.clearScreen()
+                                        }
+                                    }
+                                },
+                                onMaximize = {
+                                    if (terminalMaximized) {
+                                        terminalMaximized = false
+                                    } else {
+                                        terminalCollapsed = false
+                                        terminalMaximized = true
+                                    }
+                                },
+                                diagnostics = diagnostics,
+                                onDiagnosticClick = { diag -> openDiagnostic(diag) },
+                                onTerminalFocus = { focused ->
+                                    terminalFocused = focused
+                                    if (focused) editorFocused = false
+                                },
+                                onTerminalLineTap = { text ->
+                                    val m = FILE_LINE_ERROR.find(text)
+                                    val path = m?.let { manager.diagnosticPath(project, it.groupValues[1]) }
+                                    val l = m?.groupValues?.get(2)?.toIntOrNull()
+                                    if (m != null && path != null && l != null) {
+                                        val c = m.groupValues.getOrNull(3)?.toIntOrNull()
+                                        openDiagnostic(
+                                            Diagnostic(level = "error", message = text.trim(), file = path, line = l, column = c),
+                                        )
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
             }
-            if (accessoryVisible) {
+            if (showTerminalAccessory) {
+                val session = terminalSession
+                TerminalAccessoryRow(
+                    ctrlOn = terminalCtrl,
+                    onEsc = { session?.sendEscape() },
+                    onTab = { session?.sendTab() },
+                    onCtrl = {
+                        terminalCtrl = !terminalCtrl
+                        session?.setCtrl(terminalCtrl)
+                    },
+                    onCtrlC = {
+                        if (status == "Running" || status.startsWith("Running ")) stopRun()
+                        else session?.sendCtrlC()
+                    },
+                    onLeft = { session?.sendArrow('D') },
+                    onUp = { session?.sendArrow('A') },
+                    onDown = { session?.sendArrow('B') },
+                    onRight = { session?.sendArrow('C') },
+                )
+            } else if (showEditorAccessory) {
                 EditorAccessoryRow(
                     editor = editor,
                     canUndo = undoStack.isNotEmpty(),
@@ -676,12 +1119,7 @@ fun EditorScreen(
                     onSnippet = { snippet ->
                         val s = minOf(editor.selection.start, editor.selection.end)
                         val e = maxOf(editor.selection.start, editor.selection.end)
-                        val (text, cursor) = EditorLogic.insert(editor.text, s, e, snippet)
-                        insertReplacement(s, e, snippet, cursor - s)
-                        // EditorLogic.insert result is equivalent; keystroke history stays.
-                        if (editor.text != text) {
-                            editor = TextFieldValue(text, selection = TextRange(cursor))
-                        }
+                        insertReplacement(s, e, snippet, snippet.length)
                     },
                     onCompletion = { word, wordStart, cursor ->
                         insertReplacement(wordStart, cursor, word, word.length)
@@ -689,9 +1127,108 @@ fun EditorScreen(
                 )
             }
         }
+
+        if (drawerOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { drawerOpen = false }
+                    .zIndex(4f),
+            )
+            ExplorerDrawer(
+                manager = manager,
+                project = project,
+                entries = treeEntries,
+                expandedFolders = expandedFolders,
+                onToggleFolder = { path ->
+                    expandedFolders = if (path in expandedFolders) expandedFolders - path else expandedFolders + path
+                },
+                currentPath = currentPath,
+                dirty = dirty,
+                errorFiles = errorFiles,
+                onOpenFile = { path ->
+                    drawerOpen = false
+                    loadFile(path)
+                },
+                onPathRenamed = { oldPath, newPath, isDirectory ->
+                    openTabs = openTabs.map { tab ->
+                        when {
+                            tab == oldPath -> newPath
+                            isDirectory && tab.startsWith("$oldPath/") -> newPath + tab.removePrefix(oldPath)
+                            else -> tab
+                        }
+                    }
+                    tabStates = tabStates.mapKeys { (key, _) ->
+                        when {
+                            key == oldPath -> newPath
+                            isDirectory && key.startsWith("$oldPath/") -> newPath + key.removePrefix(oldPath)
+                            else -> key
+                        }
+                    }
+                    if (currentPath == oldPath) {
+                        currentPath = newPath
+                    } else if (isDirectory && currentPath.startsWith("$oldPath/")) {
+                        currentPath = newPath + currentPath.removePrefix(oldPath)
+                    }
+                    if (isDirectory) {
+                        expandedFolders = expandedFolders.map { folder ->
+                            when {
+                                folder == oldPath -> newPath
+                                folder.startsWith("$oldPath/") -> newPath + folder.removePrefix(oldPath)
+                                else -> folder
+                            }
+                        }.toSet()
+                    }
+                    refreshInBackground()
+                },
+                onPathDeleted = { path, isDirectory ->
+                    openTabs = openTabs.filter { tab ->
+                        !(tab == path || (isDirectory && tab.startsWith("$path/")))
+                    }
+                    tabStates = tabStates.filterKeys { key ->
+                        !(key == path || (isDirectory && key.startsWith("$path/")))
+                    }
+                    if (openTabs.isEmpty()) openTabs = listOf("src/main.rs")
+                    val affected = currentPath == path || (isDirectory && currentPath.startsWith("$path/"))
+                    if (affected) {
+                        val mainPath = "src/main.rs"
+                        currentPath = mainPath
+                        if (mainPath !in openTabs) openTabs = openTabs + mainPath
+                        val text = runCatching { manager.readFile(project, mainPath) }.getOrElse { "" }
+                        editor = TextFieldValue(text)
+                        savedText = text
+                        fileMissing = false
+                        clearSnapshot()
+                        clearHistory()
+                        notice = "deleted $path"
+                        followCaret = false
+                    }
+                    refreshInBackground()
+                },
+                onPathRestored = { path ->
+                    refreshInBackground()
+                    if (manager.isEditable(path) && path !in openTabs) {
+                        openTabs = openTabs + path
+                    }
+                },
+                onRefresh = { refreshInBackground() },
+                onAllProjects = {
+                    drawerOpen = false
+                    leaveProject()
+                },
+                onNotice = { notice = it },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.84f)
+                    .widthIn(max = 360.dp)
+                    .zIndex(5f),
+            )
+        }
     }
 
-    // --- Dialogs ------------------------------------------------------------------
+    // --- Top-bar dialogs (explorer has the richer menu) -----------------------------
     if (showNewFile) {
         AlertDialog(
             onDismissRequest = { showNewFile = false },
@@ -710,7 +1247,8 @@ fun EditorScreen(
                         notice = "enter a file name"
                         return@TextButton
                     }
-                    val rel = asRsPath(newFileName)
+                    val trimmed = newFileName.trim()
+                    val rel = "src/" + if (trimmed.endsWith(".rs")) trimmed else "$trimmed.rs"
                     runCatching { manager.createFile(project, rel) }
                         .onSuccess {
                             showNewFile = false
@@ -742,12 +1280,15 @@ fun EditorScreen(
                         notice = "enter a file name"
                         return@TextButton
                     }
-                    val rel = asRsPath(renameName)
+                    val trimmed = renameName.trim()
+                    val rel = "src/" + if (trimmed.endsWith(".rs")) trimmed else "$trimmed.rs"
                     runCatching { manager.renameFile(project, currentPath, rel) }
                         .onSuccess { newPath ->
                             showRename = false
                             notice = "renamed to $newPath"
                             val text = runCatching { manager.readFile(project, newPath) }.getOrElse { "" }
+                            openTabs = openTabs.map { if (it == currentPath) newPath else it }
+                            tabStates = tabStates - currentPath
                             currentPath = newPath
                             editor = TextFieldValue(text)
                             savedText = text
@@ -767,14 +1308,18 @@ fun EditorScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete $currentPath?") },
-            text = { Text("This cannot be undone.") },
+            text = { Text("This cannot be undone from here; use the Explorer to undo a delete.") },
             confirmButton = {
                 TextButton(onClick = {
                     runCatching { manager.deleteFile(project, currentPath) }
                         .onSuccess {
                             confirmDelete = false
                             notice = "deleted $currentPath"
+                            val deleted = currentPath
+                            openTabs = openTabs.filter { it != deleted }
+                            tabStates = tabStates - deleted
                             val mainPath = "src/main.rs"
+                            if (mainPath !in openTabs) openTabs = openTabs + mainPath
                             val text = runCatching { manager.readFile(project, mainPath) }.getOrElse { "" }
                             currentPath = mainPath
                             editor = TextFieldValue(text)
@@ -797,26 +1342,31 @@ fun EditorScreen(
 @Composable
 private fun EditorTopBar(
     projectName: String,
-    currentPath: String,
     isGraphics: Boolean,
     isRunning: Boolean,
-    fileMissing: Boolean,
     topMenuOpen: Boolean,
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
-    onBack: () -> Unit,
+    onDrawerOpen: () -> Unit,
     onSave: () -> Unit,
     onRun: () -> Unit,
     onStop: () -> Unit,
     onNewFile: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    saveEnabled: Boolean,
     isProtected: Boolean,
     wordWrap: Boolean,
     onToggleWordWrap: () -> Unit,
     fontSize: Float,
     onResetZoom: () -> Unit,
     cargoHint: Boolean,
+    terminalOpen: Boolean,
+    terminalCollapsed: Boolean,
+    onCollapseTerminal: () -> Unit,
+    onToggleTerminal: () -> Unit,
+    canCloseTab: Boolean,
+    onCloseTab: () -> Unit,
 ) {
     Surface(
         color = RustyPalette.Surface,
@@ -828,50 +1378,30 @@ private fun EditorTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
-                onClick = onBack,
+                onClick = onDrawerOpen,
                 modifier = Modifier
                     .size(48.dp)
-                    .testTag("back_button")
-                    .semantics { contentDescription = "← Back" },
+                    .testTag("open_explorer")
+                    .semantics { contentDescription = "Open explorer" },
             ) {
-                Icon(RustyIcons.Back, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+                Icon(RustyIcons.Menu, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
             }
-            Column(
-                modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    projectName + if (isGraphics) " · wgpu" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.basicMarquee(),
-                )
-                Text(
-                    currentPath,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (fileMissing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.basicMarquee(),
-                )
-            }
+            Text(
+                projectName + if (isGraphics) " · wgpu" else "",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.weight(1f).basicMarquee().testTag("editor_title"),
+            )
             AiActiveIndicator(compact = true)
             IconButton(
                 onClick = onSave,
-                enabled = !fileMissing,
+                enabled = saveEnabled,
                 modifier = Modifier.size(48.dp).testTag("save_button"),
             ) {
-                Icon(
-                    RustyIcons.Save,
-                    contentDescription = "Save",
-                    tint = if (fileMissing) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                    else MaterialTheme.colorScheme.onSurface,
-                )
+                Icon(RustyIcons.Save, contentDescription = "Save", tint = MaterialTheme.colorScheme.onSurface)
             }
             IconButton(
                 onClick = { if (isRunning) onStop() else onRun() },
@@ -895,10 +1425,7 @@ private fun EditorTopBar(
                     )
                 }
                 DropdownMenu(expanded = topMenuOpen, onDismissRequest = onMenuDismiss) {
-                    DropdownMenuItem(
-                        text = { Text("New file") },
-                        onClick = onNewFile,
-                    )
+                    DropdownMenuItem(text = { Text("New file") }, onClick = onNewFile)
                     DropdownMenuItem(
                         text = { Text("Rename file") },
                         enabled = !isProtected,
@@ -908,6 +1435,22 @@ private fun EditorTopBar(
                         text = { Text("Delete file", color = MaterialTheme.colorScheme.error) },
                         enabled = !isProtected,
                         onClick = onDelete,
+                    )
+                    HorizontalDivider()
+                    if (terminalOpen && !terminalCollapsed) {
+                        DropdownMenuItem(
+                            text = { Text("Collapse terminal") },
+                            onClick = onCollapseTerminal,
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(if (terminalOpen) "Close terminal" else "Open terminal") },
+                        onClick = onToggleTerminal,
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Close tab") },
+                        enabled = canCloseTab,
+                        onClick = onCloseTab,
                     )
                     HorizontalDivider()
                     DropdownMenuItem(
@@ -944,10 +1487,12 @@ private fun FileTabs(
     tabs: List<String>,
     currentPath: String,
     dirty: Boolean,
+    files: List<String>,
     menuOpen: Boolean,
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
     onPick: (String) -> Unit,
+    onSaveHint: () -> Unit,
 ) {
     Surface(
         color = RustyPalette.Surface,
@@ -955,7 +1500,7 @@ private fun FileTabs(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -965,7 +1510,7 @@ private fun FileTabs(
                 tabs.forEach { path ->
                     val selected = path == currentPath
                     val label = if (path.contains('/')) path.substringAfterLast('/') else path
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxHeight()
                             .widthIn(min = 48.dp)
@@ -981,32 +1526,42 @@ private fun FileTabs(
                             }
                             .clickable { onPick(path) }
                             .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        if (selected && dirty) {
                             Text(
-                                label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                "●",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RustyPalette.Rust,
                             )
-                            if (selected && dirty) {
-                                Box(
-                                    Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(RustyPalette.Rust),
-                                )
-                            }
                         }
                     }
                 }
             }
+            if (dirty) {
+                Text(
+                    "● unsaved · Save",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .testTag("unsaved_hint")
+                        .clickable(onClick = onSaveHint)
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                )
+            }
             Box {
                 IconButton(
                     onClick = onMenuOpen,
-                    modifier = Modifier.size(48.dp).testTag("file_dropdown"),
+                    modifier = Modifier.size(44.dp).testTag("file_dropdown"),
                 ) {
                     Icon(
                         RustyIcons.Files,
@@ -1015,7 +1570,7 @@ private fun FileTabs(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
-                    tabs.forEach { path ->
+                    files.forEach { path ->
                         DropdownMenuItem(
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1054,9 +1609,6 @@ private fun EditorViewport(
     onFocusChanged: (Boolean) -> Unit,
     onViewportWidth: (Int) -> Unit,
     onViewportHeight: (Int) -> Unit,
-    notice: String,
-    canRestore: Boolean,
-    onRestore: () -> Unit,
     bottomInset: Dp,
 ) {
     val codeStyle = MaterialTheme.typography.bodySmall.copy(
@@ -1130,11 +1682,7 @@ private fun EditorViewport(
                             val start = length
                             append(label)
                             if (current) {
-                                addStyle(
-                                    SpanStyle(color = RustyPalette.Rust),
-                                    start,
-                                    length,
-                                )
+                                addStyle(SpanStyle(color = RustyPalette.Rust), start, length)
                             }
                         }
                     }
@@ -1179,36 +1727,7 @@ private fun EditorViewport(
                     )
                 }
             }
-            Spacer(Modifier.height(bottomInset))
-        }
-        if (notice.isNotEmpty()) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(8.dp)
-                    .fillMaxWidth()
-                    .zIndex(3f),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                shape = MaterialTheme.shapes.medium,
-                tonalElevation = 3.dp,
-                shadowElevation = 4.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        notice,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (canRestore) {
-                        TextButton(onClick = onRestore) { Text("Restore my version") }
-                    }
-                }
-            }
+            if (bottomInset > 0.dp) Spacer(Modifier.height(bottomInset))
         }
     }
 }
@@ -1234,60 +1753,71 @@ private fun EditorAccessoryRow(
     Surface(
         color = RustyPalette.Surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().testTag("editor_accessory"),
+        modifier = Modifier.fillMaxWidth().height((ACCESSORY_DP * 2).dp).testTag("editor_accessory"),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ACCESSORY_DP.dp)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            AccessoryKey("Tab", Modifier.testTag("accessory_tab")) { onToken("    ") }
-            IconButton(
-                onClick = onUndo,
-                enabled = canUndo,
-                modifier = Modifier.size(48.dp).testTag("accessory_undo"),
-            ) {
-                Icon(
-                    RustyIcons.Undo,
-                    contentDescription = "Undo",
-                    tint = if (canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-                )
-            }
-            IconButton(
-                onClick = onRedo,
-                enabled = canRedo,
-                modifier = Modifier.size(48.dp).testTag("accessory_redo"),
-            ) {
-                Icon(
-                    RustyIcons.Redo,
-                    contentDescription = "Redo",
-                    tint = if (canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-                )
-            }
+        Column(Modifier.fillMaxWidth()) {
+            // Reserve the completions row height so appearing/completing identifiers
+            // never resizes the editor viewport (comfort: no layout jumps).
             if (completions.isNotEmpty()) {
-                completions.forEach { word ->
-                    AccessoryKey(
-                        label = word,
-                        modifier = Modifier.testTag("completion_$word"),
-                        onClick = { onCompletion(word, wordStart, cursor) },
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(ACCESSORY_DP.dp)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    completions.forEach { word ->
+                        AccessoryKey(
+                            label = word,
+                            modifier = Modifier.testTag("completion_$word"),
+                            onClick = { onCompletion(word, wordStart, cursor) },
+                        )
+                    }
                 }
             } else {
-                // Keep the old fn snippet shortcut available without the removed placeholder row.
+                Box(Modifier.fillMaxWidth().height(ACCESSORY_DP.dp))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ACCESSORY_DP.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                AccessoryKey("Tab", Modifier.testTag("accessory_tab")) { onToken("    ") }
+                IconButton(
+                    onClick = onUndo,
+                    enabled = canUndo,
+                    modifier = Modifier.size(ACCESSORY_DP.dp).testTag("accessory_undo"),
+                ) {
+                    Icon(
+                        RustyIcons.Undo,
+                        contentDescription = "Undo",
+                        tint = if (canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                    )
+                }
+                IconButton(
+                    onClick = onRedo,
+                    enabled = canRedo,
+                    modifier = Modifier.size(ACCESSORY_DP.dp).testTag("accessory_redo"),
+                ) {
+                    Icon(
+                        RustyIcons.Redo,
+                        contentDescription = "Redo",
+                        tint = if (canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                    )
+                }
                 AccessoryKey(
                     label = "fn ",
                     modifier = Modifier.testTag("snippet_fn"),
                     onClick = { onSnippet("fn ") },
                 )
                 ACCESSORY_TOKENS.forEach { token ->
-                    AccessoryKey(
-                        label = token,
-                        onClick = { onToken(token) },
-                    )
+                    AccessoryKey(label = token, onClick = { onToken(token) })
                 }
             }
         }
@@ -1302,8 +1832,8 @@ private fun AccessoryKey(
 ) {
     Box(
         modifier = modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
+            .height(ACCESSORY_DP.dp)
+            .widthIn(min = 44.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 3.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
@@ -1326,243 +1856,6 @@ private fun AccessoryKey(
                     maxLines = 1,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun OutputSheet(
-    modifier: Modifier,
-    height: Dp,
-    fraction: Float,
-    dragState: androidx.compose.foundation.gestures.DraggableState,
-    onDragStopped: suspend CoroutineScope.(Float) -> Unit,
-    dirty: Boolean,
-    status: String,
-    line: Int,
-    column: Int,
-    hasError: Boolean,
-    output: String,
-    diagnostics: List<org.rusty.app.compilation.Diagnostic>,
-    showRawLog: Boolean,
-    onToggleRaw: () -> Unit,
-    onCopy: () -> Unit,
-    onShare: () -> Unit,
-    menuOpen: Boolean,
-    onMenuOpen: () -> Unit,
-    onMenuDismiss: () -> Unit,
-    onToggleSheet: () -> Unit,
-    onOpenDiagnostic: (org.rusty.app.compilation.Diagnostic) -> Unit,
-    input: String,
-    onInputChange: (String) -> Unit,
-    onSend: () -> Unit,
-) {
-    val expanded = fraction > 0.5f
-    val statusLabel = status.substringBefore(" (")
-    val statusColor = when {
-        hasError -> MaterialTheme.colorScheme.error
-        status == "Running" || status == "Compiling" -> MaterialTheme.colorScheme.primary
-        status == "Idle" -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .testTag("output_sheet"),
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        color = RustyPalette.Surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(SHEET_HEADER_DP.dp)
-                        .draggable(
-                            state = dragState,
-                            orientation = Orientation.Vertical,
-                            onDragStopped = onDragStopped,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable(onClick = onToggleSheet)
-                            .padding(start = 12.dp, end = 4.dp, top = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (dirty) {
-                            Text(
-                                "● unsaved changes — not included in Run",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Text(
-                                statusLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = statusColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Text(
-                            "Ln $line, Col $column",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    if (expanded) {
-                        Box {
-                            IconButton(
-                                onClick = onMenuOpen,
-                                modifier = Modifier.size(48.dp).testTag("output_menu"),
-                            ) {
-                                Icon(
-                                    RustyIcons.More,
-                                    contentDescription = "Output menu",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
-                                DropdownMenuItem(
-                                    text = { Text("Copy log") },
-                                    onClick = onCopy,
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Share log") },
-                                    onClick = onShare,
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (showRawLog) "Diagnostics" else "Raw log") },
-                                    onClick = onToggleRaw,
-                                )
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = onToggleSheet,
-                        modifier = Modifier.size(48.dp).testTag("output_sheet_toggle"),
-                    ) {
-                        Icon(
-                            if (expanded) RustyIcons.ChevronDown else RustyIcons.ChevronUp,
-                            contentDescription = if (expanded) "Collapse output" else "Expand output",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (fraction > 0.05f) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    if (status == "Running") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = input,
-                                onValueChange = onInputChange,
-                                label = { Text("stdin") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Button(onClick = onSend, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text("Send", maxLines = 1)
-                            }
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(8.dp)
-                            .clip(MaterialTheme.shapes.small)
-                            .background(RustyPalette.EditorBackground)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small),
-                    ) {
-                        if (showRawLog) {
-                            SelectionContainer {
-                                Text(
-                                    output.ifEmpty { "Program / compiler output appears here." },
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = RustyPalette.CodeText,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(8.dp),
-                                )
-                            }
-                        } else {
-                            val parts = remember(output) { EditorLogic.logParts(output) }
-                            Column(
-                                Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(4.dp),
-                            ) {
-                                diagnostics.forEachIndexed { index, diag ->
-                                    val isError = diag.level == "error" || diag.level == "failure"
-                                    Text(
-                                        text = diag.render(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = if (isError) MaterialTheme.colorScheme.error else RustyPalette.CodeMuted,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("diagnostic_$index")
-                                            .clickable(enabled = diag.line != null) { onOpenDiagnostic(diag) }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                                val human = parts.body
-                                if (human.isNotEmpty()) {
-                                    SelectionContainer {
-                                        Text(
-                                            human,
-                                            fontFamily = FontFamily.Monospace,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = RustyPalette.CodeText,
-                                            modifier = Modifier.fillMaxWidth().padding(8.dp),
-                                        )
-                                    }
-                                } else if (diagnostics.isEmpty()) {
-                                    Text(
-                                        "Program / compiler output appears here.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = RustyPalette.CodeMuted,
-                                        modifier = Modifier.padding(8.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 4.dp)
-                    .width(32.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.outline),
-            )
         }
     }
 }

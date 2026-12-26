@@ -33,10 +33,17 @@ interface McpTestFixture {
 
 class McpTestFixtureImpl(
     private val context: Context,
-    private val projectsDir: File,
+    private val projectsDir: () -> File,
     private val busy: ProjectBusyRegistry,
     private val startVisible: ((String) -> Boolean)? = null,
 ) : McpTestFixture {
+    constructor(
+        context: Context,
+        projectsDir: File,
+        busy: ProjectBusyRegistry,
+        startVisible: ((String) -> Boolean)? = null,
+    ) : this(context, { projectsDir }, busy, startVisible)
+
     private val handles = ConcurrentHashMap<String, ProjectBusyRegistry.Handle>()
 
     override fun busyAcquire(project: String, kind: String): Boolean {
@@ -76,7 +83,7 @@ class McpTestFixtureImpl(
     }
 
     private fun targetFile(project: String, path: String): File? {
-        val dir = File(projectsDir, project)
+        val dir = File(projectsDir(), project)
         if (!dir.isDirectory) return null
         val rel = path.replace('\\', '/')
         if (rel.isEmpty() || rel.startsWith("/") || rel.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
@@ -103,7 +110,7 @@ class McpTestFixtureImpl(
     }
 
     override fun createSymlink(project: String, path: String, target: String): Boolean {
-        val dir = File(projectsDir, project)
+        val dir = File(projectsDir(), project)
         if (!dir.isDirectory) return false
         val rel = path.replace('\\', '/')
         if (rel.isEmpty() || rel.startsWith("/") || rel.split('/').any { it.isEmpty() || it == "." || it == ".." }) {

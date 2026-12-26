@@ -211,7 +211,7 @@ class M2bUiTest {
         composeRule.onNodeWithTag("snippet_fn").performClick()
         composeRule.waitUntil(5_000) { editorText() != "fn main() {\n    println!(\"SAVED\");\n}\n" }
         val dirtyText = editorText()
-        composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
+        composeRule.onNodeWithText("● unsaved · Save").assertIsDisplayed()
 
         tool(
             "write_file",
@@ -239,7 +239,7 @@ class M2bUiTest {
             "fn main() {\n    println!(\"AI_DIRTY_VERSION\");\n}\n",
             File(p.dir, "src/main.rs").readText(),
         )
-        composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
+        composeRule.onNodeWithText("● unsaved · Save").assertIsDisplayed()
     }
 
     @Test
@@ -255,7 +255,7 @@ class M2bUiTest {
         focusEditorForAccessory()
         composeRule.onNodeWithTag("snippet_fn").performClick()
         composeRule.waitUntil(5_000) { UiProbe.current().dirty }
-        composeRule.onNodeWithText("● unsaved changes — not included in Run").assertIsDisplayed()
+        composeRule.onNodeWithText("● unsaved · Save").assertIsDisplayed()
         val originalDisk = File(p.dir, "src/main.rs").readText()
 
         // M2-34: Run never saves; it starts a build from the saved disk bytes.
@@ -344,7 +344,12 @@ class M2bUiTest {
 
         // M2-37 Home list updates on AI create/delete.
         val tempName = "ui_home_${System.currentTimeMillis()}"
-        composeRule.onNodeWithTag("back_button").performClick()
+        composeRule.onNodeWithTag("open_explorer").performClick()
+        composeRule.waitUntil(5_000) {
+            runCatching { composeRule.onNodeWithTag("explorer_drawer").fetchSemanticsNode(); true }
+                .getOrDefault(false)
+        }
+        composeRule.onNodeWithTag("all_projects_button").performClick()
         composeRule.waitUntil(10_000) { UiProbe.current().screen == "home" }
         tool("create_project", JSONObject().put("name", tempName).put("template", "terminal"))
         created += tempName

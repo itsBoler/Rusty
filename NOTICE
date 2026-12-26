@@ -34,6 +34,12 @@ Graphics projects build crates from **crates.io** on the device (e.g. **wgpu**,
 own `cargo` and are **not** distributed by Rusty. Their licenses (predominantly
 MIT OR Apache-2.0) are those declared by each crate.
 
+## Terminal modules
+
+- **Termux terminal-emulator / terminal-view** (`com.github.termux.termux-app`, v0.118.3) —
+  GPLv3. Provides the VT emulator and native `libtermux.so` PTY bridge used by Rusty's
+  interactive terminal panel.
+
 ## App and SDK
 
 - **Kotlin** standard library — Apache-2.0.

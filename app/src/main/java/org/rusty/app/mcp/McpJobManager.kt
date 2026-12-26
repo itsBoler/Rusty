@@ -276,7 +276,7 @@ class McpJobManager(
                     val notice = "AI stopped your $kind on $project to run ${job.kind}" +
                         (job.project?.let { " on $it" } ?: "")
                     domain.postAiNotice(notice)
-                    store.appendLine(jobId, "info", notice)
+                    appendJobLine(jobId, "info", notice)
                 }
             }
             val busyKey = job.project ?: CACHE_BUSY_KEY
@@ -320,7 +320,7 @@ class McpJobManager(
             } else {
                 McpJobStatus.CANCELLED
             }
-            store.appendLine(jobId, "info", "Job ${status.wire}")
+            appendJobLine(jobId, "info", "Job ${status.wire}")
             store.markTerminal(
                 jobId,
                 status,
@@ -328,7 +328,7 @@ class McpJobManager(
             )
             throw e
         } catch (t: Throwable) {
-            store.appendLine(jobId, "info", "Job failed: ${t.message ?: t.javaClass.simpleName}")
+            appendJobLine(jobId, "info", "Job failed: ${t.message ?: t.javaClass.simpleName}")
             store.markTerminal(
                 jobId,
                 McpJobStatus.FAILED,
@@ -342,8 +342,14 @@ class McpJobManager(
         }
     }
 
+    private fun appendJobLine(jobId: String, stream: String, text: String, project: ProjectManager.Project? = null) {
+        store.appendLine(jobId, stream, text)
+        val projectName = project?.name ?: store.get(jobId)?.project
+        domain.aiLog.append(projectName, stream, text)
+    }
+
     private fun appendSanitized(jobId: String, stream: String, line: String, project: ProjectManager.Project?) {
-        store.appendLine(jobId, stream, sanitizeLog(line, project))
+        appendJobLine(jobId, stream, sanitizeLog(line, project), project)
     }
 
     @Volatile
@@ -395,7 +401,7 @@ class McpJobManager(
             ProjectBuilder.prepareGraphics(context, tc, project)
             val needed = ProjectBuilder.needsWarmUp(context, tc)
             if (needed) {
-                store.appendLine(jobId, "info", "Preparing graphics cache (warm-up)…")
+                appendJobLine(jobId, "info", "Preparing graphics cache (warm-up)…", project)
                 WarmUp.runNow(
                     context,
                     tc,
@@ -404,7 +410,7 @@ class McpJobManager(
                     onLine = onLine,
                 )
             } else if (WarmUpState.running.value) {
-                store.appendLine(jobId, "info", "Waiting for warm-up…")
+                appendJobLine(jobId, "info", "Waiting for warm-up…", project)
                 WarmUp.awaitIdle()
             }
             runInterruptible(Dispatchers.IO) {
@@ -571,7 +577,7 @@ class McpJobManager(
             )
             return
         }
-        store.appendLine(jobId, "info", "Build succeeded; running program…")
+        appendJobLine(jobId, "info", "Build succeeded; running program…", project)
         val runtime = File(context.applicationInfo.nativeLibraryDir, "librusty_runtime.so")
         val assembler = LineAssembler { line -> appendSanitized(jobId, "stdout", line, project) }
         val controller = ExecutionController(
@@ -667,7 +673,7 @@ class McpJobManager(
             .put("measurementWindowMs", 3000)
             .put("resultPath", File(dir, "result.txt").absolutePath)
             .put("statsPath", File(dir, "stats.json").absolutePath)
-        store.appendLine(jobId, "info", "Build succeeded; running graphics headless (:gfxshot 640x480)…")
+        appendJobLine(jobId, "info", "Build succeeded; running graphics headless (:gfxshot 640x480)…", project)
         val runStarted = System.currentTimeMillis()
         val resp = HeadlessGfxClient.request(context, payload, 24L * 3600 * 1000)
         activeGfxRuns.remove(jobId)
@@ -696,7 +702,7 @@ class McpJobManager(
         }
         val extra = JSONObject()
         resp.optJSONObject("stats")?.let { extra.put("frameStats", it) }
-        store.appendLine(jobId, "info", "Headless graphics outcome: $outcome")
+        appendJobLine(jobId, "info", "Headless graphics outcome: $outcome", project)
         store.markTerminal(
             jobId,
             status,
@@ -737,7 +743,7 @@ class McpJobManager(
                 result = JSONObject().put("benchmark", benchmark),
             )
         } catch (e: BenchmarkFailure) {
-            store.appendLine(jobId, "info", "Benchmark failed: ${e.message}")
+            appendJobLine(jobId, "info", "Benchmark failed: ${e.message}")
             store.markTerminal(
                 jobId,
                 McpJobStatus.FAILED,
@@ -776,7 +782,7 @@ class McpJobManager(
             return
         }
         domain.projects.writeFile(project, "Cargo.toml", updated)
-        store.appendLine(jobId, "info", "Added dependency $depName = \"$depVersion\"" + if (depFeatures.isNotEmpty()) " features=$depFeatures" else "")
+        appendJobLine(jobId, "info", "Added dependency $depName = \"$depVersion\"" + if (depFeatures.isNotEmpty()) " features=$depFeatures" else "", project)
         val started = System.currentTimeMillis()
         BuildForeground.start(context, "AI building ${project.name}…")
         val result = try {
@@ -849,7 +855,7 @@ class McpJobManager(
             reason = "cleared by MCP",
         )
         val after = ProjectBuilder.cacheSizeBytes(context)
-        store.appendLine(jobId, "info", "Cleared build cache: ${before} bytes -> ${after} bytes")
+        appendJobLine(jobId, "info", "Cleared build cache: ${before} bytes -> ${after} bytes")
         val extra = JSONObject()
             .put("clearedBytes", before)
             .put("storedKeyBefore", oldKey ?: JSONObject.NULL)

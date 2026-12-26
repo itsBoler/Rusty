@@ -5,17 +5,20 @@ import android.graphics.Bitmap
 import android.os.PowerManager
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.After
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -24,9 +27,9 @@ import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.projects.ProjectManager
 
 /**
- * Produces the editor redesign screenshots from a real emulator render:
- * keyboard closed, keyboard open (accessory row visible), and expanded output sheet.
- * Written to filesDir/screenshots and copied out by CI.
+ * Produces the new editor workspace screenshots from a real emulator render:
+ * expanded terminal with a real PTY shell, typing with completions/keyboard, and the
+ * explorer drawer with its context menu. Written to filesDir/screenshots and copied by CI.
  */
 @RunWith(AndroidJUnit4::class)
 class EditorScreenshotTest {
@@ -64,6 +67,8 @@ class EditorScreenshotTest {
         }
         for (name in created.reversed()) {
             manager.list().firstOrNull { it.name == name }?.let { runCatching { manager.delete(it) } }
+            (context.applicationContext as RustyApp).domain.terminalSessions.close(name)
+            (context.applicationContext as RustyApp).domain.workspace.clear(name)
         }
     }
 
@@ -72,9 +77,7 @@ class EditorScreenshotTest {
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
         runCatching {
-            automation.executeShellCommand(
-                "pm grant org.rusty.app android.permission.POST_NOTIFICATIONS",
-            ).close()
+            automation.executeShellCommand("pm grant org.rusty.app android.permission.POST_NOTIFICATIONS").close()
         }
     }
 
@@ -103,10 +106,15 @@ class EditorScreenshotTest {
 
     private fun hasText(text: String, substring: Boolean = false): Boolean =
         runCatching {
-            composeRule.onNodeWithText(text, substring = substring, useUnmergedTree = true)
-                .fetchSemanticsNode()
+            composeRule.onNodeWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNode()
             true
         }.getOrDefault(false)
+
+    private fun openOverflowItem(label: String) {
+        composeRule.onNodeWithTag("editor_overflow").performClick()
+        waitFor("overflow item $label missing") { hasText(label) }
+        composeRule.onNodeWithText(label).performClick()
+    }
 
     private fun capture(name: String): File {
         runCatching { composeRule.waitForIdle() }
@@ -120,9 +128,7 @@ class EditorScreenshotTest {
     }
 
     @Test
-    fun captureEditorClosedKeyboardOpenAndExpandedOutput() {
-        val toolchain = TestToolchain.ensure(context)
-        assumeTrue("toolchain not installed and no URL provided", toolchain != null)
+    fun captureTerminalTypingAndExplorer() {
         val name = "editor_shot_${System.currentTimeMillis()}"
         val p = manager.create(name, ProjectManager.Template.TerminalHello)
         created += p.name
@@ -144,57 +150,70 @@ class EditorScreenshotTest {
             }
             """.trimIndent() + "\n",
         )
+        manager.writeFile(p, "src/util.rs", "pub fn helper() -> u32 { 42 }\n")
         waitFor("home not composed") { UiProbe.current().screen == "home" }
         waitFor("project not listed") { nodeExists("open_project_$name") }
         composeRule.onNodeWithTag("open_project_$name").performClick()
         waitFor("editor did not open") {
-            UiProbe.current().editorProject == name &&
-                UiProbe.current().editorContent.contains("fn greet")
+            UiProbe.current().editorProject == name && UiProbe.current().editorContent.contains("fn greet")
         }
         waitFor("editor viewport not composed") { nodeExists("editor_viewport") }
         waitFor("editor field not composed") { nodeExists("editor_field") }
-        assertFalse("accessory row must be hidden while keyboard is closed", nodeExists("editor_accessory"))
-        Thread.sleep(600)
-        capture("editor-keyboard-closed.png")
 
-        // Show the soft keyboard even on the emulator's hardware-keyboard image.
+        // 1) Expanded terminal with a real PTY shell command/output.
+        openOverflowItem("Open terminal")
+        waitFor("terminal panel not shown") { nodeExists("terminal_panel") }
+        waitFor("terminal view not attached") { nodeExists("terminal_view") }
+        lateinit var session: org.rusty.app.terminal.RustyTerminalSession
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            session = (context.applicationContext as RustyApp).domain.terminalSessions.getOrCreate(p)
+        }
+        waitFor("shell prompt did not appear", 15_000) {
+            session.transcript().contains("$") || session.transcript().contains(name)
+        }
+        Thread.sleep(250)
+        session.write("echo \"Hello, Rusty!\"\n")
+        waitFor("PTY output did not appear", 15_000) { session.transcript().split("Hello, Rusty!").size >= 3 }
+        Thread.sleep(400)
+        capture("editor-terminal.png")
+
+        // 2) Collapsed terminal + keyboard/completions/token accessory rows.
+        openOverflowItem("Collapse terminal")
+        waitFor("collapsed terminal bar not shown") { nodeExists("terminal_collapsed") }
         runCatching {
             InstrumentationRegistry.getInstrumentation().uiAutomation
                 .executeShellCommand("settings put secure show_ime_with_hard_keyboard 1").close()
         }
-        composeRule.onNodeWithTag("editor_field").performClick()
-        waitFor("accessory row not shown") { nodeExists("editor_accessory") }
+        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(5f, 65f)) }
+        waitFor("editor accessory not shown") { nodeExists("editor_accessory") }
         composeRule.activityRule.scenario.onActivity { activity ->
             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             val target = activity.currentFocus ?: activity.window.decorView
             imm.showSoftInput(target, InputMethodManager.SHOW_FORCED)
         }
-        Thread.sleep(1000)
-        runCatching { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.onNodeWithTag("editor_field").performTextInput("pri")
+        waitFor("completion row did not appear") {
+            runCatching { composeRule.onNodeWithTag("completion_println").fetchSemanticsNode(); true }.getOrDefault(false) ||
+                runCatching { composeRule.onNodeWithTag("completion_println!").fetchSemanticsNode(); true }.getOrDefault(false)
+        }
+        Thread.sleep(900)
         runCatching { composeRule.waitForIdle() }
-        capture("editor-keyboard-open.png")
+        capture("editor-typing.png")
 
-        // Close the keyboard and clear focus before running.
+        // 3) Explorer drawer with the long-press context menu.
         composeRule.activityRule.scenario.onActivity { activity ->
             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
             activity.currentFocus?.clearFocus()
         }
-        Thread.sleep(500)
-        runCatching { composeRule.mainClock.advanceTimeByFrame() }
-        runCatching { composeRule.waitForIdle() }
-
-        composeRule.onNodeWithTag("run_button").performClick()
-        waitFor("run did not finish", 90_000) {
-            val s = UiProbe.current().runStatus
-            s.contains("Finished") || s.contains("failed") || s.contains("Error") || s.contains("Exited")
-        }
-        waitFor("output sheet toggle missing") { nodeExists("output_sheet_toggle") }
-        assertFalse("collapsed output must not show program output", hasText("Hello, Rusty!", substring = true))
-        composeRule.onNodeWithTag("output_sheet_toggle").performClick()
-        waitFor("output sheet did not expand") { hasText("Hello, Rusty!", substring = true) }
+        Thread.sleep(400)
+        composeRule.onNodeWithTag("open_explorer").performClick()
+        waitFor("explorer drawer not shown") { nodeExists("explorer_drawer") }
+        waitFor("explorer file missing") { nodeExists("explorer_item_src/main.rs") }
+        composeRule.onNodeWithTag("explorer_item_src/main.rs").performTouchInput { longClick() }
+        waitFor("explorer context menu not shown") { hasText("Rename") && hasText("Duplicate") && hasText("Copy path") }
         Thread.sleep(300)
         runCatching { composeRule.waitForIdle() }
-        capture("editor-output-expanded.png")
+        capture("editor-explorer.png")
     }
 }
