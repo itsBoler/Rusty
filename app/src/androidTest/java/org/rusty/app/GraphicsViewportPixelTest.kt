@@ -111,7 +111,22 @@ class GraphicsViewportPixelTest {
             if (condition()) return
             Thread.sleep(50)
         }
-        throw AssertionError("$message; probe=${UiProbe.snapshotJson()}")
+        val extra = buildString {
+            append(" menu=").append(nodeExists("graphics_menu"))
+            listOf("graphics_window_minimize", "graphics_window_maximize", "graphics_window_close", "graphics_window_header", "graphics_viewport")
+                .forEach { tag ->
+                    if (nodeExists(tag)) append(" ").append(tag).append("=").append(nodeBounds(tag))
+                }
+        }
+        runCatching {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { bmp ->
+                val dir = File(context.filesDir, "screenshots").apply { mkdirs() }
+                File(dir, "graphics-pixel-failure.png").outputStream().use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            }
+        }
+        throw AssertionError("$message; probe=${UiProbe.snapshotJson()}$extra")
     }
 
     private fun nodeExists(tag: String): Boolean =
@@ -333,6 +348,7 @@ class GraphicsViewportPixelTest {
         waitFor("menu did not open in fullscreen") { nodeExists("graphics_mode_toggle") }
         composeRule.onNodeWithTag("graphics_mode_toggle").performClick()
         waitFor("floating mode not restored") { UiProbe.current().graphicsMode == "floating" }
+        waitFor("graphics menu did not close") { !nodeExists("graphics_menu") }
         awaitViewportPixels("viewport blank after returning to floating mode")
         assertEquals("returning to floating must not restart", starts0, UiProbe.current().graphicsStarts)
 
