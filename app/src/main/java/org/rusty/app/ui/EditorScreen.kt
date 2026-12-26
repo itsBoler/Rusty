@@ -1,9 +1,10 @@
 package org.rusty.app.ui
 
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -12,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.draggable
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +41,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -52,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -70,6 +76,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -78,6 +86,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -99,6 +108,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -106,11 +118,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.rusty.app.GraphicsActivity
 import org.rusty.app.GraphicsExit
 import org.rusty.app.RustyApp
 import org.rusty.app.UiProbe
+import org.json.JSONObject
 import org.rusty.app.compilation.Diagnostic
+import org.rusty.app.graphics.GraphicsScreenshot
+import org.rusty.app.graphics.GraphicsSessionClient
 import org.rusty.app.projects.EditorBufferStore
 import org.rusty.app.projects.EditorDiskWatcher
 import org.rusty.app.projects.EditorLogic
@@ -230,6 +244,7 @@ fun EditorScreen(
     var runStdinLine by remember(project.name) { mutableStateOf("") }
     var lastRunStatus by remember(project.name) { mutableStateOf("") }
     var lastRunOutputLen by remember(project.name) { mutableIntStateOf(0) }
+    val editorFocusRequester = remember { FocusRequester() }
     val vScroll = rememberScrollState()
     val hScroll = rememberScrollState()
     var pendingScroll by remember(project.name) {
@@ -242,31 +257,26 @@ fun EditorScreen(
     val redoStack = remember(project) { mutableStateListOf<TextFieldValue>() }
     val padPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     val bottomReservePx = with(LocalDensity.current) { 8.dp.roundToPx() }
-    var graphicsStartedAt by remember { mutableStateOf(0L) }
-
-    val graphicsLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val fromActivity = result.data?.getStringExtra(GraphicsActivity.EXTRA_OUTCOME)
-        val fromFile = runCatching {
-            File(project.dir, RESULT_FILE).readText().trim().lines().lastOrNull()
-        }.getOrNull()
-        val raw = fromActivity
-            ?: fromFile
-            ?: GraphicsExit.describe(context, graphicsStartedAt)
-            ?: "graphics program crashed (no result)"
-        runner.reportGraphicsOutcome(GraphicsExit.humanize(raw))
+    var graphicsVisible by remember(project.name) { mutableStateOf(false) }
+    var graphicsPhase by remember(project.name) { mutableStateOf(GraphicsPhase.IDLE) }
+    var graphicsError by remember(project.name) { mutableStateOf<String?>(null) }
+    var graphicsOutcome by remember(project.name) { mutableStateOf<String?>(null) }
+    var graphicsProgramPath by remember(project.name) { mutableStateOf<String?>(null) }
+    var graphicsStats by remember(project.name) { mutableStateOf<JSONObject?>(null) }
+    var graphicsNotice by remember(project.name) { mutableStateOf<String?>(null) }
+    var graphicsMode by remember(project.name) { mutableStateOf(workspace.graphicsMode) }
+    var graphicsSplitFraction by remember(project.name) {
+        mutableStateOf(workspace.graphicsSplitFraction.coerceIn(0.18f, 0.82f))
     }
-    LaunchedEffect(graphicsLaunch) {
-        val so = graphicsLaunch ?: return@LaunchedEffect
-        val intent = Intent(context, GraphicsActivity::class.java)
-            .putExtra(GraphicsActivity.EXTRA_PROGRAM, so.absolutePath)
-            .putExtra(GraphicsActivity.EXTRA_PROJECT, project.name)
-            .putExtra(GraphicsActivity.EXTRA_RESULT_PATH, File(project.dir, RESULT_FILE).absolutePath)
-        graphicsStartedAt = System.currentTimeMillis()
-        graphicsLauncher.launch(intent)
-        runner.consumeGraphicsLaunch()
-    }
+    var graphicsButtonX by remember(project.name) { mutableStateOf(workspace.graphicsButtonX) }
+    var graphicsButtonY by remember(project.name) { mutableStateOf(workspace.graphicsButtonY) }
+    var graphicsFpsOverlay by remember(project.name) { mutableStateOf(workspace.graphicsFpsOverlay) }
+    var graphicsOrientationLocked by remember(project.name) { mutableStateOf(workspace.graphicsOrientationLocked) }
+    var graphicsPendingRestart by remember(project.name) { mutableStateOf(false) }
+    var graphicsView by remember { mutableStateOf<SurfaceView?>(null) }
+    var workspaceTopPx by remember { mutableIntStateOf(0) }
+    var workspaceHeightPx by remember { mutableIntStateOf(0) }
+    val graphicsClient = remember(project.name) { GraphicsSessionClient(appContext, project.name) }
 
     fun clearSnapshot() {
         snapshotText = null
@@ -449,6 +459,32 @@ fun EditorScreen(
     }
 
     fun startRun() {
+        if (isGraphics) {
+            if (graphicsVisible && (graphicsPhase == GraphicsPhase.BUILDING || graphicsPhase == GraphicsPhase.RUNNING)) {
+                return
+            }
+            if (!terminalOpen) {
+                terminalOpen = true
+                terminalCollapsed = true
+            }
+            ensureTerminalSession()
+            graphicsVisible = true
+            graphicsPhase = GraphicsPhase.BUILDING
+            graphicsError = null
+            graphicsOutcome = null
+            graphicsStats = null
+            graphicsNotice = null
+            graphicsPendingRestart = false
+            graphicsProgramPath = null
+            val oldOutputLen = output.length
+            runner.runGraphics(project)
+            runObserved = true
+            runStdinLine = ""
+            lastRunStatus = ""
+            lastRunOutputLen = if (runner.output.value.isEmpty()) 0 else runner.output.value.length
+            if (runner.output.value.length != oldOutputLen) lastRunOutputLen = runner.output.value.length
+            return
+        }
         if (!terminalOpen) {
             terminalOpen = true
             terminalCollapsed = false
@@ -456,7 +492,7 @@ fun EditorScreen(
         terminalTab = "terminal"
         ensureTerminalSession()
         val oldOutputLen = output.length
-        if (isGraphics) runner.runGraphics(project) else runner.run(project)
+        runner.run(project)
         runObserved = true
         runStdinLine = ""
         lastRunStatus = ""
@@ -465,7 +501,102 @@ fun EditorScreen(
     }
 
     fun stopRun() {
+        if (isGraphics) {
+            if (graphicsVisible && graphicsPhase == GraphicsPhase.RUNNING) {
+                graphicsPendingRestart = false
+                graphicsClient.stop()
+            }
+            return
+        }
         runner.stop()
+    }
+
+    fun graphicsConfig(programPath: String): GraphicsSessionClient.Config =
+        GraphicsSessionClient.Config(
+            programPath = programPath,
+            resultPath = File(project.dir, RESULT_FILE).absolutePath,
+            statsPath = File(appContext.filesDir, "mcp/gfx/visible-${project.name}.json").absolutePath,
+            outputPath = File(appContext.filesDir, "mcp/gfx/visible-${project.name}.out").absolutePath,
+            windowMs = 3000,
+        )
+
+    fun startGraphicsProgram(programPath: String) {
+        graphicsProgramPath = programPath
+        graphicsError = null
+        graphicsOutcome = null
+        graphicsStats = null
+        graphicsNotice = null
+        graphicsPhase = GraphicsPhase.BUILDING
+        ensureTerminalSession()
+        graphicsClient.start(graphicsConfig(programPath))
+    }
+
+    fun finishGraphicsOutcome(rawOutcome: String) {
+        val human = GraphicsExit.humanize(rawOutcome)
+        if (graphicsPendingRestart) {
+            graphicsPendingRestart = false
+            val path = graphicsProgramPath
+            if (path != null) {
+                graphicsError = null
+                graphicsOutcome = null
+                graphicsStats = null
+                graphicsPhase = GraphicsPhase.RUNNING
+                graphicsClient.restart(graphicsConfig(path))
+            } else {
+                graphicsPhase = GraphicsPhase.STOPPED
+                graphicsOutcome = human
+                runner.reportGraphicsOutcome(human)
+            }
+            return
+        }
+        val crashed = isGraphicsCrashOutcome(rawOutcome)
+        graphicsOutcome = human
+        graphicsError = if (crashed) human else null
+        graphicsPhase = if (crashed) GraphicsPhase.CRASHED else GraphicsPhase.STOPPED
+        runner.reportGraphicsOutcome(human)
+    }
+
+    fun restartGraphicsProgram() {
+        val path = graphicsProgramPath ?: return
+        if (graphicsPhase == GraphicsPhase.RUNNING) {
+            graphicsPendingRestart = true
+            graphicsClient.stop()
+            return
+        }
+        if (graphicsPhase != GraphicsPhase.STOPPED && graphicsPhase != GraphicsPhase.CRASHED) return
+        if (!runner.beginGraphicsReplay(project)) {
+            graphicsNotice = "Project busy — stop it first"
+            return
+        }
+        graphicsPendingRestart = false
+        graphicsError = null
+        graphicsOutcome = null
+        graphicsStats = null
+        graphicsNotice = null
+        graphicsPhase = GraphicsPhase.RUNNING
+        ensureTerminalSession()?.appendOutput("\r\n--- graphics restart ---\r\n")
+        graphicsClient.restart(graphicsConfig(path))
+    }
+
+    fun takeGraphicsScreenshot() {
+        val view = graphicsView
+        if (view == null || !view.isAttachedToWindow) {
+            graphicsNotice = "Screenshot unavailable"
+            return
+        }
+        GraphicsScreenshot.capture(appContext, view, project.name) { saved ->
+            graphicsNotice = if (saved != null) "Screenshot saved: $saved" else "Screenshot failed"
+        }
+    }
+
+    fun openTerminalForGraphicsError() {
+        if (graphicsMode == "fullscreen") graphicsMode = "split"
+        terminalOpen = true
+        terminalCollapsed = false
+        terminalMaximized = false
+        terminalTab = "terminal"
+        if (terminalFraction < 0.3f) terminalFraction = 0.42f
+        ensureTerminalSession()
     }
 
     fun workspaceSnapshot(): WorkspaceState {
@@ -490,6 +621,12 @@ fun EditorScreen(
             wordWrap = wordWrap,
             fontSize = fontSize,
             aiLogSeenLen = aiSeenLen,
+            graphicsMode = graphicsMode,
+            graphicsSplitFraction = graphicsSplitFraction,
+            graphicsButtonX = graphicsButtonX,
+            graphicsButtonY = graphicsButtonY,
+            graphicsFpsOverlay = graphicsFpsOverlay,
+            graphicsOrientationLocked = graphicsOrientationLocked,
         )
     }
 
@@ -498,6 +635,10 @@ fun EditorScreen(
     }
 
     fun leaveProject() {
+        if (graphicsVisible) {
+            graphicsPendingRestart = false
+            graphicsClient.release()
+        }
         persistWorkspace()
         EditorBufferStore.clear()
         onBack()
@@ -517,6 +658,68 @@ fun EditorScreen(
             clearHistory()
             followCaret = true
         }
+    }
+
+    DisposableEffect(graphicsClient) {
+        graphicsClient.onStarted = {
+            graphicsError = null
+            graphicsPhase = GraphicsPhase.RUNNING
+            runner.markGraphicsRunning()
+        }
+        graphicsClient.onOutcome = { raw -> finishGraphicsOutcome(raw) }
+        graphicsClient.onOutput = { text -> ensureTerminalSession()?.appendOutput(text) }
+        graphicsClient.onStats = { stats -> graphicsStats = stats }
+        graphicsClient.onSurfaceRestored = {
+            if (graphicsPhase == GraphicsPhase.RUNNING || graphicsPhase == GraphicsPhase.BUILDING) {
+                graphicsPendingRestart = true
+                graphicsClient.stop()
+            }
+        }
+        onDispose {
+            graphicsClient.onStarted = null
+            graphicsClient.onOutcome = null
+            graphicsClient.onOutput = null
+            graphicsClient.onStats = null
+            graphicsClient.onSurfaceRestored = null
+            graphicsClient.release()
+            runner.onEditorClosed()
+        }
+    }
+
+    LaunchedEffect(graphicsLaunch, isGraphics) {
+        val so = graphicsLaunch ?: return@LaunchedEffect
+        if (!isGraphics) {
+            runner.consumeGraphicsLaunch()
+            return@LaunchedEffect
+        }
+        graphicsVisible = true
+        runner.consumeGraphicsLaunch()
+        startGraphicsProgram(so.absolutePath)
+    }
+
+    // Surface build/startup failures for a graphics Run surface as Crashed instead of
+    // leaving the viewport stuck in Building.
+    LaunchedEffect(status, graphicsVisible, graphicsPhase, graphicsProgramPath, isGraphics) {
+        if (!isGraphics || !graphicsVisible) return@LaunchedEffect
+        if (graphicsPhase == GraphicsPhase.BUILDING && graphicsProgramPath == null) {
+            delay(350)
+            if (graphicsPhase == GraphicsPhase.BUILDING && graphicsProgramPath == null) {
+                val s = runner.status.value
+                if (s.startsWith("Compile failed") || s.startsWith("Error") ||
+                    s.startsWith("Failed") || s.startsWith("Toolchain not installed") ||
+                    s.startsWith("Project busy") || s.startsWith("No library")) {
+                    graphicsPhase = GraphicsPhase.CRASHED
+                    graphicsError = s
+                    graphicsOutcome = s
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(graphicsNotice) {
+        val shown = graphicsNotice ?: return@LaunchedEffect
+        delay(3200)
+        if (graphicsNotice == shown) graphicsNotice = null
     }
 
     val onEditorValueChange: (TextFieldValue) -> Unit = remember(project) {
@@ -648,7 +851,7 @@ fun EditorScreen(
     SideEffect {
         val s = terminalSession
         s?.inputInterceptor = { codePoint, ctrl ->
-            val running = status == "Running" || status.startsWith("Running ")
+            val running = !isGraphics && (status == "Running" || status.startsWith("Running "))
             if (!running) {
                 false
             } else {
@@ -730,6 +933,8 @@ fun EditorScreen(
         editor.selection, vScroll.value, hScroll.value, openTabs, currentPath, tabStates,
         expandedFolders, terminalOpen, terminalCollapsed, terminalFraction, terminalMaximized,
         terminalTab, wordWrap, fontSize, aiSeenLen,
+        graphicsMode, graphicsSplitFraction, graphicsButtonX, graphicsButtonY,
+        graphicsFpsOverlay, graphicsOrientationLocked,
     ) {
         delay(250)
         persistWorkspace()
@@ -809,6 +1014,7 @@ fun EditorScreen(
         }
     }
 
+    val graphicsFullscreen = graphicsVisible && graphicsMode == "fullscreen"
     BackHandler(enabled = true) {
         when {
             topMenu -> topMenu = false
@@ -824,6 +1030,10 @@ fun EditorScreen(
                 terminalFocused = false
                 terminalSession?.setCtrl(false)
                 terminalCtrl = false
+            }
+            graphicsFullscreen -> {
+                graphicsMode = "split"
+                graphicsNotice = null
             }
             terminalMaximized -> terminalMaximized = false
             else -> leaveProject()
@@ -852,6 +1062,70 @@ fun EditorScreen(
     val showTerminalAccessory = terminalOpen && !terminalCollapsed && terminalFocused && terminalTab == "terminal"
     val showEditorAccessory = !showTerminalAccessory && (imeOpen || editorFocused)
 
+    // Fullscreen graphics hides system bars + fits content to the whole display; split
+    // mode restores the normal app chrome. The SurfaceView stays mounted in both modes.
+    val activity = context as? Activity
+    LaunchedEffect(graphicsFullscreen, isResumed) {
+        val act = activity ?: return@LaunchedEffect
+        if (graphicsFullscreen) {
+            if (!isResumed) return@LaunchedEffect
+            WindowCompat.setDecorFitsSystemWindows(act.window, false)
+            val controller = WindowInsetsControllerCompat(act.window, act.window.decorView)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            restoreSystemChrome(act)
+        }
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.let { restoreSystemChrome(it) }
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    LaunchedEffect(graphicsVisible, graphicsOrientationLocked) {
+        val act = activity ?: return@LaunchedEffect
+        if (graphicsVisible) {
+            act.requestedOrientation = if (graphicsOrientationLocked) {
+                ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
+    // Any drawer/menu/dialog/maximized pane/viewport that covers the editor dismisses the
+    // platform selection handles + text-action popups; the same focus is restored
+    // when the covering layer closes so the caret/selection returns.
+    val editorCovered = drawerOpen || topMenu || fileMenu || terminalMaximized ||
+        showNewFile || showRename || confirmDelete || graphicsFullscreen
+    var restoreEditorFocus by remember { mutableStateOf(false) }
+    val editorSelectionColors = if (editorCovered) {
+        TextSelectionColors(
+            handleColor = Color.Transparent,
+            backgroundColor = RustyPalette.Rust.copy(alpha = 0.16f),
+        )
+    } else {
+        TextSelectionColors(
+            handleColor = RustyPalette.Rust,
+            backgroundColor = RustyPalette.Rust.copy(alpha = 0.35f),
+        )
+    }
+    LaunchedEffect(editorCovered) {
+        if (editorCovered) {
+            if (editorFocused) {
+                restoreEditorFocus = true
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+                editorFocused = false
+            }
+        } else if (restoreEditorFocus) {
+            restoreEditorFocus = false
+            if (!terminalFocused) runCatching { editorFocusRequester.requestFocus() }
+        }
+    }
+
+    CompositionLocalProvider(LocalTextSelectionColors provides editorSelectionColors) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
             EditorTopBar(
@@ -861,7 +1135,11 @@ fun EditorScreen(
                 topMenuOpen = topMenu,
                 onMenuOpen = { topMenu = true },
                 onMenuDismiss = { topMenu = false },
-                onDrawerOpen = { drawerOpen = true },
+                onDrawerOpen = {
+                    topMenu = false
+                    fileMenu = false
+                    drawerOpen = true
+                },
                 onSave = { saveCurrent() },
                 onRun = { startRun() },
                 onStop = { stopRun() },
@@ -933,16 +1211,32 @@ fun EditorScreen(
                 },
                 onSaveHint = { saveCurrent() },
             )
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .onGloballyPositioned { coords ->
+                        workspaceTopPx = coords.positionInRoot().y.toInt()
+                        workspaceHeightPx = coords.size.height
+                    },
+            ) {
                 val density2 = LocalDensity.current
                 val workspaceHeight = maxHeight
-                val dragRange = with(density2) { workspaceHeight.toPx().coerceAtLeast(1f) }
+                val graphicsSplitVisible = graphicsVisible && graphicsMode == "split"
+                val viewportReserve = if (graphicsSplitVisible) {
+                    workspaceHeight * graphicsSplitFraction + 16.dp
+                } else {
+                    0.dp
+                }
+                val availableHeight = (workspaceHeight - viewportReserve).coerceAtLeast(1.dp)
+                val dragRange = with(density2) { availableHeight.toPx().coerceAtLeast(1f) }
                 val currentDragRange = rememberUpdatedState(dragRange)
                 val dragState = rememberDraggableState { delta ->
                     terminalFraction = (terminalFraction - delta / currentDragRange.value)
                         .coerceIn(MIN_TERMINAL_FRACTION, MAX_TERMINAL_FRACTION)
                 }
                 Column(Modifier.fillMaxSize()) {
+                    if (viewportReserve > 0.dp) Spacer(Modifier.height(viewportReserve))
                     if (!(terminalOpen && terminalMaximized)) {
                         Box(Modifier.fillMaxWidth().weight(1f)) {
                             EditorViewport(
@@ -967,6 +1261,7 @@ fun EditorScreen(
                                 onViewportWidth = { viewportWidth = it },
                                 onViewportHeight = { viewportHeight = it },
                                 bottomInset = 0.dp,
+                                focusRequester = editorFocusRequester,
                             )
                             if (notice.isNotEmpty()) {
                                 Surface(
@@ -1013,9 +1308,12 @@ fun EditorScreen(
                             )
                         } else {
                             val panelHeight = if (terminalMaximized) {
-                                workspaceHeight
+                                availableHeight
                             } else {
-                                (workspaceHeight * terminalFraction).coerceAtLeast(120.dp)
+                                (availableHeight * terminalFraction).coerceIn(
+                                    minOf(120.dp, availableHeight),
+                                    availableHeight,
+                                )
                             }
                             TerminalExpandedPanel(
                                 modifier = Modifier.height(panelHeight),
@@ -1100,7 +1398,7 @@ fun EditorScreen(
                         session?.setCtrl(terminalCtrl)
                     },
                     onCtrlC = {
-                        if (status == "Running" || status.startsWith("Running ")) stopRun()
+                        if (!isGraphics && (status == "Running" || status.startsWith("Running "))) stopRun()
                         else session?.sendCtrlC()
                     },
                     onLeft = { session?.sendArrow('D') },
@@ -1125,6 +1423,86 @@ fun EditorScreen(
                         insertReplacement(wordStart, cursor, word, word.length)
                     },
                 )
+            }
+        }
+
+        if (graphicsVisible) {
+            val workspaceTopDp = with(density) { workspaceTopPx.toDp() }
+            val workspaceHeightDp = with(density) { workspaceHeightPx.toDp() }
+            val splitHeight = (workspaceHeightDp * graphicsSplitFraction).coerceAtLeast(1.dp)
+            val viewportModifier = if (graphicsFullscreen) {
+                Modifier.fillMaxSize().zIndex(2f)
+            } else {
+                Modifier
+                    .offset(y = workspaceTopDp)
+                    .fillMaxWidth()
+                    .height(splitHeight)
+                    .zIndex(2f)
+            }
+            GraphicsViewportPanel(
+                modifier = viewportModifier,
+                phase = graphicsPhase,
+                statusDetail = when {
+                    graphicsPhase != GraphicsPhase.BUILDING -> null
+                    graphicsProgramPath == null -> status.ifBlank { "Preparing graphics…" }
+                    else -> "Starting graphics…"
+                },
+                errorMessage = graphicsError,
+                outcome = graphicsOutcome,
+                stats = graphicsStats,
+                fpsOverlay = graphicsFpsOverlay,
+                fullscreen = graphicsFullscreen,
+                buttonX = graphicsButtonX,
+                buttonY = graphicsButtonY,
+                orientationLocked = graphicsOrientationLocked,
+                canRestart = graphicsProgramPath != null,
+                notice = graphicsNotice,
+                onButtonMoved = { x, y ->
+                    graphicsButtonX = x
+                    graphicsButtonY = y
+                },
+                onStop = { stopRun() },
+                onRestart = { restartGraphicsProgram() },
+                onScreenshot = { takeGraphicsScreenshot() },
+                onToggleFps = { graphicsFpsOverlay = !graphicsFpsOverlay },
+                onToggleOrientation = { graphicsOrientationLocked = !graphicsOrientationLocked },
+                onToggleMode = {
+                    graphicsMode = if (graphicsMode == "fullscreen") "split" else "fullscreen"
+                    graphicsNotice = null
+                },
+                onOpenTerminal = { openTerminalForGraphicsError() },
+                onSurfaceAvailable = { surface, w, h -> graphicsClient.onSurfaceAvailable(surface, w, h) },
+                onSurfaceChanged = { w, h -> graphicsClient.onSurfaceChanged(w, h) },
+                onSurfaceDestroyed = { graphicsClient.onSurfaceDestroyed() },
+                onSurfaceViewReady = { view -> graphicsView = view },
+            )
+            if (!graphicsFullscreen) {
+                Box(
+                    modifier = Modifier
+                        .offset(y = workspaceTopDp + splitHeight)
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .zIndex(3f)
+                        .background(RustyPalette.Surface)
+                        .testTag("graphics_divider")
+                        .pointerInput(workspaceHeightPx) {
+                            detectDragGestures { change, drag ->
+                                change.consume()
+                                val px = workspaceHeightPx.coerceAtLeast(1)
+                                graphicsSplitFraction = (graphicsSplitFraction + drag.y / px)
+                                    .coerceIn(0.18f, 0.82f)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(44.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.outline),
+                    )
+                }
             }
         }
 
@@ -1226,6 +1604,7 @@ fun EditorScreen(
                     .zIndex(5f),
             )
         }
+    }
     }
 
     // --- Top-bar dialogs (explorer has the richer menu) -----------------------------
@@ -1335,6 +1714,24 @@ fun EditorScreen(
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+private fun isGraphicsCrashOutcome(raw: String): Boolean {
+    val text = raw.trim()
+    return text.startsWith("program panicked") ||
+        text.startsWith("program crashed") ||
+        text.startsWith("wgpu init failed") ||
+        text.startsWith("failed") ||
+        text.startsWith("program not responding") ||
+        text.startsWith("no host window")
+}
+
+private fun restoreSystemChrome(activity: Activity) {
+    runCatching {
+        val controller = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+        controller.show(WindowInsetsCompat.Type.systemBars())
+        WindowCompat.setDecorFitsSystemWindows(activity.window, true)
     }
 }
 
@@ -1610,6 +2007,7 @@ private fun EditorViewport(
     onViewportWidth: (Int) -> Unit,
     onViewportHeight: (Int) -> Unit,
     bottomInset: Dp,
+    focusRequester: FocusRequester,
 ) {
     val codeStyle = MaterialTheme.typography.bodySmall.copy(
         fontFamily = FontFamily.Monospace,
@@ -1722,6 +2120,7 @@ private fun EditorViewport(
                         modifier = Modifier
                             .then(if (wordWrap) Modifier.fillMaxWidth() else Modifier)
                             .padding(padDp)
+                            .focusRequester(focusRequester)
                             .testTag("editor_field")
                             .onFocusChanged { onFocusChanged(it.isFocused) },
                     )
