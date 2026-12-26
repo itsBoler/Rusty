@@ -79,6 +79,9 @@ class GraphicsViewportPixelTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
+        // Suppress Android's one-time "Viewing full screen" immersive confirmation,
+        // which otherwise dims the app and overlays the screenshot after rotation.
+        runCatching { automation.executeShellCommand("settings put secure immersive_mode_confirmations confirmed").close() }
         runCatching {
             automation.executeShellCommand("pm grant org.rusty.app android.permission.POST_NOTIFICATIONS").close()
         }
