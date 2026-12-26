@@ -205,6 +205,11 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Termux terminal emulator + view (Phase 3b choice): real PTY shell via libtermux.so.
+    implementation("com.github.termux.termux-app:terminal-view:v0.118.3") {
+        exclude(group = "androidx.annotation", module = "annotation")
+    }
+    implementation("com.github.termux.termux-app:terminal-emulator:v0.118.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

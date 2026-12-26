@@ -17,6 +17,7 @@ import org.rusty.app.diagnostics.AppDiagnostics
 import org.rusty.app.mcp.McpJobManager
 import org.rusty.app.mcp.McpM3Tools
 import org.rusty.app.mcp.McpToolException
+import org.rusty.app.mcp.McpTokenStore
 import org.rusty.app.mcp.McpTools
 import org.rusty.app.projects.ProjectManager
 
@@ -117,9 +118,9 @@ class M3aIntegrationTest {
         assertEquals(direct.getString("cacheKeyDerived"), cache.getString("cacheKeyDerived"))
         assertEquals(direct.getLong("cacheSizeBytes"), cache.getLong("cacheSizeBytes"))
         val settings = tools.callTool("get_settings", JSONObject()).structured
-        val token = domain.projects.projectsDir.parentFile?.let { File(it, "rusty/mcp/token") }
-        val tokenText = if (token?.isFile == true) token.readText().trim() else ""
-        assertFalse(settings.toString().contains(tokenText))
+        val token = McpTokenStore.tokenFile(context)
+        val tokenText = if (token.isFile) token.readText().trim() else ""
+        assertFalse(tokenText.isNotEmpty() && settings.toString().contains(tokenText))
         assertTrue(tools.callTool("get_toolchain_info", JSONObject()).structured.has("installed"))
     }
 

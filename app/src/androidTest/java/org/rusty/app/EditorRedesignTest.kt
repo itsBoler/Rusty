@@ -3,11 +3,16 @@ package org.rusty.app
 import android.content.Context
 import android.os.PowerManager
 import android.view.WindowManager
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -20,7 +25,7 @@ import org.junit.runner.RunWith
 import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.projects.ProjectManager
 
-/** Editor chrome behavior: tabs, keyboard accessory row, undo/redo, word wrap and output sheet. */
+/** Editor workspace comfort: chrome, tabs, accessory row, terminal panel, drawer and persistence. */
 @RunWith(AndroidJUnit4::class)
 class EditorRedesignTest {
     @get:Rule
@@ -44,9 +49,7 @@ class EditorRedesignTest {
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
         runCatching {
-            automation.executeShellCommand(
-                "pm grant org.rusty.app android.permission.POST_NOTIFICATIONS",
-            ).close()
+            automation.executeShellCommand("pm grant org.rusty.app android.permission.POST_NOTIFICATIONS").close()
         }
         @Suppress("DEPRECATION")
         wakeLock = context.getSystemService(PowerManager::class.java)
@@ -60,6 +63,8 @@ class EditorRedesignTest {
         wakeLock = null
         for (name in created.reversed()) {
             manager.list().firstOrNull { it.name == name }?.let { runCatching { manager.delete(it) } }
+            (context.applicationContext as RustyApp).domain.terminalSessions.close(name)
+            (context.applicationContext as RustyApp).domain.workspace.clear(name)
         }
     }
 
@@ -67,8 +72,8 @@ class EditorRedesignTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
-        if (!composeRule.activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         }
         runCatching { composeRule.waitForIdle() }
     }
@@ -90,8 +95,7 @@ class EditorRedesignTest {
 
     private fun hasText(text: String, substring: Boolean = false): Boolean =
         runCatching {
-            composeRule.onNodeWithText(text, substring = substring, useUnmergedTree = true)
-                .fetchSemanticsNode()
+            composeRule.onNodeWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNode()
             true
         }.getOrDefault(false)
 
@@ -100,27 +104,45 @@ class EditorRedesignTest {
         return runCatching { node.config[SemanticsProperties.EditableText].text }.getOrDefault("")
     }
 
-    @Test
-    fun chromeTabsAccessoryUndoRedoWordWrapAndSheet() {
-        val name = "editor_redesign_${System.currentTimeMillis()}"
-        val p = manager.create(name, ProjectManager.Template.TerminalHello)
-        created += p.name
-        val original = "fn main() {\n    println!(\"EDITOR_CHROME\");\n}\n"
-        manager.writeFile(p, "src/main.rs", original)
+    private fun openProject(name: String) {
         waitFor("home not composed") { UiProbe.current().screen == "home" }
         waitFor("project not listed") { nodeExists("open_project_$name") }
         composeRule.onNodeWithTag("open_project_$name").performClick()
         waitFor("editor did not open") { UiProbe.current().editorProject == name }
         waitFor("editor viewport not composed") { nodeExists("editor_viewport") }
+    }
 
-        assertTrue(nodeExists("back_button"))
+    private fun leaveProject() {
+        composeRule.onNodeWithTag("open_explorer").performClick()
+        waitFor("explorer drawer not shown") { nodeExists("explorer_drawer") }
+        composeRule.onNodeWithTag("all_projects_button").performClick()
+        waitFor("did not return home") { UiProbe.current().screen == "home" }
+    }
+
+    private fun openOverflowItem(label: String) {
+        composeRule.onNodeWithTag("editor_overflow").performClick()
+        waitFor("overflow item $label missing") { hasText(label) }
+        composeRule.onNodeWithText(label).performClick()
+    }
+
+    @Test
+    fun chromeTabsAccessoryUndoRedoWordWrapAndTerminal() {
+        val name = "editor_redesign_${System.currentTimeMillis()}"
+        val p = manager.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        val original = "fn main() {\n    println!(\"EDITOR_CHROME\");\n}\n"
+        manager.writeFile(p, "src/main.rs", original)
+        openProject(name)
+
+        assertTrue(nodeExists("open_explorer"))
         assertTrue(nodeExists("save_button"))
         assertTrue(nodeExists("run_button"))
         assertTrue(nodeExists("editor_overflow"))
-        assertTrue(nodeExists("output_sheet_toggle"))
         assertTrue(nodeExists("file_tab_src/main.rs"))
         assertTrue(nodeExists("file_tab_Cargo.toml"))
         assertFalse("accessory row hidden while keyboard is closed", nodeExists("editor_accessory"))
+        assertFalse("terminal starts closed on a fresh project", nodeExists("terminal_panel"))
+        assertFalse(nodeExists("terminal_collapsed"))
 
         composeRule.onNodeWithTag("editor_field").performClick()
         waitFor("accessory row not shown when editing") { nodeExists("editor_accessory") }
@@ -133,23 +155,85 @@ class EditorRedesignTest {
         waitFor("snippet did not make buffer dirty") {
             UiProbe.current().dirty && editorText().length == original.length + 3
         }
+        assertTrue(hasText("● unsaved · Save"))
         val afterSnippet = editorText()
         composeRule.onNodeWithTag("accessory_undo").performClick()
         waitFor("undo did not restore text") { editorText() == original }
         composeRule.onNodeWithTag("accessory_redo").performClick()
         waitFor("redo did not reapply edit") { editorText() == afterSnippet }
 
-        composeRule.onNodeWithTag("editor_overflow").performClick()
-        waitFor("overflow menu not shown") { hasText("Word wrap: Off") }
-        composeRule.onNodeWithText("Word wrap: Off").performClick()
+        openOverflowItem("Word wrap: Off")
         composeRule.onNodeWithTag("editor_overflow").performClick()
         waitFor("word wrap toggle did not update") { hasText("Word wrap: On") }
         composeRule.onNodeWithText("Word wrap: On").performClick()
 
-        composeRule.onNodeWithTag("output_sheet_toggle").performClick()
-        waitFor("expanded output menu not shown") { nodeExists("output_menu") }
-        assertTrue(nodeExists("output_sheet_toggle"))
-        composeRule.onNodeWithTag("output_sheet_toggle").performClick()
-        waitFor("output sheet did not collapse") { !nodeExists("output_menu") }
+        openOverflowItem("Open terminal")
+        waitFor("terminal panel not shown") { nodeExists("terminal_panel") }
+        assertTrue(nodeExists("terminal_tab_terminal"))
+        assertTrue(nodeExists("terminal_tab_ai_log"))
+        assertTrue(nodeExists("terminal_copy"))
+        assertTrue(nodeExists("terminal_clear"))
+        assertTrue(nodeExists("terminal_maximize"))
+        waitFor("terminal view not attached") { nodeExists("terminal_view") }
+
+        // AI log tab is read-only and selecting it does not close the terminal.
+        composeRule.onNodeWithTag("terminal_tab_ai_log").performClick()
+        waitFor("AI log tab not shown") { nodeExists("ai_log_view") }
+        composeRule.onNodeWithTag("terminal_tab_terminal").performClick()
+        waitFor("terminal tab not restored") { nodeExists("terminal_view") }
+
+        // Maximize hides the editor; system Back restores it instead of leaving the project.
+        composeRule.onNodeWithTag("terminal_maximize").performClick()
+        waitFor("editor should be hidden while terminal is maximized") { !nodeExists("editor_field") }
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("back should restore editor from maximized terminal") { nodeExists("editor_field") }
+        assertTrue("still inside project after unmaximize", UiProbe.current().editorProject == name)
+    }
+
+    @Test
+    fun collapsedTerminalCompletionsAndWorkspacePersistence() {
+        val name = "editor_persist_${System.currentTimeMillis()}"
+        val p = manager.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        manager.writeFile(p, "src/main.rs", "fn main() {\n    println!(\"PERSIST\");\n}\n")
+        manager.writeFile(p, "src/extra.rs", "fn extra() { println!(\"x\"); }\n")
+        openProject(name)
+
+        openOverflowItem("Open terminal")
+        waitFor("terminal panel not shown") { nodeExists("terminal_panel") }
+        waitFor("terminal view not attached") { nodeExists("terminal_view") }
+
+        // Collapse the terminal: status line remains, editor stays visible.
+        openOverflowItem("Collapse terminal")
+        waitFor("collapsed terminal bar not shown") { nodeExists("terminal_collapsed") }
+        assertTrue(nodeExists("editor_field"))
+        assertTrue(hasText("Terminal ·", substring = true))
+
+        // Open a second file via the file dropdown; it becomes an open tab.
+        composeRule.onNodeWithTag("file_dropdown").performClick()
+        waitFor("file menu missing extra.rs") { nodeExists("file_item_src/extra.rs") }
+        composeRule.onNodeWithTag("file_item_src/extra.rs").performClick()
+        waitFor("extra.rs did not open") { UiProbe.current().editorFile == "src/extra.rs" }
+        assertTrue(nodeExists("file_tab_src/extra.rs"))
+
+        // Typing a partial identifier shows the completions row above the token row.
+        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(30f, 24f)) }
+        waitFor("editor accessory not shown") { nodeExists("editor_accessory") }
+        composeRule.onNodeWithTag("editor_field").performTextInput("pri")
+        waitFor("completion row did not appear") { nodeExists("completion_println") }
+
+        // Leave and reopen: open tabs, active tab and collapsed terminal state persist.
+        leaveProject()
+        openProject(name)
+        waitFor("active tab not restored") { UiProbe.current().editorFile == "src/extra.rs" }
+        assertTrue(nodeExists("file_tab_src/extra.rs"))
+        assertTrue(nodeExists("terminal_collapsed"))
+
+        // Drawer closes on Back, not leaving the project.
+        composeRule.onNodeWithTag("open_explorer").performClick()
+        waitFor("explorer drawer not shown") { nodeExists("explorer_drawer") }
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("back should close drawer") { !nodeExists("explorer_drawer") }
+        assertTrue(UiProbe.current().editorProject == name)
     }
 }

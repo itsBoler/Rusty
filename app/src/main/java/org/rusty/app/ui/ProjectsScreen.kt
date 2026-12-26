@@ -1,5 +1,6 @@
 package org.rusty.app.ui
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,11 +55,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.RustyApp
+import org.rusty.app.StorageState
 import org.rusty.app.UiProbe
 import org.rusty.app.benchmark.ColdStartRecorder
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.projects.ProjectImporter
 import org.rusty.app.projects.ProjectManager
+import org.rusty.app.storage.StorageAccess
 import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUpState
 
@@ -79,6 +83,8 @@ fun ProjectsScreen(
     onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val domain = (context.applicationContext as RustyApp).domain
+    val storage by domain.storage.collectAsState()
     val scope = rememberCoroutineScope()
     var projects by remember { mutableStateOf<List<ProjectManager.Project>>(emptyList()) }
     var recent by remember { mutableStateOf<List<ProjectManager.Project>>(emptyList()) }
@@ -153,6 +159,29 @@ fun ProjectsScreen(
         }
     }
 
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        scope.launch {
+            withContext(Dispatchers.IO) { domain.refreshStorage() }
+            reload()
+        }
+    }
+    val storageSettingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        scope.launch {
+            withContext(Dispatchers.IO) { domain.refreshStorage() }
+            reload()
+        }
+    }
+    LaunchedEffect(isResumed) {
+        if (isResumed && !domain.storage.value.external) {
+            val state = withContext(Dispatchers.IO) { domain.refreshStorage() }
+            if (state.external) reload()
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         RustyTopBar(title = "Rusty", subtitle = "Projects", showAi = true)
         Row(
@@ -196,6 +225,34 @@ fun ProjectsScreen(
                         onClick = { importLauncher.launch(null) },
                         modifier = Modifier.heightIn(min = 40.dp),
                     ) { Text("Import project", maxLines = 1) }
+                }
+            }
+            if (!storage.external || storage.migrated.isNotEmpty() || storage.error != null) {
+                item(key = "storage") {
+                StorageCard(
+                    state = storage,
+                    label = StorageAccess.permissionLabel(context),
+                    onGrant = {
+                        val intent = StorageAccess.permissionIntent(context)
+                        if (intent != null) {
+                            runCatching { storageSettingsLauncher.launch(intent) }
+                                .onFailure {
+                                    runCatching {
+                                        storageSettingsLauncher.launch(
+                                            Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                                        )
+                                    }
+                                }
+                        } else if (StorageAccess.needsLegacyPermission(context)) {
+                            storagePermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        } else {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { domain.refreshStorage() }
+                                reload()
+                            }
+                        }
+                    },
+                )
                 }
             }
             if (showNew) {
@@ -345,6 +402,8 @@ fun ProjectsScreen(
                     deleteTarget = null
                     scope.launch {
                         withContext(Dispatchers.IO) { runCatching { manager.delete(target) } }
+                        domain.terminalSessions.close(target.name)
+                        domain.workspace.clear(target.name)
                         reload()
                     }
                 }) { Text("Delete") }
@@ -423,6 +482,52 @@ fun ProjectsScreen(
                 TextButton(enabled = !importing, onClick = { importUri = null }) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun StorageCard(
+    state: StorageState,
+    label: String,
+    onGrant: () -> Unit,
+) {
+    RustyCard(Modifier.testTag("storage_card")) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            RustySectionTitle("Project storage")
+            Text(
+                if (state.external) state.path else "Projects stay app-private until shared storage is allowed.",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!state.external) {
+                Text(
+                    state.error ?: "Sources live in /storage/emulated/0/Rusty/project. " +
+                        "target/, caches and the toolchain always stay app-private.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onGrant,
+                        modifier = Modifier.heightIn(min = 40.dp).testTag("storage_grant_button"),
+                    ) { Text(label, maxLines = 1) }
+                    if (state.granted) {
+                        TextButton(onClick = onGrant) { Text("Retry", maxLines = 1) }
+                    }
+                }
+            } else if (state.migrated.isNotEmpty()) {
+                Text(
+                    "Migrated ${state.migrated.size} project(s) from app storage; originals kept until you confirm.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

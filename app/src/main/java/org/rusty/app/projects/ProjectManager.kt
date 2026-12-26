@@ -12,10 +12,19 @@ import java.nio.file.Files
  * uses the graphics wrapper macro and its `Cargo.toml` depends on the Rusty SDK with
  * the `wgpu` feature. `autobins = false` stops cargo treating `src/main.rs` as a binary.
  */
-class ProjectManager(private val baseDir: File) {
+class ProjectManager(baseDir: File) {
+
+    @Volatile
+    private var base: File = baseDir
 
     /** The directory holding all projects (used by the importer). */
-    val projectsDir: File get() = baseDir
+    val projectsDir: File get() = base
+
+    /** Switch the active project root after shared-storage migration/permission grant. */
+    @Synchronized
+    fun switchBaseDir(dir: File) {
+        base = dir
+    }
 
     enum class Kind { Terminal, Graphics }
 
@@ -43,7 +52,7 @@ class ProjectManager(private val baseDir: File) {
     }
 
     fun list(): List<Project> =
-        baseDir.listFiles()
+        base.listFiles()
             ?.filter { it.isDirectory }
             ?.map { Project(it.name, it) }
             ?.filter { it.cargoToml.isFile }
@@ -52,7 +61,7 @@ class ProjectManager(private val baseDir: File) {
 
     fun create(name: String, template: Template = Template.TerminalHello, sdkDir: File? = null): Project {
         val sanitized = sanitize(name)
-        val dir = File(baseDir, sanitized)
+        val dir = File(base, sanitized)
         require(!dir.exists()) { "Project \"$sanitized\" already exists" }
         File(dir, "src").mkdirs()
         if (template.graphics) {
@@ -88,7 +97,7 @@ class ProjectManager(private val baseDir: File) {
 
     data class Recent(val name: String, val at: Long)
 
-    private fun recentFile(): File = File(baseDir, ".rusty-recent.tsv")
+    private fun recentFile(): File = File(base, ".rusty-recent.tsv")
 
     private fun readRecent(): MutableMap<String, Long> {
         val file = recentFile()
@@ -135,7 +144,7 @@ class ProjectManager(private val baseDir: File) {
     /** Rename a project directory and keep its recent timestamp under the new name. */
     fun renameProject(project: Project, newName: String): Project {
         val sanitized = sanitize(newName)
-        val dir = File(baseDir, sanitized)
+        val dir = File(base, sanitized)
         require(!dir.exists()) { "Project \"$sanitized\" already exists" }
         require(project.dir.renameTo(dir)) { "Rename failed" }
         val map = readRecent()
@@ -251,6 +260,148 @@ class ProjectManager(private val baseDir: File) {
         require(!isProtected(rel)) { "Cannot delete $rel" }
         val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
         require(file.isFile && file.delete()) { "Delete failed: $rel" }
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Explorer tree and general project-path operations (UI only; MCP keeps its stricter
+    // editable-file contract above).
+    // ---------------------------------------------------------------------------------
+
+    data class TreeEntry(val path: String, val name: String, val isDirectory: Boolean)
+
+    /** Visible tree entries, sorted folders first; hides target/, dotfiles and src/lib.rs. */
+    fun listTree(project: Project): List<TreeEntry> {
+        val out = ArrayList<TreeEntry>()
+        fun visible(name: String, rel: String): Boolean {
+            if (name == "target" || name == ".git" || name == ".cargo") return false
+            if (name.startsWith(".rusty-")) return false
+            if (name.startsWith(".")) return false
+            if (rel == "src/lib.rs") return false
+            return true
+        }
+        fun walk(dir: File, prefix: String) {
+            val children = dir.listFiles()?.sortedWith(
+                compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() },
+            ) ?: return
+            for (child in children) {
+                val rel = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
+                if (!visible(child.name, rel)) continue
+                out += TreeEntry(rel, child.name, child.isDirectory)
+                if (child.isDirectory) walk(child, rel)
+            }
+        }
+        walk(project.dir, "")
+        return out
+    }
+
+    private fun requireGeneralRel(relPath: String): String {
+        val rel = normalizeRel(relPath) ?: throw IllegalArgumentException("Invalid path: $relPath")
+        val parts = rel.split('/')
+        require(parts.none { it == "target" || it == ".git" || it == ".rusty-kind" || it.startsWith(".rusty-") }) {
+            "Protected path: $rel"
+        }
+        require(rel != "src/lib.rs") { "Cannot modify generated wrapper" }
+        return rel
+    }
+
+    private fun isProtectedFolder(rel: String): Boolean =
+        rel == "src" || rel == "src/main.rs" || rel == "Cargo.toml"
+
+    fun createFolder(project: Project, relPath: String): String {
+        val rel = requireGeneralRel(relPath)
+        require(!isProtectedFolder(rel)) { "Protected path: $rel" }
+        val dir = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
+        require(!dir.exists()) { "Already exists: $rel" }
+        require(dir.mkdirs() || dir.isDirectory) { "Could not create folder: $rel" }
+        return rel
+    }
+
+    fun createAnyFile(project: Project, relPath: String): String {
+        val rel = requireGeneralRel(relPath)
+        require(!isProtected(rel)) { "Protected path: $rel" }
+        val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
+        require(!file.exists()) { "File already exists: $rel" }
+        file.parentFile?.mkdirs()
+        AtomicFiles.writeText(file, "")
+        return rel
+    }
+
+    fun renamePath(project: Project, from: String, to: String): String {
+        val fromRel = requireGeneralRel(from)
+        val toRel = requireGeneralRel(to)
+        require(!isProtected(fromRel) && !isProtectedFolder(fromRel)) { "Cannot rename $fromRel" }
+        require(!isProtected(toRel) && !isProtectedFolder(toRel)) { "Cannot rename onto $toRel" }
+        require(fromRel != toRel) { "Same path" }
+        val src = safeResolve(project, fromRel) ?: throw IllegalArgumentException("Path escapes the project")
+        val dst = safeResolve(project, toRel) ?: throw IllegalArgumentException("Path escapes the project")
+        require(src.exists()) { "No such path: $fromRel" }
+        require(!dst.exists()) { "Already exists: $toRel" }
+        if (src.isDirectory) {
+            val srcCanon = src.canonicalFile.toPath()
+            val dstCanon = dst.canonicalFile.toPath()
+            require(!dstCanon.startsWith(srcCanon)) { "Cannot move a folder inside itself" }
+        }
+        dst.parentFile?.mkdirs()
+        if (!src.renameTo(dst)) {
+            // Fall back to copy + delete for filesystems that refuse rename.
+            copyRecursive(src, dst)
+            require(deleteRecursive(src)) { "Rename failed" }
+        }
+        return toRel
+    }
+
+    fun movePath(project: Project, from: String, to: String): String = renamePath(project, from, to)
+
+    fun duplicatePath(project: Project, from: String): String {
+        val fromRel = requireGeneralRel(from)
+        val src = safeResolve(project, fromRel) ?: throw IllegalArgumentException("Path escapes the project")
+        require(src.exists()) { "No such path: $fromRel" }
+        val parent = fromRel.substringBeforeLast('/', "")
+        val name = fromRel.substringAfterLast('/')
+        val dot = if (src.isFile) name.lastIndexOf('.') else -1
+        val baseName = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var n = 1
+        var candidate: String
+        var dst: File
+        while (true) {
+            val suffix = if (n == 1) "_copy" else "_copy$n"
+            val newName = "$baseName$suffix$ext"
+            candidate = if (parent.isEmpty()) newName else "$parent/$newName"
+            dst = safeResolve(project, candidate) ?: throw IllegalArgumentException("Path escapes the project")
+            if (!dst.exists()) break
+            n++
+        }
+        copyRecursive(src, dst)
+        return candidate
+    }
+
+    /** Delete a project path; protected entry/manifest/wrapper paths are refused. */
+    fun deletePath(project: Project, relPath: String) {
+        val rel = requireGeneralRel(relPath)
+        require(!isProtected(rel) && !isProtectedFolder(rel)) { "Cannot delete $rel" }
+        val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
+        require(file.exists()) { "No such path: $rel" }
+        require(deleteRecursive(file)) { "Delete failed: $rel" }
+    }
+
+    fun copyRecursive(src: File, dst: File) {
+        if (src.isDirectory) {
+            dst.mkdirs()
+            src.listFiles()?.forEach { child -> copyRecursive(child, File(dst, child.name)) }
+        } else if (src.isFile) {
+            dst.parentFile?.mkdirs()
+            src.inputStream().use { input ->
+                dst.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+
+    fun deleteRecursive(file: File): Boolean {
+        if (file.isDirectory) {
+            file.listFiles()?.forEach { deleteRecursive(it) }
+        }
+        return file.delete()
     }
 
     /** Map a compiler diagnostic's file to an editable project-relative path, if any. */
