@@ -56,6 +56,7 @@ class TerminalShellTest {
         lateinit var session: RustyTerminalSession
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             session = domain.terminalSessions.getOrCreate(project)
+            session.startHeadless()
         }
         try {
             waitFor("shell did not start") { session.transcript().isNotEmpty() }

@@ -58,17 +58,9 @@ class RustyTerminalSession private constructor(
         this,
     )
 
-    init {
-        // Eagerly initialize the emulator/PTY so Run output can be appended even while
-        // the terminal panel is collapsed; TerminalView resizes it when attached.
-        val density = context.resources.displayMetrics.scaledDensity
-        val cellW = (8f * density).toInt().coerceAtLeast(8)
-        val cellH = (17f * density).toInt().coerceAtLeast(16)
-        runCatching { session.initializeEmulator(80, 24, cellW, cellH) }
-        applyPalette(session.emulator)
-    }
-
     val viewClient: TerminalViewClient get() = this
+
+    private val pendingOutput = StringBuilder()
 
     fun attach(view: TerminalView) {
         viewRef.set(view)
@@ -83,11 +75,23 @@ class RustyTerminalSession private constructor(
         view.requestLayout()
     }
 
+    /** Start the shell without a view (used by headless PTY tests). Call on main thread. */
+    fun startHeadless(columns: Int = 80, rows: Int = 24) {
+        if (session.emulator != null) return
+        val density = context.resources.displayMetrics.scaledDensity
+        val cellW = (8f * density).toInt().coerceAtLeast(8)
+        val cellH = (17f * density).toInt().coerceAtLeast(16)
+        session.initializeEmulator(columns, rows, cellW, cellH)
+        applyPalette(session.emulator)
+    }
+
     fun detach(view: TerminalView) {
         viewRef.compareAndSet(view, null)
     }
 
-    fun transcript(): String = session.emulator?.screen?.getTranscriptText().orEmpty()
+    fun transcript(): String =
+        session.emulator?.screen?.getTranscriptText()
+            ?: synchronized(pendingOutput) { pendingOutput.toString() }
 
     fun write(text: String) {
         session.write(text.toByteArray(Charsets.UTF_8), 0, text.toByteArray(Charsets.UTF_8).size)
@@ -113,15 +117,26 @@ class RustyTerminalSession private constructor(
     }
 
     fun clearScreen() {
-        val emulator = session.emulator ?: return
+        val emulator = session.emulator
+        if (emulator == null) {
+            synchronized(pendingOutput) { pendingOutput.setLength(0) }
+            return
+        }
         val bytes = "\u001b[2J\u001b[3J\u001b[H".toByteArray(Charsets.UTF_8)
         emulator.append(bytes, bytes.size)
         viewRef.get()?.onScreenUpdated()
     }
 
-    /** Append output to the visible terminal (used for the user's Run transcript). */
+    /** Append output to the terminal; buffered until the view initializes the PTY. */
     fun appendOutput(text: String) {
-        val emulator = session.emulator ?: return
+        val emulator = session.emulator
+        if (emulator == null) {
+            synchronized(pendingOutput) {
+                pendingOutput.append(text)
+                if (pendingOutput.length > 200_000) pendingOutput.delete(0, pendingOutput.length - 200_000)
+            }
+            return
+        }
         val bytes = text.toByteArray(Charsets.UTF_8)
         emulator.append(bytes, bytes.size)
         viewRef.get()?.onScreenUpdated()
@@ -135,7 +150,9 @@ class RustyTerminalSession private constructor(
     }
 
     fun close() {
-        runCatching { session.finishIfRunning() }
+        if (session.emulator != null && session.isRunning && session.pid > 0) {
+            runCatching { session.finishIfRunning() }
+        }
     }
 
     private fun showKeyboard(view: TerminalView) {
@@ -232,8 +249,21 @@ class RustyTerminalSession private constructor(
     }
 
     override fun onEmulatorSet() {
-        applyPalette(viewRef.get()?.mEmulator)
-        viewRef.get()?.invalidate()
+        val view = viewRef.get()
+        val emulator = view?.mEmulator ?: session.emulator
+        applyPalette(emulator)
+        if (emulator != null) {
+            val pending = synchronized(pendingOutput) {
+                val text = pendingOutput.toString()
+                pendingOutput.setLength(0)
+                text
+            }
+            if (pending.isNotEmpty()) {
+                val bytes = pending.toByteArray(Charsets.UTF_8)
+                emulator.append(bytes, bytes.size)
+            }
+        }
+        view?.onScreenUpdated()
     }
 
     // --- Logging callbacks (quiet in release) ----------------------------------------
