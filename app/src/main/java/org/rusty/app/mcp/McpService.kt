@@ -106,7 +106,7 @@ class McpService : Service() {
                     status = McpRuntime.status,
                     fixedPort = configuredPort,
                     tools = tools,
-                    testFixture = McpTestFixtureImpl(appContext, manager.projectsDir, domain.busy) { name ->
+                    testFixture = McpTestFixtureImpl(appContext, { manager.projectsDir }, domain.busy) { name ->
                         val proj = manager.list().firstOrNull { it.name == name }
                         val abi = ToolchainManager.abiFor(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
                         val tc = abi?.let {
