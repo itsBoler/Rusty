@@ -196,7 +196,7 @@ class EditorRedesignTest {
         val p = manager.create(name, ProjectManager.Template.TerminalHello)
         created += p.name
         manager.writeFile(p, "src/main.rs", "fn main() {\n    println!(\"PERSIST\");\n}\n")
-        manager.writeFile(p, "src/extra.rs", "fn extra() { println!(\"x\"); }\n")
+        manager.writeFile(p, "src/extra.rs", "fn extra() {\n    println!(\"x\");\n}\n")
         openProject(name)
 
         openOverflowItem("Open terminal")
@@ -217,7 +217,7 @@ class EditorRedesignTest {
         assertTrue(nodeExists("file_tab_src/extra.rs"))
 
         // Typing a partial identifier shows the completions row above the token row.
-        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(30f, 24f)) }
+        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(22f, 24f)) }
         waitFor("editor accessory not shown") { nodeExists("editor_accessory") }
         composeRule.onNodeWithTag("editor_field").performTextInput("pri")
         waitFor("completion row did not appear") { nodeExists("completion_println") }

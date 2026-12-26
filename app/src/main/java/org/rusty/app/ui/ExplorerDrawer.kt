@@ -202,6 +202,7 @@ fun ExplorerDrawer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(40.dp)
+                                .testTag("explorer_item_${entry.path}")
                                 .background(if (selected) RustyPalette.RustDeep.copy(alpha = 0.8f) else Color.Transparent)
                                 .combinedClickable(
                                     onClick = {
@@ -251,7 +252,7 @@ fun ExplorerDrawer(
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).testTag("explorer_item_${entry.path}"),
+                                modifier = Modifier.weight(1f),
                             )
                             if (selected && dirty) {
                                 Box(

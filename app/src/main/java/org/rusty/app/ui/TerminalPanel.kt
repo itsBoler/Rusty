@@ -324,7 +324,7 @@ private fun AiLogContent(
     val logs by aiLogStore.logs.collectAsState()
     val text = logs[projectName].orEmpty()
     val seen = rememberUpdatedState(onSeen)
-    LaunchedEffect(text) { seen.value(text.length) }
+    LaunchedEffect(text) { seen.value.invoke(text.length) }
     AiLogView(text, modifier)
 }
 

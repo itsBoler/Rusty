@@ -108,7 +108,17 @@ jobs:
           chmod +x ./gradlew
           ok=""
           for attempt in $(seq 1 10); do
-            ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a && { ok=1; break; }
+            log="gradle-attempt-${attempt}.log"
+            if ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a >"$log" 2>&1; then
+              cat "$log"
+              ok=1
+              break
+            fi
+            cat "$log"
+            if ! grep -qE "Could not resolve|Could not GET|HTTP 429|Read timed out|Connection reset|Temporary failure|UnknownHost" "$log"; then
+              echo "gradle attempt $attempt failed with a non-network error; not retrying"
+              break
+            fi
             wait=$(( attempt < 4 ? attempt * 30 : 120 ))
             echo "gradle attempt $attempt failed (possible Maven 429); retrying in ${wait}s"
             sleep "$wait"

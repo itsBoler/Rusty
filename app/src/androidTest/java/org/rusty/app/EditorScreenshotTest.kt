@@ -181,7 +181,7 @@ class EditorScreenshotTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation
                 .executeShellCommand("settings put secure show_ime_with_hard_keyboard 1").close()
         }
-        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(30f, 24f)) }
+        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(22f, 24f)) }
         waitFor("editor accessory not shown") { nodeExists("editor_accessory") }
         composeRule.activityRule.scenario.onActivity { activity ->
             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
