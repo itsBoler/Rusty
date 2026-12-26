@@ -130,12 +130,14 @@ class GraphicsSessionTest {
                 latch.countDown()
             },
         )
-        Thread.sleep(900)
+        GraphicsTestSupport.awaitGfxStarted(15_000)
+        Thread.sleep(500)
         assertTrue("hung loop should still be running before stop", GraphicsTestSupport.gfxProcessAlive())
         InstrumentationRegistry.getInstrumentation().runOnMainSync { client.stop() }
         assertTrue("stop did not report an outcome", latch.await(15, TimeUnit.SECONDS))
         assertTrue("expected stopped outcome, got '$outcome'", outcome.contains("stopped"))
         assertFalse("hung loop must not keep running after stop", client.isActive())
+        GraphicsTestSupport.awaitGfxGone(15_000)
         assertTrue("main process must survive stop", GraphicsTestSupport.mainProcessAlive())
     }
 }
