@@ -644,6 +644,7 @@ fun EditorScreen(
         graphicsNotice = null
         graphicsMinimized = false
         graphicsMaximized = false
+        graphicsStartCount = 0
         if (wasActive) runner.reportGraphicsOutcome("stopped by user") else runner.onEditorClosed()
     }
 

@@ -294,5 +294,7 @@ class GraphicsViewportPixelTest {
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         ensureResumed()
         awaitViewportPixels("viewport blank after returning to Rusty", 20_000)
+        composeRule.onNodeWithTag("graphics_window_close").performClick()
+        waitFor("viewport did not close after background test") { !UiProbe.current().graphicsVisible }
     }
 }

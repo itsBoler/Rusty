@@ -92,9 +92,15 @@ class GraphicsSessionService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(poll)
         handler.removeCallbacks(stopKill)
-        if (active && !GraphicsHost.exited()) {
-            if (resultPath.isNotEmpty()) {
+        if (active) {
+            if (resultPath.isNotEmpty() && !GraphicsHost.exited()) {
                 runCatching { File(resultPath).writeText("stopped by user\n") }
+            }
+            runCatching {
+                GfxStatusStore.updateVisible(
+                    this, "stopped", project = projectName.ifEmpty { null },
+                    outcome = "stopped by user", crashReason = null,
+                )
             }
             runCatching { GraphicsHost.stop() }
             // Leaving the editor/unbinding while a program is still rendering: do not
