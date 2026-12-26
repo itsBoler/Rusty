@@ -372,7 +372,36 @@ class ProjectRunnerController(
      * otherwise stale — the warm-up is run **inline** so the user's first build is not the
      * one that compiles wgpu from scratch. A build started while a warm-up runs waits for it.
      */
+    /**
+     * Debug/test-only override: run this prebuilt program through the visible viewport
+     * session without compiling. Used by instrumentation pixel tests on bundled samples.
+     */
+    @Volatile
+    var testBundledProgram: File? = null
+
     fun runGraphics(project: ProjectManager.Project) {
+        if (BuildConfig.DEBUG) {
+            val bundled = testBundledProgram
+            if (bundled != null) {
+                val busyHandle = busy.acquire(project.name, "build")
+                if (busyHandle == null) {
+                    setStatus("Project busy (${busy.kindOf(project.name) ?: "active"}); stop it first")
+                    return
+                }
+                activeGraphicsBusy = busyHandle
+                activeProject = project.name
+                activeKind = "build"
+                prepare(project)
+                _output.value = ""
+                _diagnostics.value = emptyList()
+                _phaseTiming.value = null
+                _status.value = "Launching (compile 0ms)"
+                busy.setKind(busyHandle, "graphics")
+                activeKind = "graphics"
+                _graphicsLaunch.value = bundled
+                return
+            }
+        }
         val toolchain = toolchain()
         if (toolchain == null) {
             setStatus("Toolchain not installed (open Developer: Phase 2.5 validation to install it)")
