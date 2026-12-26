@@ -204,7 +204,7 @@ fun TerminalExpandedPanel(
                     if (session != null) {
                         TerminalViewHost(
                             session = session,
-                            modifier = Modifier.fillMaxSize().testTag("terminal_view"),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp).testTag("terminal_view"),
                             onFocusChanged = onTerminalFocus,
                             onLineTap = onTerminalLineTap,
                         )

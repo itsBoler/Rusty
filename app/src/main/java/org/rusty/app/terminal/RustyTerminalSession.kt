@@ -307,6 +307,10 @@ class RustyTerminalSession private constructor(
                 add("/product/bin")
             }.joinToString(":")
             val home = File(context.filesDir, "home").apply { mkdirs() }
+            val shellEnv = File(context.filesDir, "rusty/shell-env").apply {
+                parentFile?.mkdirs()
+                runCatching { writeText("PS1='$projectName $ '\n") }
+            }
             val env = linkedMapOf(
                 "PATH" to path,
                 "HOME" to home.absolutePath,
@@ -316,6 +320,7 @@ class RustyTerminalSession private constructor(
                 "LANG" to "C.UTF-8",
                 "TMPDIR" to context.cacheDir.absolutePath,
                 "PS1" to "$projectName $ ",
+                "ENV" to shellEnv.absolutePath,
             )
             // Keep the Android runtime variables tools may rely on.
             for (key in listOf(

@@ -217,7 +217,7 @@ class EditorRedesignTest {
         assertTrue(nodeExists("file_tab_src/extra.rs"))
 
         // Typing a partial identifier shows the completions row above the token row.
-        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(22f, 24f)) }
+        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(5f, 12f)) }
         waitFor("editor accessory not shown") { nodeExists("editor_accessory") }
         composeRule.onNodeWithTag("editor_field").performTextInput("pri")
         waitFor("completion row did not appear") { nodeExists("completion_println") }

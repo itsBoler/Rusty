@@ -1760,6 +1760,8 @@ private fun EditorAccessoryRow(
         modifier = Modifier.fillMaxWidth().testTag("editor_accessory"),
     ) {
         Column(Modifier.fillMaxWidth()) {
+            // Reserve the completions row height so appearing/completing identifiers
+            // never resizes the editor viewport (comfort: no layout jumps).
             if (completions.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -1778,6 +1780,8 @@ private fun EditorAccessoryRow(
                         )
                     }
                 }
+            } else {
+                Box(Modifier.fillMaxWidth().height(ACCESSORY_DP.dp))
             }
             Row(
                 modifier = Modifier
