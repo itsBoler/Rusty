@@ -973,6 +973,15 @@ fun EditorScreen(
     val filesSnapshot = files
     val probeStatus = status
     val probeOutput = output
+    // Read graphics states in the EditorScreen composition scope so UiProbe updates on
+    // every viewport state change (including minimize, which only recomposes the overlay).
+    val probeGfxVisible = graphicsVisible
+    val probeGfxPhase = graphicsPhase.name.lowercase()
+    val probeGfxMode = graphicsMode
+    val probeGfxStarts = graphicsStartCount
+    val probeGfxMinimized = graphicsMinimized
+    val probeGfxMaximized = graphicsMaximized
+    val probeGfxWaiting = graphicsWaitingForFrames
     SideEffect {
         EditorBufferStore.save(
             EditorBufferStore.State(
@@ -1003,13 +1012,13 @@ fun EditorScreen(
             runOutput = probeOutput,
         )
         UiProbe.setGraphics(
-            visible = graphicsVisible,
-            phase = graphicsPhase.name.lowercase(),
-            mode = graphicsMode,
-            starts = graphicsStartCount,
-            minimized = graphicsMinimized,
-            maximized = graphicsMaximized,
-            waiting = graphicsWaitingForFrames,
+            visible = probeGfxVisible,
+            phase = probeGfxPhase,
+            mode = probeGfxMode,
+            starts = probeGfxStarts,
+            minimized = probeGfxMinimized,
+            maximized = probeGfxMaximized,
+            waiting = probeGfxWaiting,
         )
     }
     val latestWorkspace = rememberUpdatedState(workspaceSnapshot())
