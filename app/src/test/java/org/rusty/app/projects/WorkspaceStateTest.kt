@@ -22,6 +22,12 @@ class WorkspaceStateTest {
             wordWrap = true,
             fontSize = 16f,
             aiLogSeenLen = 42,
+            graphicsMode = "fullscreen",
+            graphicsSplitFraction = 0.6f,
+            graphicsButtonX = 0.25f,
+            graphicsButtonY = 0.7f,
+            graphicsFpsOverlay = true,
+            graphicsOrientationLocked = true,
         )
         val restored = WorkspaceState.fromJson(state.toJson())
         assertEquals(state, restored)

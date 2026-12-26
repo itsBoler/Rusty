@@ -28,6 +28,7 @@ object GraphicsHost {
     var stopped = false
         private set
 
+    private external fun nativeRedirectOutput(path: String)
     private external fun nativeStart(path: String, surface: Surface, width: Int, height: Int, resultPath: String, statsPath: String, windowMs: Int): Boolean
     private external fun nativeEvent(kind: Int, width: Int, height: Int)
     private external fun nativeStop()
@@ -44,6 +45,11 @@ object GraphicsHost {
         nativeReset()
         started = false
         stopped = false
+    }
+
+    /** Redirect stdout/stderr of the graphics process to a log file (for the terminal). */
+    fun redirectOutput(path: String) {
+        nativeRedirectOutput(path)
     }
 
     fun start(

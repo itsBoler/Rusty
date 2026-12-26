@@ -27,6 +27,7 @@
         <activity
             android:name=".MainActivity"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -47,6 +48,11 @@
 
         <service
             android:name=".BuildService"
+            android:exported="false" />
+
+        <service
+            android:name=".graphics.GraphicsSessionService"
+            android:process=":gfx"
             android:exported="false" />
 
         <service

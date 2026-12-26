@@ -164,6 +164,38 @@ mod android {
         Ok(())
     }
 
+    /// `GraphicsHost.nativeRedirectOutput(path)` — capture program println/stderr to a file.
+    #[no_mangle]
+    pub extern "system" fn Java_org_rusty_app_graphics_GraphicsHost_nativeRedirectOutput(
+        mut env: JNIEnv,
+        _class: JClass,
+        path: JString,
+    ) {
+        let Ok(path): Result<String, _> = env.get_string(&path).map(|v| v.into()) else {
+            return;
+        };
+        if path.is_empty() {
+            return;
+        }
+        let Ok(c_path) = CString::new(path) else {
+            return;
+        };
+        unsafe {
+            let fd = libc::open(
+                c_path.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
+                0o644,
+            );
+            if fd >= 0 {
+                libc::dup2(fd, libc::STDOUT_FILENO);
+                libc::dup2(fd, libc::STDERR_FILENO);
+                if fd > libc::STDERR_FILENO {
+                    libc::close(fd);
+                }
+            }
+        }
+    }
+
     /// `GraphicsHost.nativeEvent(kind, width, height)`
     #[no_mangle]
     pub extern "system" fn Java_org_rusty_app_graphics_GraphicsHost_nativeEvent(

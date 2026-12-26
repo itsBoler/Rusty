@@ -25,6 +25,12 @@ data class WorkspaceState(
     val wordWrap: Boolean = false,
     val fontSize: Float = 13f,
     val aiLogSeenLen: Int = 0,
+    val graphicsMode: String = "split",
+    val graphicsSplitFraction: Float = 0.45f,
+    val graphicsButtonX: Float = 0.9f,
+    val graphicsButtonY: Float = 0.08f,
+    val graphicsFpsOverlay: Boolean = false,
+    val graphicsOrientationLocked: Boolean = false,
 ) {
     fun toJson(): String {
         val tabArr = JSONArray()
@@ -52,6 +58,12 @@ data class WorkspaceState(
             .put("wordWrap", wordWrap)
             .put("fontSize", fontSize.toDouble())
             .put("aiLogSeenLen", aiLogSeenLen)
+            .put("graphicsMode", graphicsMode)
+            .put("graphicsSplitFraction", graphicsSplitFraction.toDouble())
+            .put("graphicsButtonX", graphicsButtonX.toDouble())
+            .put("graphicsButtonY", graphicsButtonY.toDouble())
+            .put("graphicsFpsOverlay", graphicsFpsOverlay)
+            .put("graphicsOrientationLocked", graphicsOrientationLocked)
             .toString()
     }
 
@@ -97,6 +109,14 @@ data class WorkspaceState(
                     wordWrap = obj.optBoolean("wordWrap", false),
                     fontSize = obj.optDouble("fontSize", 13.0).toFloat().coerceIn(9f, 24f),
                     aiLogSeenLen = obj.optInt("aiLogSeenLen", 0),
+                    graphicsMode = obj.optString("graphicsMode", "split").let {
+                        if (it == "fullscreen") "fullscreen" else "split"
+                    },
+                    graphicsSplitFraction = obj.optDouble("graphicsSplitFraction", 0.45).toFloat().coerceIn(0.18f, 0.82f),
+                    graphicsButtonX = obj.optDouble("graphicsButtonX", 0.9).toFloat().coerceIn(0f, 1f),
+                    graphicsButtonY = obj.optDouble("graphicsButtonY", 0.08).toFloat().coerceIn(0f, 1f),
+                    graphicsFpsOverlay = obj.optBoolean("graphicsFpsOverlay", false),
+                    graphicsOrientationLocked = obj.optBoolean("graphicsOrientationLocked", false),
                 )
             }.getOrDefault(WorkspaceState())
         }

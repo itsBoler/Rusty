@@ -337,6 +337,29 @@ class ProjectRunnerController(
         _status.value = outcome.lineSequence().firstOrNull() ?: "Finished"
     }
 
+    /** The embedded viewport started the graphics program: expose the Running state. */
+    fun markGraphicsRunning() {
+        if (activeGraphicsBusy != null) _status.value = "Running"
+    }
+
+    /**
+     * Re-run the last compiled graphics program without rebuilding (viewport Restart):
+     * reacquire the project busy handle and mark the running state.
+     */
+    fun beginGraphicsReplay(project: ProjectManager.Project): Boolean {
+        val handle = busy.acquire(project.name, "build") ?: return false
+        activeGraphicsBusy = handle
+        activeProject = project.name
+        activeKind = "graphics"
+        busy.setKind(handle, "graphics")
+        prepare(project)
+        _output.value = ""
+        _diagnostics.value = emptyList()
+        _phaseTiming.value = null
+        _status.value = "Running"
+        return true
+    }
+
     /** The vendored SDK dir for the installed toolchain, or null if it isn't installed. */
     fun graphicsSdkDir(): File? = toolchain()?.let { File(it.prefix, "sdk") }
 
