@@ -34,6 +34,13 @@ object UiProbe {
         val appResumed: Boolean = true,
         val banner: String = "",
         val aiNotice: String? = null,
+        val graphicsVisible: Boolean = false,
+        val graphicsPhase: String = "idle",
+        val graphicsMode: String = "floating",
+        val graphicsStarts: Int = 0,
+        val graphicsMinimized: Boolean = false,
+        val graphicsMaximized: Boolean = false,
+        val graphicsWaiting: Boolean = false,
     )
 
     @Volatile
@@ -103,6 +110,13 @@ object UiProbe {
             unsavedMarkerShown = false,
             runStatus = "",
             runOutput = "",
+            graphicsVisible = false,
+            graphicsPhase = "idle",
+            graphicsMode = "floating",
+            graphicsStarts = 0,
+            graphicsMinimized = false,
+            graphicsMaximized = false,
+            graphicsWaiting = false,
         )
     }
 
@@ -113,6 +127,26 @@ object UiProbe {
     fun setAppResumed(resumed: Boolean) = update { it.copy(appResumed = resumed) }
 
     fun setAiNotice(text: String?) = update { it.copy(aiNotice = text) }
+
+    fun setGraphics(
+        visible: Boolean,
+        phase: String,
+        mode: String,
+        starts: Int,
+        minimized: Boolean,
+        maximized: Boolean,
+        waiting: Boolean,
+    ) = update {
+        it.copy(
+            graphicsVisible = visible,
+            graphicsPhase = phase,
+            graphicsMode = mode,
+            graphicsStarts = starts,
+            graphicsMinimized = minimized,
+            graphicsMaximized = maximized,
+            graphicsWaiting = waiting,
+        )
+    }
 
     fun setBanner(text: String) {
         val bounded = text.replace('\n', ' ').take(200)
@@ -150,6 +184,13 @@ object UiProbe {
             .put("appResumed", s.appResumed)
             .put("banner", s.banner)
             .put("aiNotice", s.aiNotice ?: JSONObject.NULL)
+            .put("graphicsVisible", s.graphicsVisible)
+            .put("graphicsPhase", s.graphicsPhase)
+            .put("graphicsMode", s.graphicsMode)
+            .put("graphicsStarts", s.graphicsStarts)
+            .put("graphicsMinimized", s.graphicsMinimized)
+            .put("graphicsMaximized", s.graphicsMaximized)
+            .put("graphicsWaiting", s.graphicsWaiting)
     }
 
     private const val MAX_CONTENT_CHARS = 64 * 1024

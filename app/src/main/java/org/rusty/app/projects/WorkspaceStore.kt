@@ -25,10 +25,16 @@ data class WorkspaceState(
     val wordWrap: Boolean = false,
     val fontSize: Float = 13f,
     val aiLogSeenLen: Int = 0,
-    val graphicsMode: String = "split",
-    val graphicsSplitFraction: Float = 0.45f,
-    val graphicsButtonX: Float = 0.9f,
-    val graphicsButtonY: Float = 0.08f,
+    val graphicsMode: String = "floating",
+    val graphicsWinX: Float = 0.08f,
+    val graphicsWinY: Float = 0.20f,
+    val graphicsWinW: Float = 0.72f,
+    val graphicsWinH: Float = 0.42f,
+    val graphicsWinMaximized: Boolean = false,
+    val graphicsButtonPortraitX: Float = 1f,
+    val graphicsButtonPortraitY: Float = 0.28f,
+    val graphicsButtonLandscapeX: Float = 1f,
+    val graphicsButtonLandscapeY: Float = 0.18f,
     val graphicsFpsOverlay: Boolean = false,
     val graphicsOrientationLocked: Boolean = false,
 ) {
@@ -59,9 +65,15 @@ data class WorkspaceState(
             .put("fontSize", fontSize.toDouble())
             .put("aiLogSeenLen", aiLogSeenLen)
             .put("graphicsMode", graphicsMode)
-            .put("graphicsSplitFraction", graphicsSplitFraction.toDouble())
-            .put("graphicsButtonX", graphicsButtonX.toDouble())
-            .put("graphicsButtonY", graphicsButtonY.toDouble())
+            .put("graphicsWinX", graphicsWinX.toDouble())
+            .put("graphicsWinY", graphicsWinY.toDouble())
+            .put("graphicsWinW", graphicsWinW.toDouble())
+            .put("graphicsWinH", graphicsWinH.toDouble())
+            .put("graphicsWinMaximized", graphicsWinMaximized)
+            .put("graphicsButtonPortraitX", graphicsButtonPortraitX.toDouble())
+            .put("graphicsButtonPortraitY", graphicsButtonPortraitY.toDouble())
+            .put("graphicsButtonLandscapeX", graphicsButtonLandscapeX.toDouble())
+            .put("graphicsButtonLandscapeY", graphicsButtonLandscapeY.toDouble())
             .put("graphicsFpsOverlay", graphicsFpsOverlay)
             .put("graphicsOrientationLocked", graphicsOrientationLocked)
             .toString()
@@ -109,12 +121,18 @@ data class WorkspaceState(
                     wordWrap = obj.optBoolean("wordWrap", false),
                     fontSize = obj.optDouble("fontSize", 13.0).toFloat().coerceIn(9f, 24f),
                     aiLogSeenLen = obj.optInt("aiLogSeenLen", 0),
-                    graphicsMode = obj.optString("graphicsMode", "split").let {
-                        if (it == "fullscreen") "fullscreen" else "split"
+                    graphicsMode = obj.optString("graphicsMode", "floating").let {
+                        if (it == "fullscreen") "fullscreen" else "floating"
                     },
-                    graphicsSplitFraction = obj.optDouble("graphicsSplitFraction", 0.45).toFloat().coerceIn(0.18f, 0.82f),
-                    graphicsButtonX = obj.optDouble("graphicsButtonX", 0.9).toFloat().coerceIn(0f, 1f),
-                    graphicsButtonY = obj.optDouble("graphicsButtonY", 0.08).toFloat().coerceIn(0f, 1f),
+                    graphicsWinX = obj.optDouble("graphicsWinX", 0.08).toFloat().coerceIn(0f, 1f),
+                    graphicsWinY = obj.optDouble("graphicsWinY", 0.20).toFloat().coerceIn(0f, 1f),
+                    graphicsWinW = obj.optDouble("graphicsWinW", 0.72).toFloat().coerceIn(0.2f, 1f),
+                    graphicsWinH = obj.optDouble("graphicsWinH", 0.42).toFloat().coerceIn(0.18f, 1f),
+                    graphicsWinMaximized = obj.optBoolean("graphicsWinMaximized", false),
+                    graphicsButtonPortraitX = obj.optDouble("graphicsButtonPortraitX", obj.optDouble("graphicsButtonX", 1.0)).toFloat().coerceIn(0f, 1f),
+                    graphicsButtonPortraitY = obj.optDouble("graphicsButtonPortraitY", obj.optDouble("graphicsButtonY", 0.28)).toFloat().coerceIn(0f, 1f),
+                    graphicsButtonLandscapeX = obj.optDouble("graphicsButtonLandscapeX", 1.0).toFloat().coerceIn(0f, 1f),
+                    graphicsButtonLandscapeY = obj.optDouble("graphicsButtonLandscapeY", 0.18).toFloat().coerceIn(0f, 1f),
                     graphicsFpsOverlay = obj.optBoolean("graphicsFpsOverlay", false),
                     graphicsOrientationLocked = obj.optBoolean("graphicsOrientationLocked", false),
                 )

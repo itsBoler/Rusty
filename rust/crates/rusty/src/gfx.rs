@@ -290,6 +290,7 @@ struct GfxStats {
     frames: u32,
     window_complete: bool,
     written: bool,
+    last_partial: Option<Instant>,
 }
 
 impl GfxStats {
@@ -315,6 +316,7 @@ impl GfxStats {
             frames: 0,
             window_complete: false,
             written: false,
+            last_partial: None,
         }
     }
 
@@ -329,10 +331,8 @@ impl GfxStats {
         if self.first_start.is_none() {
             self.first_start = Some(start);
         }
-        let window_end = self
-            .first_start
-            .map(|first| first + Duration::from_millis(self.window_ms))
-            .unwrap_or(start);
+        let first = self.first_start.unwrap_or(start);
+        let window_end = first + Duration::from_millis(self.window_ms);
         if self.window_complete {
             return;
         }
@@ -340,6 +340,18 @@ impl GfxStats {
             self.window_complete = true;
             self.write_stats(true);
             return;
+        }
+        // Publish partial samples so the visible viewport can show frame stats (and
+        // know the first frame arrived) before the measurement window completes.
+        if start.duration_since(first) >= Duration::from_millis(300) {
+            let due = self
+                .last_partial
+                .map(|t| start.duration_since(t) >= Duration::from_millis(300))
+                .unwrap_or(true);
+            if due {
+                self.last_partial = Some(start);
+                self.write_stats(false);
+            }
         }
         if let Some(prev) = self.prev_start {
             let interval_ms = start.duration_since(prev).as_secs_f64() * 1000.0;

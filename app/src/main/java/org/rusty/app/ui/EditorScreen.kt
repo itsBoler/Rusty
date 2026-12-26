@@ -3,7 +3,8 @@ package org.rusty.app.ui
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.view.SurfaceView
+import android.content.res.Configuration
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -88,6 +89,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -265,18 +267,36 @@ fun EditorScreen(
     var graphicsStats by remember(project.name) { mutableStateOf<JSONObject?>(null) }
     var graphicsNotice by remember(project.name) { mutableStateOf<String?>(null) }
     var graphicsMode by remember(project.name) { mutableStateOf(workspace.graphicsMode) }
-    var graphicsSplitFraction by remember(project.name) {
-        mutableStateOf(workspace.graphicsSplitFraction.coerceIn(0.18f, 0.82f))
+    var graphicsWindowNorm by remember(project.name) {
+        mutableStateOf(
+            WindowNorm(
+                x = workspace.graphicsWinX,
+                y = workspace.graphicsWinY,
+                w = workspace.graphicsWinW,
+                h = workspace.graphicsWinH,
+            ),
+        )
     }
-    var graphicsButtonX by remember(project.name) { mutableStateOf(workspace.graphicsButtonX) }
-    var graphicsButtonY by remember(project.name) { mutableStateOf(workspace.graphicsButtonY) }
+    var graphicsMaximized by remember(project.name) { mutableStateOf(workspace.graphicsWinMaximized) }
+    var graphicsMinimized by remember(project.name) { mutableStateOf(false) }
+    var graphicsButtonPortraitX by remember(project.name) { mutableStateOf(workspace.graphicsButtonPortraitX) }
+    var graphicsButtonPortraitY by remember(project.name) { mutableStateOf(workspace.graphicsButtonPortraitY) }
+    var graphicsButtonLandscapeX by remember(project.name) { mutableStateOf(workspace.graphicsButtonLandscapeX) }
+    var graphicsButtonLandscapeY by remember(project.name) { mutableStateOf(workspace.graphicsButtonLandscapeY) }
     var graphicsFpsOverlay by remember(project.name) { mutableStateOf(workspace.graphicsFpsOverlay) }
     var graphicsOrientationLocked by remember(project.name) { mutableStateOf(workspace.graphicsOrientationLocked) }
     var graphicsPendingRestart by remember(project.name) { mutableStateOf(false) }
-    var graphicsView by remember { mutableStateOf<SurfaceView?>(null) }
-    var workspaceTopPx by remember { mutableIntStateOf(0) }
-    var workspaceHeightPx by remember { mutableIntStateOf(0) }
+    var graphicsWaitingForFrames by remember(project.name) { mutableStateOf(false) }
+    var graphicsIgnoreNextLaunch by remember(project.name) { mutableStateOf(false) }
+    var graphicsStartCount by remember(project.name) { mutableIntStateOf(0) }
+    var graphicsTextureView by remember { mutableStateOf<TextureView?>(null) }
+    var graphicsRootWidth by remember { mutableIntStateOf(0) }
+    var graphicsRootHeight by remember { mutableIntStateOf(0) }
     val graphicsClient = remember(project.name) { GraphicsSessionClient(appContext, project.name) }
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val graphicsButtonX = if (isLandscape) graphicsButtonLandscapeX else graphicsButtonPortraitX
+    val graphicsButtonY = if (isLandscape) graphicsButtonLandscapeY else graphicsButtonPortraitY
 
     fun clearSnapshot() {
         snapshotText = null
@@ -463,11 +483,8 @@ fun EditorScreen(
             if (graphicsVisible && (graphicsPhase == GraphicsPhase.BUILDING || graphicsPhase == GraphicsPhase.RUNNING)) {
                 return
             }
-            if (!terminalOpen) {
-                terminalOpen = true
-                terminalCollapsed = true
-            }
             ensureTerminalSession()
+            graphicsIgnoreNextLaunch = false
             graphicsVisible = true
             graphicsPhase = GraphicsPhase.BUILDING
             graphicsError = null
@@ -475,6 +492,9 @@ fun EditorScreen(
             graphicsStats = null
             graphicsNotice = null
             graphicsPendingRestart = false
+            graphicsWaitingForFrames = false
+            graphicsMinimized = false
+            graphicsMaximized = false
             graphicsProgramPath = null
             val oldOutputLen = output.length
             runner.runGraphics(project)
@@ -504,6 +524,7 @@ fun EditorScreen(
         if (isGraphics) {
             if (graphicsVisible && graphicsPhase == GraphicsPhase.RUNNING) {
                 graphicsPendingRestart = false
+                graphicsWaitingForFrames = false
                 graphicsClient.stop()
             }
             return
@@ -517,7 +538,7 @@ fun EditorScreen(
             resultPath = File(project.dir, RESULT_FILE).absolutePath,
             statsPath = File(appContext.filesDir, "mcp/gfx/visible-${project.name}.json").absolutePath,
             outputPath = File(appContext.filesDir, "mcp/gfx/visible-${project.name}.out").absolutePath,
-            windowMs = 3000,
+            windowMs = 1000,
         )
 
     fun startGraphicsProgram(programPath: String) {
@@ -527,6 +548,8 @@ fun EditorScreen(
         graphicsStats = null
         graphicsNotice = null
         graphicsPhase = GraphicsPhase.BUILDING
+        graphicsWaitingForFrames = true
+        graphicsMinimized = false
         ensureTerminalSession()
         graphicsClient.start(graphicsConfig(programPath))
     }
@@ -540,9 +563,11 @@ fun EditorScreen(
                 graphicsError = null
                 graphicsOutcome = null
                 graphicsStats = null
+                graphicsWaitingForFrames = true
                 graphicsPhase = GraphicsPhase.RUNNING
                 graphicsClient.restart(graphicsConfig(path))
             } else {
+                graphicsWaitingForFrames = false
                 graphicsPhase = GraphicsPhase.STOPPED
                 graphicsOutcome = human
                 runner.reportGraphicsOutcome(human)
@@ -550,9 +575,11 @@ fun EditorScreen(
             return
         }
         val crashed = isGraphicsCrashOutcome(rawOutcome)
+        graphicsWaitingForFrames = false
         graphicsOutcome = human
         graphicsError = if (crashed) human else null
         graphicsPhase = if (crashed) GraphicsPhase.CRASHED else GraphicsPhase.STOPPED
+        if (crashed) graphicsMinimized = false
         runner.reportGraphicsOutcome(human)
     }
 
@@ -573,14 +600,16 @@ fun EditorScreen(
         graphicsOutcome = null
         graphicsStats = null
         graphicsNotice = null
+        graphicsWaitingForFrames = true
+        graphicsMinimized = false
         graphicsPhase = GraphicsPhase.RUNNING
         ensureTerminalSession()?.appendOutput("\r\n--- graphics restart ---\r\n")
         graphicsClient.restart(graphicsConfig(path))
     }
 
     fun takeGraphicsScreenshot() {
-        val view = graphicsView
-        if (view == null || !view.isAttachedToWindow) {
+        val view = graphicsTextureView
+        if (view == null || !view.isAvailable || !view.isAttachedToWindow) {
             graphicsNotice = "Screenshot unavailable"
             return
         }
@@ -590,13 +619,44 @@ fun EditorScreen(
     }
 
     fun openTerminalForGraphicsError() {
-        if (graphicsMode == "fullscreen") graphicsMode = "split"
+        if (graphicsMode == "fullscreen") graphicsMode = "floating"
+        graphicsMinimized = false
         terminalOpen = true
         terminalCollapsed = false
         terminalMaximized = false
         terminalTab = "terminal"
         if (terminalFraction < 0.3f) terminalFraction = 0.42f
         ensureTerminalSession()
+    }
+
+    fun closeGraphicsViewport() {
+        graphicsPendingRestart = false
+        graphicsWaitingForFrames = false
+        val wasActive = graphicsPhase == GraphicsPhase.RUNNING || graphicsPhase == GraphicsPhase.BUILDING
+        graphicsClient.release()
+        graphicsVisible = false
+        graphicsIgnoreNextLaunch = true
+        graphicsPhase = GraphicsPhase.IDLE
+        graphicsProgramPath = null
+        graphicsStats = null
+        graphicsError = null
+        graphicsOutcome = null
+        graphicsNotice = null
+        graphicsMinimized = false
+        graphicsMaximized = false
+        if (wasActive) runner.reportGraphicsOutcome("stopped by user") else runner.onEditorClosed()
+    }
+
+    fun toggleGraphicsMode() {
+        if (graphicsMode == "fullscreen") {
+            graphicsMode = "floating"
+        } else {
+            topMenu = false
+            fileMenu = false
+            drawerOpen = false
+            graphicsMode = "fullscreen"
+        }
+        graphicsNotice = null
     }
 
     fun workspaceSnapshot(): WorkspaceState {
@@ -622,9 +682,15 @@ fun EditorScreen(
             fontSize = fontSize,
             aiLogSeenLen = aiSeenLen,
             graphicsMode = graphicsMode,
-            graphicsSplitFraction = graphicsSplitFraction,
-            graphicsButtonX = graphicsButtonX,
-            graphicsButtonY = graphicsButtonY,
+            graphicsWinX = graphicsWindowNorm.x,
+            graphicsWinY = graphicsWindowNorm.y,
+            graphicsWinW = graphicsWindowNorm.w,
+            graphicsWinH = graphicsWindowNorm.h,
+            graphicsWinMaximized = graphicsMaximized,
+            graphicsButtonPortraitX = graphicsButtonPortraitX,
+            graphicsButtonPortraitY = graphicsButtonPortraitY,
+            graphicsButtonLandscapeX = graphicsButtonLandscapeX,
+            graphicsButtonLandscapeY = graphicsButtonLandscapeY,
             graphicsFpsOverlay = graphicsFpsOverlay,
             graphicsOrientationLocked = graphicsOrientationLocked,
         )
@@ -664,14 +730,19 @@ fun EditorScreen(
         graphicsClient.onStarted = {
             graphicsError = null
             graphicsPhase = GraphicsPhase.RUNNING
+            graphicsStartCount += 1
             runner.markGraphicsRunning()
         }
         graphicsClient.onOutcome = { raw -> finishGraphicsOutcome(raw) }
         graphicsClient.onOutput = { text -> ensureTerminalSession()?.appendOutput(text) }
-        graphicsClient.onStats = { stats -> graphicsStats = stats }
+        graphicsClient.onStats = { stats ->
+            graphicsStats = stats
+            if (stats != null) graphicsWaitingForFrames = false
+        }
         graphicsClient.onSurfaceRestored = {
             if (graphicsPhase == GraphicsPhase.RUNNING || graphicsPhase == GraphicsPhase.BUILDING) {
                 graphicsPendingRestart = true
+                graphicsWaitingForFrames = true
                 graphicsClient.stop()
             }
         }
@@ -688,12 +759,13 @@ fun EditorScreen(
 
     LaunchedEffect(graphicsLaunch, isGraphics) {
         val so = graphicsLaunch ?: return@LaunchedEffect
-        if (!isGraphics) {
-            runner.consumeGraphicsLaunch()
+        runner.consumeGraphicsLaunch()
+        if (!isGraphics) return@LaunchedEffect
+        if (graphicsIgnoreNextLaunch) {
+            graphicsIgnoreNextLaunch = false
             return@LaunchedEffect
         }
         graphicsVisible = true
-        runner.consumeGraphicsLaunch()
         startGraphicsProgram(so.absolutePath)
     }
 
@@ -708,10 +780,22 @@ fun EditorScreen(
                 if (s.startsWith("Compile failed") || s.startsWith("Error") ||
                     s.startsWith("Failed") || s.startsWith("Toolchain not installed") ||
                     s.startsWith("Project busy") || s.startsWith("No library")) {
+                    graphicsWaitingForFrames = false
                     graphicsPhase = GraphicsPhase.CRASHED
                     graphicsError = s
                     graphicsOutcome = s
                 }
+            }
+        }
+    }
+
+    // Keep the "Starting" veil only until the first stats sample arrives (or a short
+    // fallback for programs that don't use the SDK stats loop).
+    LaunchedEffect(graphicsWaitingForFrames, graphicsPhase) {
+        if (graphicsWaitingForFrames && graphicsPhase == GraphicsPhase.RUNNING) {
+            delay(1800)
+            if (graphicsPhase == GraphicsPhase.RUNNING && graphicsWaitingForFrames) {
+                graphicsWaitingForFrames = false
             }
         }
     }
@@ -917,6 +1001,15 @@ fun EditorScreen(
             runStatus = probeStatus,
             runOutput = probeOutput,
         )
+        UiProbe.setGraphics(
+            visible = graphicsVisible,
+            phase = graphicsPhase.name.lowercase(),
+            mode = graphicsMode,
+            starts = graphicsStartCount,
+            minimized = graphicsMinimized,
+            maximized = graphicsMaximized,
+            waiting = graphicsWaitingForFrames,
+        )
     }
     val latestWorkspace = rememberUpdatedState(workspaceSnapshot())
     DisposableEffect(project.name) {
@@ -933,7 +1026,9 @@ fun EditorScreen(
         editor.selection, vScroll.value, hScroll.value, openTabs, currentPath, tabStates,
         expandedFolders, terminalOpen, terminalCollapsed, terminalFraction, terminalMaximized,
         terminalTab, wordWrap, fontSize, aiSeenLen,
-        graphicsMode, graphicsSplitFraction, graphicsButtonX, graphicsButtonY,
+        graphicsMode, graphicsWindowNorm, graphicsMaximized,
+        graphicsButtonPortraitX, graphicsButtonPortraitY,
+        graphicsButtonLandscapeX, graphicsButtonLandscapeY,
         graphicsFpsOverlay, graphicsOrientationLocked,
     ) {
         delay(250)
@@ -1017,6 +1112,10 @@ fun EditorScreen(
     val graphicsFullscreen = graphicsVisible && graphicsMode == "fullscreen"
     BackHandler(enabled = true) {
         when {
+            graphicsFullscreen -> {
+                graphicsMode = "floating"
+                graphicsNotice = null
+            }
             topMenu -> topMenu = false
             fileMenu -> fileMenu = false
             drawerOpen -> drawerOpen = false
@@ -1030,10 +1129,6 @@ fun EditorScreen(
                 terminalFocused = false
                 terminalSession?.setCtrl(false)
                 terminalCtrl = false
-            }
-            graphicsFullscreen -> {
-                graphicsMode = "split"
-                graphicsNotice = null
             }
             terminalMaximized -> terminalMaximized = false
             else -> leaveProject()
@@ -1062,8 +1157,8 @@ fun EditorScreen(
     val showTerminalAccessory = terminalOpen && !terminalCollapsed && terminalFocused && terminalTab == "terminal"
     val showEditorAccessory = !showTerminalAccessory && (imeOpen || editorFocused)
 
-    // Fullscreen graphics hides system bars + fits content to the whole display; split
-    // mode restores the normal app chrome. The SurfaceView stays mounted in both modes.
+    // Fullscreen graphics hides system bars + fits content to the whole display; floating
+    // mode restores the normal app chrome. The same TextureView stays mounted in both.
     val activity = context as? Activity
     LaunchedEffect(graphicsFullscreen, isResumed) {
         val act = activity ?: return@LaunchedEffect
@@ -1126,7 +1221,15 @@ fun EditorScreen(
     }
 
     CompositionLocalProvider(LocalTextSelectionColors provides editorSelectionColors) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onGloballyPositioned { coords ->
+                graphicsRootWidth = coords.size.width
+                graphicsRootHeight = coords.size.height
+            },
+    ) {
         Column(Modifier.fillMaxSize()) {
             EditorTopBar(
                 projectName = project.name,
@@ -1211,32 +1314,16 @@ fun EditorScreen(
                 },
                 onSaveHint = { saveCurrent() },
             )
-            BoxWithConstraints(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .onGloballyPositioned { coords ->
-                        workspaceTopPx = coords.positionInRoot().y.toInt()
-                        workspaceHeightPx = coords.size.height
-                    },
-            ) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val density2 = LocalDensity.current
                 val workspaceHeight = maxHeight
-                val graphicsSplitVisible = graphicsVisible && graphicsMode == "split"
-                val viewportReserve = if (graphicsSplitVisible) {
-                    workspaceHeight * graphicsSplitFraction + 16.dp
-                } else {
-                    0.dp
-                }
-                val availableHeight = (workspaceHeight - viewportReserve).coerceAtLeast(1.dp)
-                val dragRange = with(density2) { availableHeight.toPx().coerceAtLeast(1f) }
+                val dragRange = with(density2) { workspaceHeight.toPx().coerceAtLeast(1f) }
                 val currentDragRange = rememberUpdatedState(dragRange)
                 val dragState = rememberDraggableState { delta ->
                     terminalFraction = (terminalFraction - delta / currentDragRange.value)
                         .coerceIn(MIN_TERMINAL_FRACTION, MAX_TERMINAL_FRACTION)
                 }
                 Column(Modifier.fillMaxSize()) {
-                    if (viewportReserve > 0.dp) Spacer(Modifier.height(viewportReserve))
                     if (!(terminalOpen && terminalMaximized)) {
                         Box(Modifier.fillMaxWidth().weight(1f)) {
                             EditorViewport(
@@ -1308,12 +1395,9 @@ fun EditorScreen(
                             )
                         } else {
                             val panelHeight = if (terminalMaximized) {
-                                availableHeight
+                                workspaceHeight
                             } else {
-                                (availableHeight * terminalFraction).coerceIn(
-                                    minOf(120.dp, availableHeight),
-                                    availableHeight,
-                                )
+                                (workspaceHeight * terminalFraction).coerceAtLeast(120.dp)
                             }
                             TerminalExpandedPanel(
                                 modifier = Modifier.height(panelHeight),
@@ -1426,86 +1510,6 @@ fun EditorScreen(
             }
         }
 
-        if (graphicsVisible) {
-            val workspaceTopDp = with(density) { workspaceTopPx.toDp() }
-            val workspaceHeightDp = with(density) { workspaceHeightPx.toDp() }
-            val splitHeight = (workspaceHeightDp * graphicsSplitFraction).coerceAtLeast(1.dp)
-            val viewportModifier = if (graphicsFullscreen) {
-                Modifier.fillMaxSize().zIndex(2f)
-            } else {
-                Modifier
-                    .offset(y = workspaceTopDp)
-                    .fillMaxWidth()
-                    .height(splitHeight)
-                    .zIndex(2f)
-            }
-            GraphicsViewportPanel(
-                modifier = viewportModifier,
-                phase = graphicsPhase,
-                statusDetail = when {
-                    graphicsPhase != GraphicsPhase.BUILDING -> null
-                    graphicsProgramPath == null -> status.ifBlank { "Preparing graphics…" }
-                    else -> "Starting graphics…"
-                },
-                errorMessage = graphicsError,
-                outcome = graphicsOutcome,
-                stats = graphicsStats,
-                fpsOverlay = graphicsFpsOverlay,
-                fullscreen = graphicsFullscreen,
-                buttonX = graphicsButtonX,
-                buttonY = graphicsButtonY,
-                orientationLocked = graphicsOrientationLocked,
-                canRestart = graphicsProgramPath != null,
-                notice = graphicsNotice,
-                onButtonMoved = { x, y ->
-                    graphicsButtonX = x
-                    graphicsButtonY = y
-                },
-                onStop = { stopRun() },
-                onRestart = { restartGraphicsProgram() },
-                onScreenshot = { takeGraphicsScreenshot() },
-                onToggleFps = { graphicsFpsOverlay = !graphicsFpsOverlay },
-                onToggleOrientation = { graphicsOrientationLocked = !graphicsOrientationLocked },
-                onToggleMode = {
-                    graphicsMode = if (graphicsMode == "fullscreen") "split" else "fullscreen"
-                    graphicsNotice = null
-                },
-                onOpenTerminal = { openTerminalForGraphicsError() },
-                onSurfaceAvailable = { surface, w, h -> graphicsClient.onSurfaceAvailable(surface, w, h) },
-                onSurfaceChanged = { w, h -> graphicsClient.onSurfaceChanged(w, h) },
-                onSurfaceDestroyed = { graphicsClient.onSurfaceDestroyed() },
-                onSurfaceViewReady = { view -> graphicsView = view },
-            )
-            if (!graphicsFullscreen) {
-                Box(
-                    modifier = Modifier
-                        .offset(y = workspaceTopDp + splitHeight)
-                        .fillMaxWidth()
-                        .height(16.dp)
-                        .zIndex(3f)
-                        .background(RustyPalette.Surface)
-                        .testTag("graphics_divider")
-                        .pointerInput(workspaceHeightPx) {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                val px = workspaceHeightPx.coerceAtLeast(1)
-                                graphicsSplitFraction = (graphicsSplitFraction + drag.y / px)
-                                    .coerceIn(0.18f, 0.82f)
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .width(44.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.outline),
-                    )
-                }
-            }
-        }
-
         if (drawerOpen) {
             Box(
                 Modifier
@@ -1602,6 +1606,69 @@ fun EditorScreen(
                     .fillMaxWidth(0.84f)
                     .widthIn(max = 360.dp)
                     .zIndex(5f),
+            )
+        }
+
+        if (graphicsVisible) {
+            GraphicsViewportOverlay(
+                containerWidthPx = graphicsRootWidth,
+                containerHeightPx = graphicsRootHeight,
+                mode = graphicsMode,
+                phase = graphicsPhase,
+                statusDetail = when {
+                    graphicsPhase != GraphicsPhase.BUILDING -> null
+                    graphicsProgramPath == null -> status.ifBlank { "Preparing graphics…" }
+                    else -> "Starting graphics…"
+                },
+                errorMessage = graphicsError,
+                outcome = graphicsOutcome,
+                stats = graphicsStats,
+                fpsOverlay = graphicsFpsOverlay,
+                notice = graphicsNotice,
+                waitingForFrames = graphicsWaitingForFrames,
+                windowNorm = graphicsWindowNorm,
+                maximized = graphicsMaximized,
+                minimized = graphicsMinimized,
+                buttonXNorm = graphicsButtonX,
+                buttonYNorm = graphicsButtonY,
+                orientationLocked = graphicsOrientationLocked,
+                canRestart = graphicsProgramPath != null,
+                onWindowNormChanged = { norm ->
+                    graphicsWindowNorm = if (graphicsMinimized) {
+                        graphicsWindowNorm.copy(x = norm.x, y = norm.y)
+                    } else {
+                        norm
+                    }
+                },
+                onMaximizedChanged = { maximized ->
+                    graphicsMaximized = maximized
+                    if (maximized) graphicsMinimized = false
+                },
+                onMinimizedChanged = { minimized ->
+                    graphicsMinimized = minimized
+                    if (minimized) graphicsMaximized = false
+                },
+                onClose = { closeGraphicsViewport() },
+                onButtonMoved = { x, y ->
+                    if (isLandscape) {
+                        graphicsButtonLandscapeX = x
+                        graphicsButtonLandscapeY = y
+                    } else {
+                        graphicsButtonPortraitX = x
+                        graphicsButtonPortraitY = y
+                    }
+                },
+                onStop = { stopRun() },
+                onRestart = { restartGraphicsProgram() },
+                onScreenshot = { takeGraphicsScreenshot() },
+                onToggleFps = { graphicsFpsOverlay = !graphicsFpsOverlay },
+                onToggleOrientation = { graphicsOrientationLocked = !graphicsOrientationLocked },
+                onToggleMode = { toggleGraphicsMode() },
+                onOpenTerminal = { openTerminalForGraphicsError() },
+                onSurfaceAvailable = { surface, w, h -> graphicsClient.onSurfaceAvailable(surface, w, h) },
+                onSurfaceChanged = { w, h -> graphicsClient.onSurfaceChanged(w, h) },
+                onSurfaceDestroyed = { graphicsClient.onSurfaceDestroyed() },
+                onTextureViewReady = { view -> graphicsTextureView = view },
             )
         }
     }

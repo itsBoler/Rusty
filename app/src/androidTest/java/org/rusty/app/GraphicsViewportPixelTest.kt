@@ -1,24 +1,27 @@
 package org.rusty.app
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.PowerManager
-import android.view.PixelCopy
-import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -27,9 +30,11 @@ import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.projects.ProjectManager
 
 /**
- * On-screen pixel check for the visible graphics viewport: opens the real editor UI,
- * runs the bundled triangle through the :gfx service, and samples the actual composited
- * display. Fails if the viewport area is blank even when the status says Running.
+ * On-screen pixel and lifecycle checks for the visible graphics viewport.
+ *
+ * Captures the real composited display (uiAutomation.takeScreenshot) and requires the
+ * orange triangle of the bundled gfx_triangle program to be visible inside the viewport.
+ * A black viewport with a "Running" badge fails this test.
  */
 @RunWith(AndroidJUnit4::class)
 class GraphicsViewportPixelTest {
@@ -60,6 +65,7 @@ class GraphicsViewportPixelTest {
     @After
     fun tearDown() {
         (context.applicationContext as RustyApp).domain.uiRunner?.testBundledProgram = null
+        runCatching { composeRule.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         wakeLock = null
         for (name in created.reversed()) {
@@ -79,8 +85,8 @@ class GraphicsViewportPixelTest {
 
     private fun ensureResumed() {
         wakeAndUnlock()
-        if (!composeRule.activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            composeRule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         }
         runCatching { composeRule.waitForIdle() }
     }
@@ -100,6 +106,20 @@ class GraphicsViewportPixelTest {
     private fun nodeExists(tag: String): Boolean =
         runCatching { composeRule.onNodeWithTag(tag).fetchSemanticsNode(); true }.getOrDefault(false)
 
+    private fun nodeBounds(tag: String): Rect {
+        val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
+        val content = composeRule.activity.window.decorView.findViewById<ViewGroup>(android.R.id.content)
+        val loc = IntArray(2)
+        content.getLocationOnScreen(loc)
+        val b = node.boundsInRoot
+        return Rect(
+            (b.left + loc[0]).toInt(),
+            (b.top + loc[1]).toInt(),
+            (b.right + loc[0]).toInt(),
+            (b.bottom + loc[1]).toInt(),
+        )
+    }
+
     private fun isOrange(c: Int): Boolean {
         val r = Color.red(c)
         val g = Color.green(c)
@@ -109,48 +129,57 @@ class GraphicsViewportPixelTest {
 
     private fun countOrange(bmp: Bitmap, rect: Rect): Int {
         var n = 0
-        var distinct = HashSet<Int>()
         for (y in rect.top.coerceAtLeast(0) until rect.bottom.coerceAtMost(bmp.height) step 2) {
             for (x in rect.left.coerceAtLeast(0) until rect.right.coerceAtMost(bmp.width) step 2) {
-                val c = bmp.getPixel(x, y)
-                distinct.add(c)
-                if (isOrange(c)) n++
+                if (isOrange(bmp.getPixel(x, y))) n++
             }
         }
         return n
     }
 
-    private fun findSurfaceView(v: View): SurfaceView? {
-        if (v is SurfaceView) return v
+    private fun findTextureView(v: View): TextureView? {
+        if (v is TextureView) return v
         if (v is ViewGroup) {
-            for (i in 0 until v.childCount) findSurfaceView(v.getChildAt(i))?.let { return it }
+            for (i in 0 until v.childCount) findTextureView(v.getChildAt(i))?.let { return it }
         }
         return null
     }
 
-    private fun captureSurface(view: SurfaceView): Bitmap? {
-        if (view.width <= 0 || view.height <= 0) return null
-        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        val latch = CountDownLatch(1)
-        var ok = false
-        runCatching {
-            PixelCopy.request(view, bmp, { res ->
-                ok = res == PixelCopy.SUCCESS
-                latch.countDown()
-            }, android.os.Handler(android.os.Looper.getMainLooper()))
-        }.onFailure { latch.countDown() }
-        latch.await(5, TimeUnit.SECONDS)
-        return if (ok) bmp else null
+    private fun awaitViewportPixels(message: String, timeoutMs: Long = 15_000): Int {
+        val end = System.currentTimeMillis() + timeoutMs
+        var last = ""
+        while (System.currentTimeMillis() < end) {
+            ensureResumed()
+            if (nodeExists("graphics_viewport")) {
+                val bounds = nodeBounds("graphics_viewport")
+                val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+                if (shot != null && bounds.width() > 0 && bounds.height() > 0) {
+                    val orange = countOrange(shot, bounds)
+                    if (orange > 30) return orange
+                    val tv = findTextureView(composeRule.activity.window.decorView)
+                    val tvInfo = tv?.let {
+                        val bmp = runCatching { it.bitmap }.getOrNull()
+                        val tvOrange = bmp?.let { b -> countOrange(b, Rect(0, 0, b.width, b.height)) }
+                        "texture=${it.width}x${it.height} available=${it.isAvailable} shown=${it.isShown} " +
+                            "alpha=${it.alpha} bitmapOrange=$tvOrange raw=${it.surfaceTexture}"
+                    } ?: "no TextureView"
+                    last = "orange=$orange bounds=$bounds $tvInfo phase=${UiProbe.current().graphicsPhase} " +
+                        "mode=${UiProbe.current().graphicsMode} waiting=${UiProbe.current().graphicsWaiting} " +
+                        "starts=${UiProbe.current().graphicsStarts}"
+                }
+            }
+            Thread.sleep(250)
+        }
+        throw AssertionError("$message (on-screen viewport blank): $last")
     }
 
-    @Test
-    fun onScreenViewportShowsRenderedPixels() {
+    private fun openGraphicsProjectAndRun(): String {
         val name = "gfx_pixel_${System.currentTimeMillis()}"
         val dummySdk = File(context.filesDir, "test-sdk").apply { mkdirs() }
         val p = manager.create(name, ProjectManager.Template.GraphicsTriangle, dummySdk)
         created += p.name
         val program = File(context.applicationInfo.nativeLibraryDir, "libgfx_triangle.so")
-        assert(program.isFile) { "bundled graphics program missing: $program" }
+        assertTrue("bundled graphics program missing: $program", program.isFile)
         val runner = (context.applicationContext as RustyApp).domain.uiRunner
             ?: error("ui runner missing")
         runner.testBundledProgram = program
@@ -159,60 +188,111 @@ class GraphicsViewportPixelTest {
         waitFor("project not listed") { nodeExists("open_project_$name") }
         composeRule.onNodeWithTag("open_project_$name").performClick()
         waitFor("editor did not open") { UiProbe.current().editorProject == name }
-        waitFor("viewport tag missing") { nodeExists("graphics_viewport") || nodeExists("run_button") }
+        waitFor("run button missing") { nodeExists("run_button") }
         composeRule.onNodeWithTag("run_button").performClick()
-        waitFor("viewport not composed") { nodeExists("graphics_viewport") }
-        waitFor("status did not reach Running", 15_000) {
-            runCatching {
-                composeRule.onNodeWithTag("graphics_status")
-                    .fetchSemanticsNode()
-                true
-            }.getOrDefault(false) || UiProbe.current().runStatus.startsWith("Running")
+        waitFor("graphics phase did not reach running", 20_000) { UiProbe.current().graphicsPhase == "running" }
+        waitFor("first frame stats did not arrive", 15_000) {
+            UiProbe.current().graphicsPhase == "running" && !UiProbe.current().graphicsWaiting
         }
-        // Let wgpu publish frames, then sample the real display over several frames.
-        var full: Bitmap? = null
-        var surfaceBmp: Bitmap? = null
-        var rect = Rect()
-        var orange = 0
-        var surfaceOrange = -1
-        var diag = ""
-        val end = System.currentTimeMillis() + 12_000
-        while (System.currentTimeMillis() < end) {
-            ensureResumed()
-            val node = composeRule.onNodeWithTag("graphics_viewport").fetchSemanticsNode()
-            val root = node.root ?: error("no semantics root")
-            val content = composeRule.activity.window.decorView.findViewById<ViewGroup>(android.R.id.content)
-            val loc = IntArray(2)
-            content.getLocationOnScreen(loc)
-            val b = node.boundsInRoot
-            rect = Rect(
-                (b.left + loc[0]).toInt(),
-                (b.top + loc[1]).toInt(),
-                (b.right + loc[0]).toInt(),
-                (b.bottom + loc[1]).toInt(),
-            )
-            full = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-            if (full != null && rect.width() > 0) {
-                orange = countOrange(full, rect)
-                if (orange > 100) break
-            }
-            val sv = findSurfaceView(composeRule.activity.window.decorView)
-            if (sv != null && surfaceOrange < 0) {
-                surfaceBmp = captureSurface(sv)
-                if (surfaceBmp != null) surfaceOrange = countOrange(surfaceBmp, Rect(0, 0, surfaceBmp.width, surfaceBmp.height))
-                diag = "surface size=${sv.width}x${sv.height} frame=${sv.holder.surfaceFrame} shown=${sv.isShown} alpha=${sv.alpha} format=${sv.holder.surface.let { runCatching { it.toString() }.getOrNull() }} pixelCopyOrange=$surfaceOrange"
-            }
-            Thread.sleep(300)
+        return name
+    }
+
+    @Test
+    fun onScreenViewportShowsPixelsAndSurvivesWindowAndModeChanges() {
+        openGraphicsProjectAndRun()
+        val orange0 = awaitViewportPixels("floating viewport not visible")
+        assertTrue("expected substantial triangle pixels, got $orange0", orange0 > 30)
+        val starts0 = UiProbe.current().graphicsStarts
+        assertEquals(1, starts0)
+        assertTrue("editor must remain composed around floating window", nodeExists("editor_field"))
+
+        // Drag the floating window.
+        val before = nodeBounds("graphics_viewport")
+        composeRule.onNodeWithTag("graphics_window_drag").performTouchInput {
+            swipe(start = center, end = center + Offset(-140f, 90f), durationMillis = 400)
         }
-        if (orange <= 100) {
-            val sv = findSurfaceView(composeRule.activity.window.decorView)
-            val surfaceInfo = sv?.let {
-                "surface size=${it.width}x${it.height} frame=${it.holder.surfaceFrame} shown=${it.isShown} alpha=${it.alpha} z=${it.z} elevation=${it.elevation} pixelCopyOrange=$surfaceOrange"
-            } ?: "no SurfaceView found"
-            throw AssertionError(
-                "on-screen viewport blank: orangePixels=$orange rect=$rect full=${full?.width}x${full?.height} $surfaceInfo $diag",
-            )
+        waitFor("floating window did not move") { nodeBounds("graphics_viewport") != before }
+        awaitViewportPixels("floating window blank after drag")
+        assertEquals("dragging must not restart the program", starts0, UiProbe.current().graphicsStarts)
+
+        // Resize from bottom-right corner.
+        val beforeResize = nodeBounds("graphics_viewport")
+        composeRule.onNodeWithTag("graphics_resize_bottom_right").performTouchInput {
+            swipe(start = center, end = center + Offset(100f, 80f), durationMillis = 400)
         }
-        assert(orange > 100)
+        waitFor("floating window did not resize") {
+            val b = nodeBounds("graphics_viewport")
+            b.width() > beforeResize.width() || b.height() > beforeResize.height()
+        }
+        awaitViewportPixels("floating window blank after resize")
+        assertEquals("resizing must not restart the program", starts0, UiProbe.current().graphicsStarts)
+
+        // Switch to fullscreen via the three-dot menu.
+        composeRule.onNodeWithTag("graphics_controls_button").performClick()
+        waitFor("menu did not open") { nodeExists("graphics_mode_toggle") }
+        composeRule.onNodeWithTag("graphics_mode_toggle").performClick()
+        waitFor("fullscreen mode not selected") { UiProbe.current().graphicsMode == "fullscreen" }
+        awaitViewportPixels("fullscreen viewport blank")
+        assertEquals("switching mode must not restart the program", starts0, UiProbe.current().graphicsStarts)
+
+        // Rotate while running in fullscreen.
+        composeRule.activityRule.scenario.onActivity {
+            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+        val deadline = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < deadline) {
+            val b = nodeBounds("graphics_viewport")
+            if (b.width() > b.height()) break
+            Thread.sleep(150)
+        }
+        awaitViewportPixels("fullscreen viewport blank after rotation")
+        assertEquals("rotation must not restart the program", starts0, UiProbe.current().graphicsStarts)
+        composeRule.activityRule.scenario.onActivity {
+            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        Thread.sleep(600)
+        awaitViewportPixels("viewport blank after rotating back")
+        assertEquals("rotating back must not restart the program", starts0, UiProbe.current().graphicsStarts)
+
+        // Back to floating mode via menu.
+        composeRule.onNodeWithTag("graphics_controls_button").performClick()
+        waitFor("menu did not open in fullscreen") { nodeExists("graphics_mode_toggle") }
+        composeRule.onNodeWithTag("graphics_mode_toggle").performClick()
+        waitFor("floating mode not restored") { UiProbe.current().graphicsMode == "floating" }
+        awaitViewportPixels("viewport blank after returning to floating mode")
+        assertEquals("returning to floating must not restart", starts0, UiProbe.current().graphicsStarts)
+
+        // Minimize then restore.
+        composeRule.onNodeWithTag("graphics_window_minimize").performClick()
+        waitFor("window did not minimize") { UiProbe.current().graphicsMinimized }
+        composeRule.onNodeWithTag("graphics_window_minimize").performClick()
+        waitFor("window did not restore from minimize") { !UiProbe.current().graphicsMinimized }
+        awaitViewportPixels("viewport blank after minimize/restore")
+        assertEquals("minimize/restore must not restart", starts0, UiProbe.current().graphicsStarts)
+
+        // Maximize then restore.
+        composeRule.onNodeWithTag("graphics_window_maximize").performClick()
+        waitFor("window did not maximize") { UiProbe.current().graphicsMaximized }
+        awaitViewportPixels("viewport blank after maximize")
+        composeRule.onNodeWithTag("graphics_window_maximize").performClick()
+        waitFor("window did not restore from maximize") { !UiProbe.current().graphicsMaximized }
+        awaitViewportPixels("viewport blank after restore maximize")
+        assertEquals("maximize/restore must not restart", starts0, UiProbe.current().graphicsStarts)
+
+        // Close removes viewport without killing the editor.
+        composeRule.onNodeWithTag("graphics_window_close").performClick()
+        waitFor("viewport did not close") { !UiProbe.current().graphicsVisible }
+        assertTrue("editor must survive close", nodeExists("editor_field"))
+    }
+
+    @Test
+    fun backgroundAndReturnRestoresVisiblePixels() {
+        openGraphicsProjectAndRun()
+        awaitViewportPixels("floating viewport not visible before background")
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        Thread.sleep(500)
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        ensureResumed()
+        awaitViewportPixels("viewport blank after returning to Rusty", 20_000)
     }
 }
