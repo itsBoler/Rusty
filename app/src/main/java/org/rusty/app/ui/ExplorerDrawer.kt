@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
@@ -271,6 +272,7 @@ fun ExplorerDrawer(
                         DropdownMenu(
                             expanded = menuPath == entry.path,
                             onDismissRequest = { menuPath = null },
+                            offset = DpOffset(96.dp, 0.dp),
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Rename") },
@@ -295,7 +297,14 @@ fun ExplorerDrawer(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                text = {
+                                    Text(
+                                        "Delete",
+                                        color = MaterialTheme.colorScheme.error.copy(
+                                            alpha = if (isProtectedEntry) 0.38f else 1f,
+                                        ),
+                                    )
+                                },
                                 enabled = !isProtectedEntry,
                                 onClick = {
                                     menuPath = null

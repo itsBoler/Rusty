@@ -168,6 +168,10 @@ class EditorScreenshotTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             session = (context.applicationContext as RustyApp).domain.terminalSessions.getOrCreate(p)
         }
+        waitFor("shell prompt did not appear", 15_000) {
+            session.transcript().contains("$") || session.transcript().contains(name)
+        }
+        Thread.sleep(250)
         session.write("echo \"Hello, Rusty!\"\n")
         waitFor("PTY output did not appear", 15_000) { session.transcript().split("Hello, Rusty!").size >= 3 }
         Thread.sleep(400)
@@ -180,7 +184,7 @@ class EditorScreenshotTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation
                 .executeShellCommand("settings put secure show_ime_with_hard_keyboard 1").close()
         }
-        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(5f, 12f)) }
+        composeRule.onNodeWithTag("editor_field").performTouchInput { click(Offset(5f, 65f)) }
         waitFor("editor accessory not shown") { nodeExists("editor_accessory") }
         composeRule.activityRule.scenario.onActivity { activity ->
             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager

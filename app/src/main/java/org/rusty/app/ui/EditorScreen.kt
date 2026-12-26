@@ -503,6 +503,22 @@ fun EditorScreen(
         onBack()
     }
 
+    fun restoreSnapshot() {
+        val snap = snapshotText
+        if (snap != null) {
+            val (start, end) = EditorSync.clampSelection(
+                editor.selection.start,
+                editor.selection.end,
+                snap.length,
+            )
+            editor = TextFieldValue(snap, selection = TextRange(start, end))
+            notice = "restored your version (not saved)"
+            clearSnapshot()
+            clearHistory()
+            followCaret = true
+        }
+    }
+
     val onEditorValueChange: (TextFieldValue) -> Unit = remember(project) {
         { newValue ->
             val previous = editor
@@ -950,25 +966,37 @@ fun EditorScreen(
                                 },
                                 onViewportWidth = { viewportWidth = it },
                                 onViewportHeight = { viewportHeight = it },
-                                notice = notice,
-                                canRestore = canRestore,
-                                onRestore = {
-                                    val snap = snapshotText
-                                    if (snap != null) {
-                                        val (start, end) = EditorSync.clampSelection(
-                                            editor.selection.start,
-                                            editor.selection.end,
-                                            snap.length,
-                                        )
-                                        editor = TextFieldValue(snap, selection = TextRange(start, end))
-                                        notice = "restored your version (not saved)"
-                                        clearSnapshot()
-                                        clearHistory()
-                                        followCaret = true
-                                    }
-                                },
                                 bottomInset = 0.dp,
                             )
+                            if (notice.isNotEmpty()) {
+                                Surface(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(8.dp)
+                                        .fillMaxWidth()
+                                        .zIndex(3f),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    shape = MaterialTheme.shapes.medium,
+                                    tonalElevation = 3.dp,
+                                    shadowElevation = 4.dp,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            notice,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (canRestore) {
+                                            TextButton(onClick = { restoreSnapshot() }) { Text("Restore my version") }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     if (terminalOpen) {
@@ -1581,9 +1609,6 @@ private fun EditorViewport(
     onFocusChanged: (Boolean) -> Unit,
     onViewportWidth: (Int) -> Unit,
     onViewportHeight: (Int) -> Unit,
-    notice: String,
-    canRestore: Boolean,
-    onRestore: () -> Unit,
     bottomInset: Dp,
 ) {
     val codeStyle = MaterialTheme.typography.bodySmall.copy(
@@ -1704,35 +1729,6 @@ private fun EditorViewport(
             }
             if (bottomInset > 0.dp) Spacer(Modifier.height(bottomInset))
         }
-        if (notice.isNotEmpty()) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(8.dp)
-                    .fillMaxWidth()
-                    .zIndex(3f),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                shape = MaterialTheme.shapes.medium,
-                tonalElevation = 3.dp,
-                shadowElevation = 4.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        notice,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (canRestore) {
-                        TextButton(onClick = onRestore) { Text("Restore my version") }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1757,7 +1753,7 @@ private fun EditorAccessoryRow(
     Surface(
         color = RustyPalette.Surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().testTag("editor_accessory"),
+        modifier = Modifier.fillMaxWidth().height((ACCESSORY_DP * 2).dp).testTag("editor_accessory"),
     ) {
         Column(Modifier.fillMaxWidth()) {
             // Reserve the completions row height so appearing/completing identifiers
