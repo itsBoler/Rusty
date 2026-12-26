@@ -1,6 +1,5 @@
 package org.rusty.app.ui
 
-import android.graphics.Color as AndroidColor
 import android.graphics.SurfaceTexture
 import android.view.Surface
 import android.view.TextureView
@@ -113,7 +112,6 @@ private fun GraphicsProgramSurface(
         modifier = modifier.testTag("graphics_surface"),
         factory = { ctx ->
             TextureView(ctx).apply {
-                setBackgroundColor(AndroidColor.parseColor("#0B0D10"))
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                         if (w > 0 && h > 0) st.setDefaultBufferSize(w, h)
