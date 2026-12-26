@@ -32,14 +32,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +54,6 @@ import org.rusty.app.terminal.RustyTerminalSession
 
 private val TerminalBg = RustyPalette.EditorBackground
 private val TerminalText = RustyPalette.CodeText
-private val TerminalGreen = Color(0xFF8BC49A)
 private val TerminalMuted = RustyPalette.CodeMuted
 
 @Composable
@@ -362,26 +360,28 @@ private fun TerminalViewHost(
 ) {
     val currentFocus = rememberUpdatedState(onFocusChanged)
     val currentTap = rememberUpdatedState(onLineTap)
-    val holder = androidx.compose.runtime.remember(session) { arrayOfNulls<TerminalView>(1) }
-    DisposableEffect(session) {
-        session.onFocusChanged = { currentFocus.value(it) }
-        session.onLineTap = { line -> currentTap.value(line) }
-        onDispose {
-            session.onFocusChanged = null
-            session.onLineTap = null
-            holder[0]?.let { session.detach(it) }
-        }
-    }
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            TerminalView(ctx, null).also { view ->
-                holder[0] = view
-                session.attach(view)
+    key(session) {
+        val holder = androidx.compose.runtime.remember { arrayOfNulls<TerminalView>(1) }
+        DisposableEffect(session) {
+            session.onFocusChanged = { currentFocus.value(it) }
+            session.onLineTap = { line -> currentTap.value(line) }
+            onDispose {
+                session.onFocusChanged = null
+                session.onLineTap = null
+                holder[0]?.let { session.detach(it) }
             }
-        },
-        update = { },
-    )
+        }
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx ->
+                TerminalView(ctx, null).also { view ->
+                    holder[0] = view
+                    session.attach(view)
+                }
+            },
+            update = { },
+        )
+    }
 }
 
 @Composable

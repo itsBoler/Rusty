@@ -196,7 +196,7 @@ fun ExplorerDrawer(
                     val depth = entry.path.count { it == '/' }
                     val selected = !entry.isDirectory && entry.path == currentPath
                     val expanded = entry.path in expandedFolders
-                    val protected = manager.isProtected(entry.path) || entry.path == "src"
+                    val isProtectedEntry = manager.isProtected(entry.path) || entry.path == "src"
                     Box {
                         Row(
                             modifier = Modifier
@@ -274,7 +274,7 @@ fun ExplorerDrawer(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Rename") },
-                                enabled = !protected,
+                                enabled = !isProtectedEntry,
                                 onClick = { openDialog("rename", entry.path, entry.path) },
                             )
                             DropdownMenuItem(
@@ -283,7 +283,7 @@ fun ExplorerDrawer(
                             )
                             DropdownMenuItem(
                                 text = { Text("Move to…") },
-                                enabled = !protected,
+                                enabled = !isProtectedEntry,
                                 onClick = { openDialog("move", entry.path, entry.path) },
                             )
                             DropdownMenuItem(
@@ -296,7 +296,7 @@ fun ExplorerDrawer(
                             )
                             DropdownMenuItem(
                                 text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                enabled = !protected,
+                                enabled = !isProtectedEntry,
                                 onClick = {
                                     menuPath = null
                                     confirmDelete = entry.path
