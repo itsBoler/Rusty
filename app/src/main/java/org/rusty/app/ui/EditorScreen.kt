@@ -166,7 +166,7 @@ fun EditorScreen(
     val highlight = remember { RustSyntaxHighlight() }
     val isGraphics = project.kind == ProjectManager.Kind.Graphics
     val initialFiles = remember(project.name) { runCatching { manager.listFiles(project) }.getOrDefault(emptyList()) }
-    val initialTabs = remember(project.name) {
+    val initialTabs: List<String> = remember(project.name) {
         val defaults = buildList {
             add("src/main.rs")
             if (File(project.dir, "Cargo.toml").isFile) add("Cargo.toml")
@@ -175,7 +175,7 @@ fun EditorScreen(
         val base = (if (saved.isEmpty()) defaults else saved).toMutableList()
         val active = restored?.path ?: workspace.activeTab?.takeIf { it.isNotEmpty() } ?: base.firstOrNull() ?: "src/main.rs"
         if (active !in base) base.add(0, active)
-        base
+        base.toList()
     }
     val initialPath = remember(project.name) {
         restored?.path ?: workspace.activeTab?.takeIf { it.isNotEmpty() } ?: initialTabs.firstOrNull() ?: "src/main.rs"
@@ -200,7 +200,7 @@ fun EditorScreen(
     var snapshotText by remember(project) { mutableStateOf(restored?.snapshotText) }
     var snapshotDiskText by remember(project) { mutableStateOf(restored?.snapshotDiskText) }
     var snapshotPath by remember(project) { mutableStateOf(restored?.snapshotPath) }
-    var openTabs by remember(project.name) { mutableStateOf(initialTabs) }
+    var openTabs by remember(project.name) { mutableStateOf<List<String>>(initialTabs) }
     var tabStates by remember(project.name) { mutableStateOf(workspace.tabs.associateBy { it.path }) }
     var expandedFolders by remember(project.name) { mutableStateOf(workspace.expandedFolders) }
     var drawerOpen by remember { mutableStateOf(false) }
