@@ -164,7 +164,20 @@ class GraphicsViewportPixelTest {
                         "texture=${it.width}x${it.height} available=${it.isAvailable} shown=${it.isShown} " +
                             "alpha=${it.alpha} bitmapOrange=$tvOrange raw=${it.surfaceTexture}"
                     } ?: "no TextureView"
-                    last = "orange=$orange bounds=$bounds $tvInfo phase=${UiProbe.current().graphicsPhase} " +
+                    val fullOrange = countOrange(shot, Rect(0, 0, shot.width, shot.height))
+                    var nonBlack = 0
+                    for (sy in 0 until shot.height step 20) {
+                        for (sx in 0 until shot.width step 20) {
+                            if (Color.red(shot.getPixel(sx, sy)) + Color.green(shot.getPixel(sx, sy)) +
+                                Color.blue(shot.getPixel(sx, sy)) > 24
+                            ) nonBlack++
+                        }
+                    }
+                    val pm = context.getSystemService(PowerManager::class.java)
+                    val km = context.getSystemService(android.app.KeyguardManager::class.java)
+                    last = "orange=$orange full=${shot.width}x${shot.height} fullOrange=$fullOrange " +
+                        "nonBlackSamples=$nonBlack interactive=${pm?.isInteractive} keyguard=${km?.isKeyguardLocked} " +
+                        "bounds=$bounds $tvInfo phase=${UiProbe.current().graphicsPhase} " +
                         "mode=${UiProbe.current().graphicsMode} waiting=${UiProbe.current().graphicsWaiting} " +
                         "starts=${UiProbe.current().graphicsStarts}"
                 }
@@ -249,9 +262,15 @@ class GraphicsViewportPixelTest {
         awaitViewportPixels("fullscreen viewport blank after rotation")
         assertEquals("rotation must not restart the program", starts0, UiProbe.current().graphicsStarts)
         composeRule.activityRule.scenario.onActivity {
-            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
-        Thread.sleep(600)
+        val portraitDeadline = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < portraitDeadline) {
+            val b = nodeBounds("graphics_viewport")
+            if (b.height() > b.width()) break
+            Thread.sleep(150)
+        }
+        Thread.sleep(800)
         awaitViewportPixels("viewport blank after rotating back")
         assertEquals("rotating back must not restart the program", starts0, UiProbe.current().graphicsStarts)
 

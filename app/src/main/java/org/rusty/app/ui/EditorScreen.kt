@@ -1161,7 +1161,7 @@ fun EditorScreen(
     // Fullscreen graphics hides system bars + fits content to the whole display; floating
     // mode restores the normal app chrome. The same TextureView stays mounted in both.
     val activity = context as? Activity
-    LaunchedEffect(graphicsFullscreen, isResumed) {
+    LaunchedEffect(graphicsFullscreen, isResumed, configuration.orientation) {
         val act = activity ?: return@LaunchedEffect
         if (graphicsFullscreen) {
             if (!isResumed) return@LaunchedEffect
