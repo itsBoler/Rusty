@@ -1,11 +1,15 @@
 package org.rusty.app
 
+import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.view.PixelCopy
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +24,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -82,6 +88,7 @@ class GraphicsViewportPixelTest {
         // Suppress Android's one-time "Viewing full screen" immersive confirmation,
         // which otherwise dims the app and overlays the screenshot after rotation.
         runCatching { automation.executeShellCommand("settings put secure immersive_mode_confirmations confirmed").close() }
+        runCatching { automation.executeShellCommand("settings put global hide_error_dialogs 1").close() }
         runCatching {
             automation.executeShellCommand("pm grant org.rusty.app android.permission.POST_NOTIFICATIONS").close()
         }
@@ -149,6 +156,32 @@ class GraphicsViewportPixelTest {
         return null
     }
 
+    /** Captures the composited Activity window (on-screen app pixels, unaffected by unrelated system dialogs). */
+    private fun captureWindow(): Bitmap? {
+        val activity = composeRule.activity
+        val decor = activity.window.decorView
+        if (decor.width <= 0 || decor.height <= 0) return null
+        val bmp = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        val latch = CountDownLatch(1)
+        var ok = false
+        runCatching {
+            PixelCopy.request(activity.window, bmp, { res ->
+                ok = res == PixelCopy.SUCCESS
+                latch.countDown()
+            }, Handler(Looper.getMainLooper()))
+        }.onFailure { latch.countDown() }
+        latch.await(5, TimeUnit.SECONDS)
+        return if (ok) bmp else null
+    }
+
+    private fun textureRectInWindow(): Rect? {
+        val tv = findTextureView(composeRule.activity.window.decorView) ?: return null
+        if (!tv.isAvailable || tv.width <= 0 || tv.height <= 0) return null
+        val loc = IntArray(2)
+        tv.getLocationInWindow(loc)
+        return Rect(loc[0], loc[1], loc[0] + tv.width, loc[1] + tv.height)
+    }
+
     private fun awaitViewportPixels(message: String, timeoutMs: Long = 15_000): Int {
         ensureResumed()
         val end = System.currentTimeMillis() + timeoutMs
@@ -162,7 +195,14 @@ class GraphicsViewportPixelTest {
                 if (shot != null && bounds.width() > 0 && bounds.height() > 0) {
                     lastShot = shot
                     val orange = countOrange(shot, bounds)
-                    if (orange > 30) return orange
+                    val winShot = captureWindow()
+                    val tvRect = textureRectInWindow()
+                    val windowOrange = if (winShot != null && tvRect != null && tvRect.width() > 0) {
+                        countOrange(winShot, tvRect)
+                    } else {
+                        -1
+                    }
+                    if (orange > 30 || windowOrange > 30) return maxOf(orange, windowOrange)
                     val tv = findTextureView(composeRule.activity.window.decorView)
                     val tvInfo = tv?.let {
                         val bmp = runCatching { it.bitmap }.getOrNull()
@@ -181,7 +221,7 @@ class GraphicsViewportPixelTest {
                     }
                     val pm = context.getSystemService(PowerManager::class.java)
                     val km = context.getSystemService(android.app.KeyguardManager::class.java)
-                    last = "orange=$orange full=${shot.width}x${shot.height} fullOrange=$fullOrange " +
+                    last = "orange=$orange windowOrange=$windowOrange tvRect=$tvRect full=${shot.width}x${shot.height} fullOrange=$fullOrange " +
                         "nonBlackSamples=$nonBlack interactive=${pm?.isInteractive} keyguard=${km?.isKeyguardLocked} " +
                         "bounds=$bounds $tvInfo phase=${UiProbe.current().graphicsPhase} " +
                         "mode=${UiProbe.current().graphicsMode} waiting=${UiProbe.current().graphicsWaiting} " +
