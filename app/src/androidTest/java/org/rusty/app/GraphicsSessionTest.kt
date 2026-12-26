@@ -41,6 +41,9 @@ class GraphicsSessionTest {
         clients.clear()
         readers.forEach { runCatching { it.close() } }
         readers.clear()
+        // The :gfx service is killed on unbind; let it disappear before the next test
+        // binds a fresh process so process-alive assertions cannot observe the old one.
+        runCatching { GraphicsTestSupport.awaitGfxGone(10_000) }
     }
 
     private fun program(name: String): File =
@@ -53,6 +56,7 @@ class GraphicsSessionTest {
         tag: String,
         programName: String,
         onOutput: ((String) -> Unit)? = null,
+        onStarted: (() -> Unit)? = null,
         onOutcome: (String) -> Unit,
     ): GraphicsSessionClient {
         val program = program(programName)
@@ -71,6 +75,7 @@ class GraphicsSessionTest {
         val client = GraphicsSessionClient(context, tag)
         clients += client
         client.onOutcome = onOutcome
+        client.onStarted = onStarted
         if (onOutput != null) client.onOutput = onOutput
         val reader = newReader()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -121,17 +126,18 @@ class GraphicsSessionTest {
     @Test
     fun stopEndsHungLoopAndReleasesGfxProcess() {
         val latch = CountDownLatch(1)
+        val started = CountDownLatch(1)
         var outcome = ""
         val client = start(
             tag = "session_loop",
             programName = "crash_loop",
+            onStarted = { started.countDown() },
             onOutcome = {
                 outcome = it
                 latch.countDown()
             },
         )
-        GraphicsTestSupport.awaitGfxStarted(15_000)
-        Thread.sleep(500)
+        assertTrue("hung loop session did not start", started.await(15, TimeUnit.SECONDS))
         assertTrue("hung loop should still be running before stop", GraphicsTestSupport.gfxProcessAlive())
         InstrumentationRegistry.getInstrumentation().runOnMainSync { client.stop() }
         assertTrue("stop did not report an outcome", latch.await(15, TimeUnit.SECONDS))
