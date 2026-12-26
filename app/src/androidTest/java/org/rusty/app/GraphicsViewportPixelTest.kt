@@ -147,14 +147,17 @@ class GraphicsViewportPixelTest {
     }
 
     private fun awaitViewportPixels(message: String, timeoutMs: Long = 15_000): Int {
+        ensureResumed()
         val end = System.currentTimeMillis() + timeoutMs
         var last = ""
+        var lastShot: Bitmap? = null
         while (System.currentTimeMillis() < end) {
-            ensureResumed()
+            runCatching { composeRule.waitForIdle() }
             if (nodeExists("graphics_viewport")) {
                 val bounds = nodeBounds("graphics_viewport")
                 val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
                 if (shot != null && bounds.width() > 0 && bounds.height() > 0) {
+                    lastShot = shot
                     val orange = countOrange(shot, bounds)
                     if (orange > 30) return orange
                     val tv = findTextureView(composeRule.activity.window.decorView)
@@ -183,6 +186,14 @@ class GraphicsViewportPixelTest {
                 }
             }
             Thread.sleep(250)
+        }
+        runCatching {
+            lastShot?.let { bmp ->
+                val dir = File(context.filesDir, "screenshots").apply { mkdirs() }
+                File(dir, "graphics-pixel-failure.png").outputStream().use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            }
         }
         throw AssertionError("$message (on-screen viewport blank): $last")
     }
