@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
                                     org.rusty.app.diagnostics.DiagnosticsStore.readWarmUp(applicationContext)?.let {
                                         org.rusty.app.toolchain.WarmUpState.setExpected(it.compiled + it.fresh)
                                     }
-                                    WarmUp.run(applicationContext, installed)
+                                    WarmUp.run(applicationContext, installed, ignoreBattery = true)
                                 }
                             }
 

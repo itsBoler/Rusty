@@ -130,9 +130,9 @@ class ToolchainProvisioner(private val context: Context) {
      * [WarmUp] so it uses the same build path/key as a normal project and after a
      * toolchain install.
      */
-    fun warmUp() {
+    fun warmUp(force: Boolean = false) {
         val installed = manager?.installedOrNull() ?: return
-        WarmUp.run(context, installed)
+        WarmUp.run(context, installed, force = force, ignoreBattery = true)
     }
 
     private fun download(url: String, dest: File) {

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,10 +102,15 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
 
     fun rerunWarmUp(force: Boolean) {
         val tc = installed ?: return
-        scope.launch {
-            WarmUp.runNow(context, tc, force = force, ignoreBattery = true)
-            refresh++
-        }
+        // Process-level background scope: closing Diagnostics must not cancel the build.
+        WarmUp.run(context, tc, force = force, ignoreBattery = true)
+    }
+
+    val warming by WarmUpState.running.collectAsState()
+    var wasWarming by remember { mutableStateOf(false) }
+    LaunchedEffect(warming) {
+        if (wasWarming && !warming) refresh++
+        wasWarming = warming
     }
 
     if (confirmClear) {
@@ -121,21 +127,33 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            ProjectBuilder.targetDir(context).deleteRecursively()
-                            DiagnosticsStore.appendCacheDecision(
-                                context,
-                                cleared = true,
-                                oldKey = storedKey,
-                                newKey = cacheKey,
-                                reason = "cleared by user (diagnostics)",
-                            )
+                    val tc = installed
+                    if (tc != null) {
+                        WarmUp.run(
+                            context,
+                            tc,
+                            force = true,
+                            ignoreBattery = true,
+                            preWork = {
+                                withContext(Dispatchers.IO) {
+                                    ProjectBuilder.targetDir(context).deleteRecursively()
+                                    DiagnosticsStore.appendCacheDecision(
+                                        context,
+                                        cleared = true,
+                                        oldKey = storedKey,
+                                        newKey = cacheKey,
+                                        reason = "cleared by user (diagnostics)",
+                                    )
+                                }
+                            },
+                        )
+                    } else {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                ProjectBuilder.targetDir(context).deleteRecursively()
+                            }
+                            refresh++
                         }
-                        installed?.let {
-                            WarmUp.runNow(context, it, force = true, ignoreBattery = true)
-                        }
-                        refresh++
                     }
                 }) { Text("Clear") }
             },
@@ -390,7 +408,7 @@ private fun WarmUpStatusCard() {
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (running || warmFailed) {
+            if (running || warmFailed || warmLog.isNotBlank()) {
                 val tail = remember(warmLog, running, warmFailed) {
                     warmLog.trim().lines().takeLast(3)
                 }

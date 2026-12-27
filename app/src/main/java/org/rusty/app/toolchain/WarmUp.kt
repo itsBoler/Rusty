@@ -42,12 +42,28 @@ object WarmUp {
     /** The three vendored SDK crates whose recompiles are always worth recording. */
     fun sdkCrates(): List<String> = SDK_CRATES
 
-    /** Start a warm-up in the background (serialized with any other warm-up). */
-    fun run(context: Context, toolchain: ToolchainManager.Installed) {
+    /**
+     * Start a warm-up in the background (serialized with any other warm-up). This lives
+     * on the process-level scope, so leaving Settings/Diagnostics never cancels it.
+     */
+    fun run(
+        context: Context,
+        toolchain: ToolchainManager.Installed,
+        force: Boolean = false,
+        ignoreBattery: Boolean = false,
+        preWork: (suspend () -> Unit)? = null,
+    ) {
         WarmUpState.begin()
         scope.launch {
             try {
-                mutex.withLock { doWarmUp(context, toolchain, force = false, ignoreBattery = false, onLine = null) }
+                mutex.withLock {
+                    preWork?.invoke()
+                    doWarmUp(context, toolchain, force = force, ignoreBattery = ignoreBattery, onLine = null)
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                WarmUpState.append("warm-up error: ${t.message}")
+                WarmUpState.setFailed(true)
             } finally {
                 WarmUpState.end()
             }

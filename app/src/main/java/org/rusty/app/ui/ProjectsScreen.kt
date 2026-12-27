@@ -731,7 +731,7 @@ private fun DeveloperCard(
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             RustySectionTitle("Developer tools", "Debug build helpers; not shown in release builds.")
             if (warmFailed) {
-                TextButton(onClick = { provisioner.warmUp() }) { Text("Developer: retry warm-up") }
+                TextButton(onClick = { provisioner.warmUp(force = true) }) { Text("Developer: retry warm-up") }
             }
             if (warmLog.isNotBlank()) {
                 Text(
