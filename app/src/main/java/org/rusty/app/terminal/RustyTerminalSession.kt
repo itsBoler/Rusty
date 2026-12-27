@@ -152,32 +152,6 @@ class RustyTerminalSession private constructor(
         viewRef.get()?.onScreenUpdated()
     }
 
-    internal companion object {
-        /**
-         * Normalize bare `\n` to CRLF for direct terminal-emulator appends while
-         * preserving existing CRLF/lone CR bytes across chunk boundaries.
-         */
-        fun normalizeAppendedNewlines(
-            text: String,
-            previousEndedWithCr: Boolean,
-        ): Pair<String, Boolean> {
-            var previousWasCr = previousEndedWithCr
-            val out = StringBuilder(text.length + 16)
-            for (ch in text) {
-                if (ch == '\n') {
-                    if (!previousWasCr) out.append('\r')
-                    out.append('\n')
-                    previousWasCr = false
-                } else {
-                    out.append(ch)
-                    previousWasCr = ch == '\r'
-                }
-            }
-            val endsWithCr = text.isNotEmpty() && text.last() == '\r'
-            return out.toString() to endsWithCr
-        }
-    }
-
     fun copyTranscript() {
         val selected = viewRef.get()?.selectedText
         val text = if (!selected.isNullOrEmpty()) selected else transcript()
@@ -345,6 +319,30 @@ class RustyTerminalSession private constructor(
     }
 
     companion object {
+        /**
+         * Normalize bare `\n` to CRLF for direct terminal-emulator appends while
+         * preserving existing CRLF/lone CR bytes across chunk boundaries.
+         */
+        fun normalizeAppendedNewlines(
+            text: String,
+            previousEndedWithCr: Boolean,
+        ): Pair<String, Boolean> {
+            var previousWasCr = previousEndedWithCr
+            val out = StringBuilder(text.length + 16)
+            for (ch in text) {
+                if (ch == '\n') {
+                    if (!previousWasCr) out.append('\r')
+                    out.append('\n')
+                    previousWasCr = false
+                } else {
+                    out.append(ch)
+                    previousWasCr = ch == '\r'
+                }
+            }
+            val endsWithCr = text.isNotEmpty() && text.last() == '\r'
+            return out.toString() to endsWithCr
+        }
+
         private const val SHELL = "/system/bin/sh"
         private const val TRANSCRIPT_ROWS = 2000
         private const val BACKGROUND = 0xFF0B0D10.toInt()
