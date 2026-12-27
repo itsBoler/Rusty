@@ -386,10 +386,10 @@ class GraphicsViewportPixelTest {
 
     private fun sendTwoFingerTouch(bounds: Rect) {
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val x0 = bounds.left + bounds.width * 0.35f
-        val y0 = bounds.top + bounds.height * 0.5f
-        val x1 = bounds.left + bounds.width * 0.65f
-        val y1 = bounds.top + bounds.height * 0.5f
+        val x0 = bounds.left + bounds.width() * 0.35f
+        val y0 = bounds.top + bounds.height() * 0.5f
+        val x1 = bounds.left + bounds.width() * 0.65f
+        val y1 = bounds.top + bounds.height() * 0.5f
         fun event(action: Int, points: List<Pair<Int, Pair<Float, Float>>>, downTime: Long): MotionEvent {
             val props = Array(points.size) { i ->
                 MotionEvent.PointerProperties().apply {
