@@ -57,6 +57,8 @@ pub struct Context {
     bind_group: Option<wgpu::BindGroup>,
     uniform: Option<wgpu::Buffer>,
     angle: f32,
+    /// Seconds elapsed since the previous frame (clamped to 0.25s).
+    pub dt: f32,
     /// Touch events received since the previous frame, in surface pixels.
     pub touches: Vec<crate::TouchEvent>,
 }
@@ -112,6 +114,7 @@ impl Context {
             bind_group: None,
             uniform: None,
             angle: 0.0,
+            dt: 0.0,
             touches: Vec::new(),
         })
     }
@@ -511,16 +514,23 @@ pub fn run_wgpu<F: FnMut(&mut Context)>(mut render: F) -> i32 {
         }
     };
     let mut stats = GfxStats::from_env(window.width, window.height);
+    let mut last_frame = Instant::now();
     while !crate::stop_requested() {
         if let Some((w, h)) = crate::take_pending_size() {
             context.resize(w, h);
         }
         if crate::is_paused() {
             std::thread::sleep(std::time::Duration::from_millis(16));
+            last_frame = Instant::now();
             continue;
         }
-        context.touches = crate::take_touch_events();
         let frame_start = Instant::now();
+        context.dt = frame_start
+            .duration_since(last_frame)
+            .as_secs_f32()
+            .min(crate::MAX_DELTA_SECONDS);
+        last_frame = frame_start;
+        context.touches = crate::take_touch_events();
         stats.begin_frame(frame_start);
         render(&mut context);
         stats.end_frame(frame_start, frame_start.elapsed());

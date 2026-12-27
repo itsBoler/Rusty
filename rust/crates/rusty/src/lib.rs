@@ -16,6 +16,7 @@ pub mod gfx;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, Once};
+use std::time::Instant;
 
 use rusty_abi::{
     RustyGraphicsConfig, RustyGraphicsEvent, RUSTY_ABI_VERSION, RUSTY_EVENT_CREATED,
@@ -268,11 +269,16 @@ pub fn guarded<F: FnOnce()>(body: F) -> i32 {
     }
 }
 
+/// Maximum delta time reported after a long stall/pause, in seconds.
+pub(crate) const MAX_DELTA_SECONDS: f32 = 0.25;
+
 /// A single frame handed to the user's render callback.
 #[derive(Debug, Clone)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
+    /// Seconds elapsed since the previous frame (clamped to [MAX_DELTA_SECONDS]).
+    pub dt: f32,
     /// Touch events received since the previous frame, in surface pixels.
     pub touches: Vec<TouchEvent>,
 }
@@ -292,10 +298,12 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
     let mut frame = Frame {
         width: window.width,
         height: window.height,
+        dt: 0.0,
         touches: Vec::new(),
     };
     heartbeat();
     let mut frames: u64 = 0;
+    let mut last_frame = Instant::now();
     while !stop_requested() {
         if let Some((w, h)) = take_pending_size() {
             frame.width = w;
@@ -303,8 +311,15 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
         }
         if is_paused() {
             std::thread::sleep(std::time::Duration::from_millis(16));
+            last_frame = Instant::now();
             continue;
         }
+        let now = Instant::now();
+        frame.dt = now
+            .duration_since(last_frame)
+            .as_secs_f32()
+            .min(MAX_DELTA_SECONDS);
+        last_frame = now;
         frame.touches = take_touch_events();
         render(&mut frame);
         count_frame();
@@ -423,6 +438,29 @@ mod tests {
     }
 
     static STATIC_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn frame_delta_time_is_measured_and_clamped() {
+        let _guard = STATIC_TEST_LOCK.lock().unwrap();
+        clear_host_window();
+        set_host_window(0x1234, 640, 480);
+        let mut dts = Vec::new();
+        let code = run(|frame| {
+            dts.push(frame.dt);
+            if dts.len() == 1 {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            if dts.len() >= 3 {
+                request_stop();
+            }
+        });
+        assert_eq!(code, 0);
+        assert!(dts.len() >= 3);
+        assert!(dts[0] >= 0.0 && dts[0] <= MAX_DELTA_SECONDS);
+        assert!(dts[1] >= 0.015, "expected measured delta, got {}", dts[1]);
+        assert!(dts[1] <= MAX_DELTA_SECONDS);
+        clear_host_window();
+    }
 
     #[test]
     fn run_loops_until_stop_and_reports_frames() {
