@@ -1,5 +1,13 @@
 package org.rusty.app.ui
 
+import android.content.Context
+import android.graphics.Typeface
+import android.text.Selection
+import android.text.Spannable
+import android.util.TypedValue
+import android.view.ViewGroup
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +63,9 @@ import org.rusty.app.terminal.RustyTerminalSession
 private val TerminalBg = RustyPalette.EditorBackground
 private val TerminalText = RustyPalette.CodeText
 private val TerminalMuted = RustyPalette.CodeMuted
+private val AiLogBg = 0xFF0B0D10.toInt()
+private val AiLogText = 0xFFE6E8EC.toInt()
+private val AiLogMuted = 0xFF8C95A3.toInt()
 
 @Composable
 fun TerminalCollapsedBar(
@@ -117,6 +128,7 @@ fun TerminalExpandedPanel(
     onDragStopped: suspend CoroutineScope.(Float) -> Unit,
     maximized: Boolean,
     onCopy: () -> Unit,
+    onAiSelectionChanged: (String?) -> Unit,
     onClear: () -> Unit,
     onMaximize: () -> Unit,
     diagnostics: List<Diagnostic>,
@@ -197,6 +209,7 @@ fun TerminalExpandedPanel(
                     aiLogStore = aiLogStore,
                     projectName = projectName,
                     onSeen = onAiSeen,
+                    onSelectionChanged = onAiSelectionChanged,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             } else {
@@ -318,37 +331,124 @@ private fun AiLogContent(
     aiLogStore: AiLogStore,
     projectName: String,
     onSeen: (Int) -> Unit,
+    onSelectionChanged: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val logs by aiLogStore.logs.collectAsState()
     val text = logs[projectName].orEmpty()
     val seen = rememberUpdatedState(onSeen)
     LaunchedEffect(text) { seen.value.invoke(text.length) }
-    AiLogView(text, modifier)
+    AiLogView(text, onSelectionChanged, modifier)
+}
+
+/** Selectable read-only log TextView that reports the current selection text. */
+private class SelectableLogTextView(context: Context) : TextView(context) {
+    var onSelectionTextChanged: ((String?) -> Unit)? = null
+    var suppressSelectionCallback = false
+    private var lastNotified: String? = null
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        if (!suppressSelectionCallback) notifySelection(selStart, selEnd)
+    }
+
+    fun notifyCurrentSelection() = notifySelection(selectionStart, selectionEnd)
+
+    fun resetNotifiedSelection() {
+        lastNotified = null
+    }
+
+    private fun notifySelection(selStart: Int, selEnd: Int) {
+        val content = text?.toString().orEmpty()
+        val start = minOf(selStart, selEnd).coerceIn(0, content.length)
+        val end = maxOf(selStart, selEnd).coerceIn(0, content.length)
+        val selected = if (start == end) null else content.substring(start, end).ifEmpty { null }
+        if (selected != lastNotified) {
+            lastNotified = selected
+            onSelectionTextChanged?.invoke(selected)
+        }
+    }
 }
 
 @Composable
-private fun AiLogView(text: String, modifier: Modifier = Modifier) {
-    val scroll = rememberScrollState()
-    LaunchedEffect(text) {
-        if (text.isNotEmpty()) scroll.scrollTo(scroll.maxValue)
-    }
-    Box(
-        modifier = modifier
-            .background(TerminalBg)
-            .testTag("ai_log_view")
-            .verticalScroll(scroll)
-            .padding(10.dp),
-    ) {
-        SelectionContainer {
-            Text(
-                text = text.ifEmpty { "AI builds and runs appear here (read-only)." },
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                color = if (text.isEmpty()) TerminalMuted else TerminalText,
-            )
+private fun AiLogView(
+    text: String,
+    onSelectionChanged: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val placeholder = "AI builds and runs appear here (read-only)."
+    val display = text.ifEmpty { placeholder }
+    val callback = rememberUpdatedState(onSelectionChanged)
+    val holder = remember { arrayOfNulls<SelectableLogTextView>(1) }
+    DisposableEffect(Unit) {
+        onDispose {
+            holder[0]?.onSelectionTextChanged = null
+            holder[0] = null
         }
     }
+    AndroidView(
+        modifier = modifier
+            .background(TerminalBg)
+            .testTag("ai_log_view"),
+        factory = { ctx ->
+            val density = ctx.resources.displayMetrics.scaledDensity
+            val pad = (10f * density).toInt()
+            val tv = SelectableLogTextView(ctx).apply {
+                tag = "ai_log_text"
+                setTextIsSelectable(true)
+                typeface = Typeface.MONOSPACE
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setLineSpacing(0f, 1.15f)
+                setTextColor(AiLogText)
+                setBackgroundColor(AiLogBg)
+                setPadding(pad, pad, pad, pad)
+                onSelectionTextChanged = { selected -> callback.value(selected) }
+            }
+            holder[0] = tv
+            ScrollView(ctx).apply {
+                isFillViewport = true
+                setBackgroundColor(AiLogBg)
+                addView(
+                    tv,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+        },
+        update = { view ->
+            val scroll = view as ScrollView
+            val tv = scroll.getChildAt(0) as SelectableLogTextView
+            tv.setTextColor(if (text.isEmpty()) AiLogMuted else AiLogText)
+            val current = tv.text?.toString().orEmpty()
+            val selStart = tv.selectionStart
+            val selEnd = tv.selectionEnd
+            val hadSelection = selStart >= 0 && selEnd >= 0 && selStart != selEnd
+            if (current != display) {
+                tv.suppressSelectionCallback = true
+                if (tv.text.isNullOrEmpty() && display.isNotEmpty()) tv.resetNotifiedSelection()
+                tv.setText(display, TextView.BufferType.SPANNABLE)
+                val textBuffer = tv.text as? Spannable
+                if (textBuffer != null) {
+                    if (hadSelection) {
+                        val start = minOf(selStart, selEnd).coerceIn(0, display.length)
+                        val end = maxOf(selStart, selEnd).coerceIn(0, display.length)
+                        Selection.setSelection(textBuffer, start, end)
+                    } else {
+                        Selection.setSelection(textBuffer, 0, 0)
+                    }
+                }
+                tv.suppressSelectionCallback = false
+                tv.notifyCurrentSelection()
+            }
+            val selectionActive = tv.selectionStart >= 0 && tv.selectionEnd >= 0 &&
+                tv.selectionStart != tv.selectionEnd
+            if (text.isNotEmpty() && !selectionActive) {
+                scroll.post { scroll.scrollTo(0, maxOf(0, tv.height - scroll.height)) }
+            }
+        },
+    )
 }
 
 @Composable

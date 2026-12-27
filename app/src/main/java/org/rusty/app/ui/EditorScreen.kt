@@ -242,6 +242,7 @@ fun EditorScreen(
     var terminalTab by remember(project.name) { mutableStateOf(workspace.terminalTab) }
     var terminalSession by remember(project.name) { mutableStateOf(domain.terminalSessions.get(project.name)) }
     var aiSeenLen by remember(project.name) { mutableStateOf(workspace.aiLogSeenLen) }
+    var aiLogSelection by remember(project.name) { mutableStateOf<String?>(null) }
     var runObserved by remember(project.name) { mutableStateOf(false) }
     var runStdinLine by remember(project.name) { mutableStateOf("") }
     var lastRunStatus by remember(project.name) { mutableStateOf("") }
@@ -1415,6 +1416,7 @@ fun EditorScreen(
                                 activeTab = terminalTab,
                                 onTabSelected = { tab ->
                                     terminalTab = tab
+                                    if (tab != "ai") aiLogSelection = null
                                 },
                                 aiLogStore = domain.aiLog,
                                 projectName = project.name,
@@ -1427,16 +1429,20 @@ fun EditorScreen(
                                 maximized = terminalMaximized,
                                 onCopy = {
                                     if (terminalTab == "ai") {
-                                        clipboard.setText(AnnotatedString(domain.aiLog.textFor(project.name)))
+                                        val selected = aiLogSelection
+                                        val text = if (!selected.isNullOrEmpty()) selected else domain.aiLog.textFor(project.name)
+                                        clipboard.setText(AnnotatedString(text))
                                         notice = "copied"
                                     } else {
                                         terminalSession?.copyTranscript()
                                         notice = "copied"
                                     }
                                 },
+                                onAiSelectionChanged = { aiLogSelection = it },
                                 onClear = {
                                     if (terminalTab == "ai") {
                                         domain.aiLog.clear(project.name)
+                                        aiLogSelection = null
                                         aiSeenLen = 0
                                     } else {
                                         val s = terminalSession

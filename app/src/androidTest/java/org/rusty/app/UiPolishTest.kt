@@ -168,6 +168,9 @@ class UiPolishTest {
             runCatching { composeRule.onNodeWithTag("editor_accessory").fetchSemanticsNode(); true }.getOrDefault(false)
         }
         composeRule.waitForIdle()
+        // Let the asynchronous IME/insets settle before taking the baseline bounds.
+        Thread.sleep(1_500)
+        composeRule.waitForIdle()
         val editorBefore = composeRule.onNodeWithTag("editor_viewport").fetchSemanticsNode().boundsInRoot
 
         // AI clean edit: reload notice appears as an overlay, not a layout row; bounds stay.
