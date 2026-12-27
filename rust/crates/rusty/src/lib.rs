@@ -10,6 +10,7 @@ pub use rusty_abi;
 #[cfg(feature = "wgpu")]
 pub use wgpu;
 
+pub mod audio;
 pub(crate) mod stats;
 
 pub mod storage;
