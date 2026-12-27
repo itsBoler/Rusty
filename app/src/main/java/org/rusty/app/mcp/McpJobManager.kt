@@ -584,6 +584,7 @@ class McpJobManager(
             runtimeLib = runtime,
             sampleLib = so,
             onOutput = { chunk -> assembler.append(chunk) },
+            projectDir = project.dir,
         )
         activeExecutions[jobId] = controller
         val runStarted = System.currentTimeMillis()

@@ -64,6 +64,7 @@ class ProjectManager(baseDir: File) {
         val dir = File(base, sanitized)
         require(!dir.exists()) { "Project \"$sanitized\" already exists" }
         File(dir, "src").mkdirs()
+        File(dir, "assets").mkdirs()
         if (template.graphics) {
             val sdk = requireNotNull(sdkDir) { "A graphics SDK directory is required" }
             File(dir, "Cargo.toml").writeText(graphicsCargoToml(sanitized, sdk))

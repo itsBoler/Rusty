@@ -56,6 +56,30 @@ class ExecutionControllerTest {
     }
 
     @Test
+    fun passesProjectDirToLaunchedProgram() = runTest {
+        val fake = FakeProcess("", "", 0)
+        var captured: Map<String, String>? = null
+        val launcher = object : ProcessLauncher {
+            override fun launch(command: List<String>): LaunchedProcess = fake
+            override fun launch(command: List<String>, env: Map<String, String>): LaunchedProcess {
+                captured = env
+                return fake
+            }
+        }
+        val projectDir = File("/tmp/rusty-project-test")
+        val controller = ExecutionController(
+            runtimeLib = tempLib("runtime"),
+            sampleLib = tempLib("sample"),
+            launcher = launcher,
+            scope = this,
+            projectDir = projectDir,
+        )
+        controller.runSample()
+        advanceUntilIdle()
+        assertEquals(projectDir.absolutePath, captured?.get("RUSTY_PROJECT_DIR"))
+    }
+
+    @Test
     fun reportsNonZeroExitAsFailure() = runTest {
         val fake = FakeProcess("", "boom\n", 7)
         val controller = ExecutionController(

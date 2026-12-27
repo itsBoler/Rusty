@@ -31,6 +31,7 @@ class ExecutionController(
     private val launcher: ProcessLauncher = SystemProcessLauncher,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val onOutput: ((String) -> Unit)? = null,
+    private val projectDir: File? = null,
 ) {
     private val _state = MutableStateFlow<ExecutionState>(ExecutionState.Idle)
     val state: StateFlow<ExecutionState> = _state.asStateFlow()
@@ -66,8 +67,10 @@ class ExecutionController(
         _output.value = ""
         buffer.setLength(0)
         lastPublishMs = 0L
+        val env = projectDir?.let { mapOf("RUSTY_PROJECT_DIR" to it.absolutePath) } ?: emptyMap()
         val launched = launcher.launch(
             listOf(runtimeLib.absolutePath, "run", "--lib", lib.absolutePath),
+            env,
         )
         process = launched
         _state.value = ExecutionState.Running

@@ -24,14 +24,21 @@ interface LaunchedProcess {
 /** Starts a process. The production implementation uses [ProcessBuilder]. */
 fun interface ProcessLauncher {
     fun launch(command: List<String>): LaunchedProcess
+
+    /** Launch with extra environment variables (defaults to ignoring them for test fakes). */
+    fun launch(command: List<String>, env: Map<String, String>): LaunchedProcess = launch(command)
 }
 
 /** Launches real OS processes. */
 object SystemProcessLauncher : ProcessLauncher {
-    override fun launch(command: List<String>): LaunchedProcess {
+    override fun launch(command: List<String>): LaunchedProcess = launch(command, emptyMap())
+
+    override fun launch(command: List<String>, env: Map<String, String>): LaunchedProcess {
         // Merge stderr into stdout so the program's output is shown in true write order
         // (separate pipes race and can put a panic before earlier stdout lines).
-        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        val builder = ProcessBuilder(command).redirectErrorStream(true)
+        if (env.isNotEmpty()) builder.environment().putAll(env)
+        val process = builder.start()
         return object : LaunchedProcess {
             override val stdout: InputStream get() = process.inputStream
             override val stderr: InputStream get() = process.errorStream

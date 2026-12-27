@@ -12,6 +12,12 @@ pub use wgpu;
 
 pub(crate) mod stats;
 
+pub mod storage;
+pub use storage::{
+    asset_dir, asset_path, list_assets, project_dir, read_asset, read_save, save_dir, save_path,
+    write_save,
+};
+
 #[cfg(feature = "wgpu")]
 pub mod gfx;
 

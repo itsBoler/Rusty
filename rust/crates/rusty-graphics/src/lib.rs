@@ -108,7 +108,12 @@ mod android {
             .unwrap_or_default();
         if !result.is_empty() {
             std::env::set_var("RUSTY_RESULT_PATH", &result);
+            if let Some(parent) = Path::new(&result).parent() {
+                std::env::set_var("RUSTY_PROJECT_DIR", parent);
+            }
             install_signal_handlers(&result);
+        } else {
+            std::env::remove_var("RUSTY_PROJECT_DIR");
         }
         let stats: String = env
             .get_string(&stats_path)

@@ -183,6 +183,7 @@ class ProjectRunnerController(
                 val controller = ExecutionController(
                     runtimeLib = File(nativeDir, "librusty_runtime.so"),
                     sampleLib = so,
+                    projectDir = project.dir,
                     onOutput = { chunk ->
                         val snapshot = synchronized(streamLock) {
                             programStream.append(chunk)
