@@ -10,6 +10,8 @@ pub use rusty_abi;
 #[cfg(feature = "wgpu")]
 pub use wgpu;
 
+pub(crate) mod stats;
+
 #[cfg(feature = "wgpu")]
 pub mod gfx;
 
@@ -304,6 +306,7 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
     heartbeat();
     let mut frames: u64 = 0;
     let mut last_frame = Instant::now();
+    let mut stats = stats::GfxStats::from_env(window.width, window.height);
     while !stop_requested() {
         if let Some((w, h)) = take_pending_size() {
             frame.width = w;
@@ -321,13 +324,16 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
             .min(MAX_DELTA_SECONDS);
         last_frame = now;
         frame.touches = take_touch_events();
+        stats.begin_frame(now);
         render(&mut frame);
+        stats.end_frame(now, now.elapsed());
         count_frame();
         frames += 1;
         if frames % 30 == 0 {
             heartbeat();
         }
     }
+    stats.finish();
     record_result(&format!("ok frames={}", frames_rendered()));
     0
 }
@@ -459,6 +465,46 @@ mod tests {
         assert!(dts[0] >= 0.0 && dts[0] <= MAX_DELTA_SECONDS);
         assert!(dts[1] >= 0.015, "expected measured delta, got {}", dts[1]);
         assert!(dts[1] <= MAX_DELTA_SECONDS);
+        clear_host_window();
+    }
+
+    #[test]
+    fn run_writes_fps_stats_file() {
+        let _guard = STATIC_TEST_LOCK.lock().unwrap();
+        clear_host_window();
+        set_host_window(0x1234, 640, 480);
+        let path = std::env::temp_dir().join(format!(
+            "rusty-run-stats-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let old_path = std::env::var("RUSTY_GFX_STATS_PATH").ok();
+        let old_window = std::env::var("RUSTY_GFX_WINDOW_MS").ok();
+        std::env::set_var("RUSTY_GFX_STATS_PATH", &path);
+        std::env::set_var("RUSTY_GFX_WINDOW_MS", "500");
+        let mut count = 0u32;
+        let code = run(|_| {
+            count += 1;
+            if count >= 3 {
+                request_stop();
+            }
+        });
+        match old_path {
+            Some(v) => std::env::set_var("RUSTY_GFX_STATS_PATH", v),
+            None => std::env::remove_var("RUSTY_GFX_STATS_PATH"),
+        }
+        match old_window {
+            Some(v) => std::env::set_var("RUSTY_GFX_WINDOW_MS", v),
+            None => std::env::remove_var("RUSTY_GFX_WINDOW_MS"),
+        }
+        assert_eq!(code, 0);
+        let text = std::fs::read_to_string(&path).expect("stats file written by run");
+        let _ = std::fs::remove_file(&path);
+        assert!(text.contains("\"frames\":3"), "stats were: {text}");
+        assert!(text.contains("\"interval\""), "stats were: {text}");
         clear_host_window();
     }
 
