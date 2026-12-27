@@ -107,6 +107,19 @@ class ProjectManagerTest {
     }
 
     @Test
+    fun graphics3DTemplateUsesDepthCameraAndTouchControls() {
+        val sdk = File(tmp.root, "sdk").apply { mkdirs() }
+        val project = manager().create("Scene3D", ProjectManager.Template.Graphics3D, sdk)
+        val main = project.mainRs.readText()
+        assertEquals(ProjectManager.Kind.Graphics, project.kind)
+        assertTrue(main.contains("Depth24Plus"))
+        assertTrue(main.contains("ctx.render("))
+        assertTrue(main.contains("ctx.touches"))
+        assertTrue(main.contains("look_at"))
+        assertTrue(main.contains("perspective"))
+    }
+
+    @Test
     fun graphicsProjectRequiresSdk() {
         try {
             manager().create("Shader", ProjectManager.Template.GraphicsTriangle, null)

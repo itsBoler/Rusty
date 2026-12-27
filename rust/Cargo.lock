@@ -349,6 +349,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gfx_3d"
+version = "0.1.0"
+dependencies = [
+ "rusty",
+ "rusty-wrapper",
+]
+
+[[package]]
 name = "gfx_clear"
 version = "0.1.0"
 dependencies = [

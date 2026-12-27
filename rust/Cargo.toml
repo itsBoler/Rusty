@@ -15,6 +15,7 @@ members = [
     "examples/gfx_triangle",
     "examples/gfx_touch",
     "examples/gfx_depth",
+    "examples/gfx_3d",
     "examples/crash_panic",
     "examples/crash_loop",
     "examples/crash_abort",
