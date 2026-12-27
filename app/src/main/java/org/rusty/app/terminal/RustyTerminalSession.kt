@@ -61,6 +61,7 @@ class RustyTerminalSession private constructor(
     val viewClient: TerminalViewClient get() = this
 
     private val pendingOutput = StringBuilder()
+    private var appendEndedWithCr = false
 
     fun attach(view: TerminalView) {
         viewRef.set(view)
@@ -117,6 +118,7 @@ class RustyTerminalSession private constructor(
     }
 
     fun clearScreen() {
+        appendEndedWithCr = false
         val emulator = session.emulator
         if (emulator == null) {
             synchronized(pendingOutput) { pendingOutput.setLength(0) }
@@ -127,19 +129,53 @@ class RustyTerminalSession private constructor(
         viewRef.get()?.onScreenUpdated()
     }
 
-    /** Append output to the terminal; buffered until the view initializes the PTY. */
+    /**
+     * Append output to the terminal; buffered until the view initializes the PTY.
+     * The terminal emulator does not translate bare `\n` into CRLF (a PTY does), so
+     * normalize appended build/program output here to avoid drifting indentation.
+     */
+    @Synchronized
     fun appendOutput(text: String) {
+        if (text.isEmpty()) return
+        val (normalized, endedWithCr) = normalizeAppendedNewlines(text, appendEndedWithCr)
+        appendEndedWithCr = endedWithCr
         val emulator = session.emulator
         if (emulator == null) {
             synchronized(pendingOutput) {
-                pendingOutput.append(text)
+                pendingOutput.append(normalized)
                 if (pendingOutput.length > 200_000) pendingOutput.delete(0, pendingOutput.length - 200_000)
             }
             return
         }
-        val bytes = text.toByteArray(Charsets.UTF_8)
+        val bytes = normalized.toByteArray(Charsets.UTF_8)
         emulator.append(bytes, bytes.size)
         viewRef.get()?.onScreenUpdated()
+    }
+
+    internal companion object {
+        /**
+         * Normalize bare `\n` to CRLF for direct terminal-emulator appends while
+         * preserving existing CRLF/lone CR bytes across chunk boundaries.
+         */
+        fun normalizeAppendedNewlines(
+            text: String,
+            previousEndedWithCr: Boolean,
+        ): Pair<String, Boolean> {
+            var previousWasCr = previousEndedWithCr
+            val out = StringBuilder(text.length + 16)
+            for (ch in text) {
+                if (ch == '\n') {
+                    if (!previousWasCr) out.append('\r')
+                    out.append('\n')
+                    previousWasCr = false
+                } else {
+                    out.append(ch)
+                    previousWasCr = ch == '\r'
+                }
+            }
+            val endsWithCr = text.isNotEmpty() && text.last() == '\r'
+            return out.toString() to endsWithCr
+        }
     }
 
     fun copyTranscript() {
