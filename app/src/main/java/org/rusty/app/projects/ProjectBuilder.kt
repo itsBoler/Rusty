@@ -340,7 +340,10 @@ object ProjectBuilder {
         } else {
             ""
         }
-        return result.copy(output = cacheLine + lockLine + result.output)
+        return result.copy(
+            cacheLine = cacheLine.trimEnd(),
+            lockLine = lockLine.trimEnd(),
+        )
     }
 
     /**

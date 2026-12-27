@@ -45,6 +45,12 @@ data class BuildResult(
     val crateMillis: Map<String, Long> = emptyMap(),
     /** Filtered cargo fingerprint "dirty" reasons (only when captureFingerprint is set). */
     val fingerprintDirty: List<String> = emptyList(),
+    /** Human `phase timing: …` summary; kept out of the visible build log. */
+    val phaseTiming: String = "",
+    /** Cache decision line; kept out of the visible build log. */
+    val cacheLine: String = "",
+    /** Graphics lock note; kept out of the visible build log. */
+    val lockLine: String = "",
 )
 
 /** Receives each line of a process's stdout/stderr as it is produced (never buffered whole). */
@@ -66,6 +72,21 @@ internal const val MAX_DIRTY_REASONS = 80
 /** True for cargo's fingerprint trace lines (only present when CARGO_LOG is enabled). */
 internal fun isFingerprintTrace(line: String): Boolean =
     line.contains("cargo::core::compiler::fingerprint")
+
+/**
+ * Convert one cargo stdout line into a human log line. Non-JSON stdout passes through;
+ * cargo JSON records are dropped except `compiler-message`, whose rustc-rendered text is
+ * kept so errors and warnings remain readable without raw JSON noise.
+ */
+internal fun cleanCargoStdoutLine(line: String): String? {
+    val obj = runCatching { JSONObject(line) }.getOrNull()
+    if (obj == null || !obj.has("reason")) return line
+    if (obj.optString("reason") == "compiler-message") {
+        val text = obj.optJSONObject("message")?.optString("rendered").orEmpty()
+        if (text.isNotBlank()) return text.trimEnd()
+    }
+    return null
+}
 
 /** Builds the exact `cargo` invocation and environment used on-device. */
 object CargoCommand {
@@ -249,13 +270,14 @@ class Builder(
         }
 
         fun onStdout(line: String) {
-            onLine?.invoke("stdout", line)
             DiagnosticParser.parseLine(line)?.let {
                 if (diagnostics.size < MAX_DIAGNOSTICS) diagnostics.add(it)
             }
             if (DiagnosticParser.isBuildFailure(line)) invocationFailed = true
             counter.addStdoutLine(line)
-            stdout.append(line)
+            val clean = cleanCargoStdoutLine(line) ?: return
+            stdout.append(clean)
+            onLine?.invoke("stdout", clean)
         }
 
         fun onStderr(line: String) {
@@ -281,8 +303,9 @@ class Builder(
 
         /** Log-only variants for the `cargo fetch` phase (not parsed as build diagnostics). */
         fun logStdout(line: String) {
-            stdout.append(line)
-            onLine?.invoke("stdout", line)
+            val clean = cleanCargoStdoutLine(line) ?: return
+            stdout.append(clean)
+            onLine?.invoke("stdout", clean)
         }
         fun logStderr(line: String) {
             if (!isFingerprintTrace(line)) {
@@ -411,7 +434,7 @@ class Builder(
         success = success,
         sharedLibrary = so,
         diagnostics = diagnostics,
-        output = phaseLine(desc, sink),
+        output = logBody(sink),
         exitCode = exitCode,
         compiled = sink.counter.compiledCount(),
         fresh = sink.counter.freshCount(),
@@ -420,14 +443,16 @@ class Builder(
         cargoMs = cargoMs,
         crateMillis = sink.crateMillis(),
         fingerprintDirty = sink.counter.dirtyReasons(),
+        phaseTiming = phaseLine(desc, sink),
     )
 
-    /** `phase timing: …` line (kept at the top of the log) followed by the bounded output. */
-    private fun phaseLine(desc: String, sink: BuildSink): String = buildString {
-        append(
-            "phase timing: $desc (crates compiled=${sink.counter.compiledCount()}, " +
-                "fresh=${sink.counter.freshCount()})\n\n",
-        )
+    /** `phase timing: …` summary, stored separately from the human-readable build log. */
+    private fun phaseLine(desc: String, sink: BuildSink): String =
+        "phase timing: $desc (crates compiled=${sink.counter.compiledCount()}, " +
+            "fresh=${sink.counter.freshCount()})"
+
+    /** Bounded human-readable cargo output (stdout cleaned of JSON records, then stderr). */
+    private fun logBody(sink: BuildSink): String = buildString {
         append(sink.stdoutText())
         val stderrText = sink.stderrText()
         if (stderrText.isNotBlank()) {

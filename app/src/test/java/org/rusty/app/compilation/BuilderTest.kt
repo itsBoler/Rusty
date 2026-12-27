@@ -153,6 +153,43 @@ class BuilderTest {
     }
 
     @Test
+    fun outputContainsHumanCargoLinesOnlyAndKeepsPhaseTimingSeparate() {
+        val e = env()
+        writeProducedLibrary(e)
+        val rendered = "warning: unused variable: `x`\\n --> src/main.rs:2:9\\n"
+        val stdout = listOf(
+            """{"reason":"compiler-artifact","target":{"name":"hello"},"fresh":false}""",
+            """{"reason":"build-finished","success":true}""",
+            """{"reason":"compiler-message","message":{"level":"warning","message":"unused variable: `x`","rendered":"$rendered"}}""",
+            "plain cargo stdout",
+        )
+        val stderr = listOf("   Compiling hello v0.1.0")
+        val runner = fakeRunner(stdout = stdout, stderr = stderr)
+        val seen = mutableListOf<Pair<String, String>>()
+
+        val result = Builder(e, runner).compile(tmp.root, onLine = { stream, line -> seen += stream to line })
+
+        assertTrue(result.success)
+        assertTrue(result.output.contains("warning: unused variable: `x`"))
+        assertTrue(result.output.contains("plain cargo stdout"))
+        assertTrue(result.output.contains("Compiling hello v0.1.0"))
+        assertFalse("raw cargo JSON must not reach the visible log: ${result.output}", result.output.contains("\"reason\""))
+        assertFalse(result.output.contains("compiler-artifact"))
+        assertFalse(result.output.contains("build-finished"))
+        assertFalse("phase timing must not be mixed into the log", result.output.contains("phase timing"))
+        assertTrue(result.phaseTiming.startsWith("phase timing:"))
+        assertTrue(result.phaseTiming.contains("compiled=1"))
+        assertEquals(1, result.compiled)
+        assertEquals(1, result.diagnostics.size)
+        assertEquals("warning", result.diagnostics[0].level)
+
+        assertTrue("onLine must receive cleaned lines, got $seen", seen.any { it.second.contains("Compiling hello") })
+        assertTrue("onLine must receive rendered compiler message", seen.any { it.second.contains("unused variable") })
+        assertTrue("onLine must pass non-JSON through", seen.any { it.second.contains("plain cargo stdout") })
+        assertTrue("onLine must not receive raw JSON: $seen", seen.none { it.second.contains("\"reason\"") })
+    }
+
+    @Test
     fun captureFingerprintEnablesCargoLog() {
         val e = env().copy(captureFingerprint = true)
         assertTrue(CargoCommand.environment(e)["CARGO_LOG"]!!.contains("fingerprint"))

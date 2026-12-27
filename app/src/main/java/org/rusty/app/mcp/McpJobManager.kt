@@ -446,9 +446,9 @@ class McpJobManager(
         }
 
     private fun appendBuildSummaryLines(jobId: String, project: ProjectManager.Project, result: BuildResult) {
-        result.output.lineSequence().takeWhile {
-            it.startsWith("cache:") || it.startsWith("lock:") || it.startsWith("phase timing")
-        }.forEach { appendSanitized(jobId, "info", it, project) }
+        listOf(result.cacheLine, result.lockLine, result.phaseTiming)
+            .filter { it.isNotBlank() }
+            .forEach { appendSanitized(jobId, "info", it, project) }
     }
 
     private fun recordSlowBuild(project: ProjectManager.Project, result: BuildResult, startedAt: Long, reason: String) {

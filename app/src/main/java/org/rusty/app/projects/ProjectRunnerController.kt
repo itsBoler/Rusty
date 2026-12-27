@@ -272,7 +272,7 @@ class ProjectRunnerController(
     /** Publish structured diagnostics and the phase-timing line for the UI. */
     private fun record(result: BuildResult) {
         _diagnostics.value = result.diagnostics
-        _phaseTiming.value = result.output.lineSequence().firstOrNull { it.startsWith("phase timing") }
+        _phaseTiming.value = result.phaseTiming.takeIf { it.isNotBlank() }
     }
 
     /** Persist a slow build (>5 crates, or any SDK crate) with what was rebuilt and why. */
