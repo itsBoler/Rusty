@@ -13,6 +13,7 @@ members = [
     "examples/gfx_probe",
     "examples/gfx_clear",
     "examples/gfx_triangle",
+    "examples/gfx_touch",
     "examples/crash_panic",
     "examples/crash_loop",
     "examples/crash_abort",

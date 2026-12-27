@@ -195,6 +195,18 @@ class GraphicsSessionClient(
         if (active && startSent) surfaceLost = true
     }
 
+    /** Forward a touch event (surface pixels) to the `:gfx` program. */
+    fun touch(kind: Int, pointerId: Int, x: Float, y: Float) {
+        if (!active || !startSent) return
+        val bundle = Bundle().apply {
+            putInt(GraphicsSessionService.KEY_TOUCH_KIND, kind)
+            putInt(GraphicsSessionService.KEY_POINTER_ID, pointerId)
+            putFloat(GraphicsSessionService.KEY_TOUCH_X, x)
+            putFloat(GraphicsSessionService.KEY_TOUCH_Y, y)
+        }
+        send(Message.obtain(null, GraphicsSessionService.MSG_TOUCH).apply { data = bundle })
+    }
+
     fun pause() {
         if (active && startSent) send(Message.obtain(null, GraphicsSessionService.MSG_PAUSE))
     }

@@ -67,9 +67,7 @@ macro_rules! rusty_graphics_program {
             ) -> i32 {
                 if !event.is_null() {
                     // SAFETY: the host guarantees a valid pointer for this call.
-                    if let Some(decoded) = $crate::rusty::decode_event(unsafe { &*event }) {
-                        $crate::rusty::apply_event(decoded);
-                    }
+                    $crate::rusty::apply_raw_event(unsafe { &*event });
                 }
                 0
             }

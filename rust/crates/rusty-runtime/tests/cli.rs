@@ -38,7 +38,7 @@ fn stderr_of(output: &Output) -> String {
 
 const VALID: &str = r#"
 #[no_mangle]
-pub extern "C" fn rusty_abi_version() -> u32 { 1 }
+pub extern "C" fn rusty_abi_version() -> u32 { 2 }
 #[no_mangle]
 pub extern "C" fn rusty_entry() -> i32 {
     println!("Hello from Rusty!");
@@ -97,7 +97,7 @@ fn reports_missing_entry_symbol() {
         "noentry",
         r#"
 #[no_mangle]
-pub extern "C" fn rusty_abi_version() -> u32 { 1 }
+pub extern "C" fn rusty_abi_version() -> u32 { 2 }
 "#,
     );
     let output = runtime(&["run", "--lib", lib.to_str().unwrap()]);
@@ -116,7 +116,7 @@ fn propagates_nonzero_exit_and_stderr() {
         "nonzero",
         r#"
 #[no_mangle]
-pub extern "C" fn rusty_abi_version() -> u32 { 1 }
+pub extern "C" fn rusty_abi_version() -> u32 { 2 }
 #[no_mangle]
 pub extern "C" fn rusty_entry() -> i32 {
     eprintln!("boom from the program");
@@ -140,7 +140,7 @@ fn does_not_deadlock_on_large_output() {
         "big",
         r#"
 #[no_mangle]
-pub extern "C" fn rusty_abi_version() -> u32 { 1 }
+pub extern "C" fn rusty_abi_version() -> u32 { 2 }
 #[no_mangle]
 pub extern "C" fn rusty_entry() -> i32 {
     use std::io::Write;

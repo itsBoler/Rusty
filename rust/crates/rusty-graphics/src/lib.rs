@@ -19,7 +19,7 @@ mod android {
     use std::sync::{Arc, Mutex};
 
     use jni::objects::{JClass, JObject, JString};
-    use jni::sys::{jboolean, jint, JNI_FALSE, JNI_TRUE};
+    use jni::sys::{jboolean, jfloat, jint, JNI_FALSE, JNI_TRUE};
     use jni::JNIEnv;
     use rusty_abi::{RustyGraphicsEvent, RUSTY_EVENT_DESTROYED};
     use rusty_graphics_host::GraphicsProgram;
@@ -210,6 +210,31 @@ mod android {
                 kind: kind as u32,
                 width: width as u32,
                 height: height as u32,
+                pointer_id: 0,
+                x: 0.0,
+                y: 0.0,
+            });
+        }
+    }
+
+    /// `GraphicsHost.nativeTouch(kind, pointerId, x, y)` — forward a touch event.
+    #[no_mangle]
+    pub extern "system" fn Java_org_rusty_app_graphics_GraphicsHost_nativeTouch(
+        _env: JNIEnv,
+        _class: JClass,
+        kind: jint,
+        pointer_id: jint,
+        x: jfloat,
+        y: jfloat,
+    ) {
+        if let Some(state) = STATE.lock().expect("state lock").as_ref() {
+            let _ = state.program.event(RustyGraphicsEvent {
+                kind: kind as u32,
+                width: 0,
+                height: 0,
+                pointer_id: pointer_id as u32,
+                x,
+                y,
             });
         }
     }
@@ -225,6 +250,9 @@ mod android {
                 kind: RUSTY_EVENT_DESTROYED,
                 width: 0,
                 height: 0,
+                pointer_id: 0,
+                x: 0.0,
+                y: 0.0,
             });
         }
     }

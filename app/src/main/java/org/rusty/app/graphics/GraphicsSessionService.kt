@@ -79,6 +79,17 @@ class GraphicsSessionService : Service() {
                 MSG_RESUME -> if (GraphicsHost.started && !GraphicsHost.exited()) {
                     GraphicsHost.event(GraphicsHost.EVENT_RESUME)
                 }
+                MSG_TOUCH -> {
+                    if (GraphicsHost.started && !GraphicsHost.exited()) {
+                        val d = msg.data
+                        GraphicsHost.touch(
+                            d.getInt(KEY_TOUCH_KIND),
+                            d.getInt(KEY_POINTER_ID),
+                            d.getFloat(KEY_TOUCH_X),
+                            d.getFloat(KEY_TOUCH_Y),
+                        )
+                    }
+                }
                 MSG_STOP -> handleStop()
             }
             true
@@ -248,6 +259,7 @@ class GraphicsSessionService : Service() {
         const val MSG_PAUSE = 3
         const val MSG_RESUME = 4
         const val MSG_STOP = 5
+        const val MSG_TOUCH = 6
         const val MSG_STARTED = 10
         const val MSG_OUTCOME = 11
 
@@ -261,5 +273,9 @@ class GraphicsSessionService : Service() {
         const val KEY_OUTPUT_PATH = "outputPath"
         const val KEY_WINDOW_MS = "windowMs"
         const val KEY_OUTCOME = "outcome"
+        const val KEY_TOUCH_KIND = "touchKind"
+        const val KEY_POINTER_ID = "pointerId"
+        const val KEY_TOUCH_X = "touchX"
+        const val KEY_TOUCH_Y = "touchY"
     }
 }

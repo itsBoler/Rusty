@@ -130,7 +130,7 @@ class OnDeviceCompileTest {
                 include!("program.rs");
 
                 #[no_mangle]
-                pub extern "C" fn rusty_abi_version() -> u32 { 1 }
+                pub extern "C" fn rusty_abi_version() -> u32 { 2 }
 
                 #[no_mangle]
                 pub extern "C" fn rusty_entry() -> i32 { main(); 0 }

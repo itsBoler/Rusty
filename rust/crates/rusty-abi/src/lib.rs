@@ -10,7 +10,7 @@
 #![allow(non_camel_case_types)]
 
 /// Version of the Rusty execution ABI implemented by this crate.
-pub const RUSTY_ABI_VERSION: u32 = 1;
+pub const RUSTY_ABI_VERSION: u32 = 2;
 
 /// Symbol the host resolves to read the library's ABI version.
 pub const SYMBOL_ABI_VERSION: &str = "rusty_abi_version";
@@ -33,6 +33,14 @@ pub const RUSTY_EVENT_DESTROYED: u32 = 2;
 pub const RUSTY_EVENT_PAUSE: u32 = 3;
 /// Graphics event: the app was resumed.
 pub const RUSTY_EVENT_RESUME: u32 = 4;
+/// Touch event: a finger went down.
+pub const RUSTY_EVENT_TOUCH_DOWN: u32 = 5;
+/// Touch event: a finger moved.
+pub const RUSTY_EVENT_TOUCH_MOVE: u32 = 6;
+/// Touch event: a finger went up.
+pub const RUSTY_EVENT_TOUCH_UP: u32 = 7;
+/// Touch event: the gesture was cancelled.
+pub const RUSTY_EVENT_TOUCH_CANCEL: u32 = 8;
 
 /// Configuration passed to [`RustyGraphicsMainFn`] when a graphics program starts.
 #[repr(C)]
@@ -46,9 +54,9 @@ pub struct RustyGraphicsConfig {
     pub height: u32,
 }
 
-/// A lifecycle event delivered to [`RustyGraphicsEventFn`].
+/// A lifecycle or touch event delivered to [`RustyGraphicsEventFn`].
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RustyGraphicsEvent {
     /// One of the `RUSTY_EVENT_*` constants.
     pub kind: u32,
@@ -56,6 +64,12 @@ pub struct RustyGraphicsEvent {
     pub width: u32,
     /// Surface height for resize events, otherwise zero.
     pub height: u32,
+    /// Touch pointer id for touch events, otherwise zero.
+    pub pointer_id: u32,
+    /// Touch X in surface pixels for touch events, otherwise zero.
+    pub x: f32,
+    /// Touch Y in surface pixels for touch events, otherwise zero.
+    pub y: f32,
 }
 
 /// Signature of the `rusty_abi_version` export.
@@ -72,14 +86,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn abi_version_is_one() {
-        assert_eq!(RUSTY_ABI_VERSION, 1);
+    fn abi_version_is_two() {
+        assert_eq!(RUSTY_ABI_VERSION, 2);
     }
 
     #[test]
     fn structs_are_ffi_stable() {
         assert_eq!(core::mem::size_of::<RustyGraphicsConfig>(), 12);
-        assert_eq!(core::mem::size_of::<RustyGraphicsEvent>(), 12);
+        assert_eq!(core::mem::size_of::<RustyGraphicsEvent>(), 24);
     }
 
     #[test]
@@ -90,6 +104,10 @@ mod tests {
             RUSTY_EVENT_DESTROYED,
             RUSTY_EVENT_PAUSE,
             RUSTY_EVENT_RESUME,
+            RUSTY_EVENT_TOUCH_DOWN,
+            RUSTY_EVENT_TOUCH_MOVE,
+            RUSTY_EVENT_TOUCH_UP,
+            RUSTY_EVENT_TOUCH_CANCEL,
         ];
         for (i, a) in kinds.iter().enumerate() {
             for b in &kinds[i + 1..] {

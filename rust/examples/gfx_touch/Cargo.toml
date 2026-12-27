@@ -1,0 +1,13 @@
+[package]
+name = "gfx_touch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rusty touch sample: logs every finger event with surface-pixel coordinates."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-wrapper.workspace = true
+rusty.workspace = true

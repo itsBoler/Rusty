@@ -17,6 +17,8 @@ use std::sync::{Mutex, Once};
 use rusty_abi::{
     RustyGraphicsConfig, RustyGraphicsEvent, RUSTY_ABI_VERSION, RUSTY_EVENT_CREATED,
     RUSTY_EVENT_DESTROYED, RUSTY_EVENT_PAUSE, RUSTY_EVENT_RESIZED, RUSTY_EVENT_RESUME,
+    RUSTY_EVENT_TOUCH_CANCEL, RUSTY_EVENT_TOUCH_DOWN, RUSTY_EVENT_TOUCH_MOVE,
+    RUSTY_EVENT_TOUCH_UP,
 };
 
 /// Build the config Rusty passes to `rusty_graphics_main`.
@@ -60,13 +62,76 @@ pub struct Event {
     pub height: u32,
 }
 
-/// Decode a raw [`RustyGraphicsEvent`] from the host.
+/// Decode a raw lifecycle [`RustyGraphicsEvent`] from the host.
 pub fn decode_event(event: &RustyGraphicsEvent) -> Option<Event> {
     EventKind::from_raw(event.kind).map(|kind| Event {
         kind,
         width: event.width,
         height: event.height,
     })
+}
+
+/// Kind of a touch event delivered by the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchPhase {
+    Down,
+    Move,
+    Up,
+    Cancel,
+}
+
+impl TouchPhase {
+    /// Map the raw ABI touch event code to a phase.
+    pub fn from_raw(kind: u32) -> Option<TouchPhase> {
+        Some(match kind {
+            RUSTY_EVENT_TOUCH_DOWN => TouchPhase::Down,
+            RUSTY_EVENT_TOUCH_MOVE => TouchPhase::Move,
+            RUSTY_EVENT_TOUCH_UP => TouchPhase::Up,
+            RUSTY_EVENT_TOUCH_CANCEL => TouchPhase::Cancel,
+            _ => return None,
+        })
+    }
+}
+
+/// One touch event in surface pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TouchEvent {
+    pub phase: TouchPhase,
+    pub pointer_id: u32,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Decode a raw touch [`RustyGraphicsEvent`] from the host.
+pub fn decode_touch_event(event: &RustyGraphicsEvent) -> Option<TouchEvent> {
+    TouchPhase::from_raw(event.kind).map(|phase| TouchEvent {
+        phase,
+        pointer_id: event.pointer_id,
+        x: event.x,
+        y: event.y,
+    })
+}
+
+static TOUCH_QUEUE: Mutex<Vec<TouchEvent>> = Mutex::new(Vec::new());
+
+fn queue_touch_event(event: TouchEvent) {
+    TOUCH_QUEUE.lock().expect("touch queue lock").push(event);
+}
+
+/// Drain the queued touch events. `run` and `run_wgpu` drain this into `Frame::touches`
+/// / `Context::touches` once per frame.
+pub fn take_touch_events() -> Vec<TouchEvent> {
+    let mut queue = TOUCH_QUEUE.lock().expect("touch queue lock");
+    queue.drain(..).collect()
+}
+
+/// Apply any raw graphics event from the host (lifecycle or touch).
+pub fn apply_raw_event(event: &RustyGraphicsEvent) {
+    if let Some(touch) = decode_touch_event(event) {
+        queue_touch_event(touch);
+    } else if let Some(decoded) = decode_event(event) {
+        apply_event(decoded);
+    }
 }
 
 /// The Android native window Rusty provides to a graphics program.
@@ -116,6 +181,7 @@ pub(crate) fn reset_run_state() {
     STOP.store(false, Ordering::SeqCst);
     PAUSED.store(false, Ordering::SeqCst);
     FRAMES.store(0, Ordering::SeqCst);
+    TOUCH_QUEUE.lock().expect("touch queue lock").clear();
 }
 
 pub(crate) fn count_frame() {
@@ -200,10 +266,12 @@ pub fn guarded<F: FnOnce()>(body: F) -> i32 {
 }
 
 /// A single frame handed to the user's render callback.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
+    /// Touch events received since the previous frame, in surface pixels.
+    pub touches: Vec<TouchEvent>,
 }
 
 /// Run the graphics loop: calls `render` each frame until stopped, applying
@@ -221,6 +289,7 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
     let mut frame = Frame {
         width: window.width,
         height: window.height,
+        touches: Vec::new(),
     };
     heartbeat();
     let mut frames: u64 = 0;
@@ -233,6 +302,7 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
             std::thread::sleep(std::time::Duration::from_millis(16));
             continue;
         }
+        frame.touches = take_touch_events();
         render(&mut frame);
         count_frame();
         frames += 1;
@@ -276,6 +346,9 @@ mod tests {
             kind: RUSTY_EVENT_RESIZED,
             width: 1280,
             height: 720,
+            pointer_id: 0,
+            x: 0.0,
+            y: 0.0,
         };
         assert_eq!(
             decode_event(&raw),
@@ -285,6 +358,59 @@ mod tests {
                 height: 720
             })
         );
+    }
+
+    #[test]
+    fn touch_events_decode_and_queue_per_frame() {
+        let _guard = STATIC_TEST_LOCK.lock().unwrap();
+        clear_host_window();
+        set_host_window(0x1234, 640, 480);
+        let mut seen = Vec::new();
+        let mut frame_no = 0u32;
+        let code = run(|frame| {
+            frame_no += 1;
+            if frame_no == 1 {
+                assert!(frame.touches.is_empty());
+                apply_raw_event(&RustyGraphicsEvent {
+                    kind: RUSTY_EVENT_TOUCH_DOWN,
+                    width: 0,
+                    height: 0,
+                    pointer_id: 7,
+                    x: 12.5,
+                    y: 34.25,
+                });
+                apply_raw_event(&RustyGraphicsEvent {
+                    kind: RUSTY_EVENT_TOUCH_MOVE,
+                    width: 0,
+                    height: 0,
+                    pointer_id: 8,
+                    x: 100.0,
+                    y: 200.0,
+                });
+            } else {
+                seen = frame.touches.clone();
+                request_stop();
+            }
+        });
+        assert_eq!(code, 0);
+        assert_eq!(
+            seen,
+            vec![
+                TouchEvent {
+                    phase: TouchPhase::Down,
+                    pointer_id: 7,
+                    x: 12.5,
+                    y: 34.25,
+                },
+                TouchEvent {
+                    phase: TouchPhase::Move,
+                    pointer_id: 8,
+                    x: 100.0,
+                    y: 200.0,
+                },
+            ]
+        );
+        clear_host_window();
     }
 
     static STATIC_TEST_LOCK: Mutex<()> = Mutex::new(());

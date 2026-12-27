@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use rusty_abi::{
     RustyGraphicsEvent, RUSTY_ABI_VERSION, RUSTY_EVENT_CREATED, RUSTY_EVENT_DESTROYED,
-    RUSTY_EVENT_PAUSE, RUSTY_EVENT_RESIZED, RUSTY_EVENT_RESUME,
+    RUSTY_EVENT_PAUSE, RUSTY_EVENT_RESIZED, RUSTY_EVENT_RESUME, RUSTY_EVENT_TOUCH_CANCEL,
+    RUSTY_EVENT_TOUCH_DOWN, RUSTY_EVENT_TOUCH_MOVE, RUSTY_EVENT_TOUCH_UP,
 };
 use rusty_graphics_host::GraphicsProgram;
 
@@ -53,6 +54,25 @@ fn loads_and_drives_graphics_program() {
             kind,
             width: 100,
             height: 50,
+            pointer_id: 0,
+            x: 0.0,
+            y: 0.0,
+        };
+        assert_eq!(program.event(event), 0);
+    }
+    for kind in [
+        RUSTY_EVENT_TOUCH_DOWN,
+        RUSTY_EVENT_TOUCH_MOVE,
+        RUSTY_EVENT_TOUCH_UP,
+        RUSTY_EVENT_TOUCH_CANCEL,
+    ] {
+        let event = RustyGraphicsEvent {
+            kind,
+            width: 0,
+            height: 0,
+            pointer_id: 3,
+            x: 12.0,
+            y: 34.0,
         };
         assert_eq!(program.event(event), 0);
     }

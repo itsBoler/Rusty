@@ -35,7 +35,7 @@ impl fmt::Display for LoadError {
             }
             LoadError::AbiMismatch { found, expected } => write!(
                 f,
-                "ABI version mismatch: library reports {found}, runtime expects {expected}"
+                "ABI version mismatch: library reports {found}, runtime expects {expected}; rebuild the program (Run again) to update its ABI"
             ),
         }
     }

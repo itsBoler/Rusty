@@ -1684,6 +1684,7 @@ fun EditorScreen(
                 onSurfaceAvailable = { surface, w, h -> graphicsClient.onSurfaceAvailable(surface, w, h) },
                 onSurfaceChanged = { w, h -> graphicsClient.onSurfaceChanged(w, h) },
                 onSurfaceDestroyed = { graphicsClient.onSurfaceDestroyed() },
+                onTouch = { kind, pointerId, x, y -> graphicsClient.touch(kind, pointerId, x, y) },
                 onTextureViewReady = { view -> graphicsTextureView = view },
             )
         }

@@ -19,6 +19,10 @@ object GraphicsHost {
     const val EVENT_DESTROYED = 2
     const val EVENT_PAUSE = 3
     const val EVENT_RESUME = 4
+    const val EVENT_TOUCH_DOWN = 5
+    const val EVENT_TOUCH_MOVE = 6
+    const val EVENT_TOUCH_UP = 7
+    const val EVENT_TOUCH_CANCEL = 8
 
     @Volatile
     var started = false
@@ -31,6 +35,7 @@ object GraphicsHost {
     private external fun nativeRedirectOutput(path: String)
     private external fun nativeStart(path: String, surface: Surface, width: Int, height: Int, resultPath: String, statsPath: String, windowMs: Int): Boolean
     private external fun nativeEvent(kind: Int, width: Int, height: Int)
+    private external fun nativeTouch(kind: Int, pointerId: Int, x: Float, y: Float)
     private external fun nativeStop()
     private external fun nativeExited(): Boolean
     private external fun nativeReset()
@@ -69,6 +74,11 @@ object GraphicsHost {
 
     fun event(kind: Int, width: Int = 0, height: Int = 0) {
         nativeEvent(kind, width, height)
+    }
+
+    /** Forward one touch event to the running program; coordinates are surface pixels. */
+    fun touch(kind: Int, pointerId: Int, x: Float, y: Float) {
+        if (started && !stopped) nativeTouch(kind, pointerId, x, y)
     }
 
     fun stop() {

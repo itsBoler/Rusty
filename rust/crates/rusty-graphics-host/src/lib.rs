@@ -47,7 +47,7 @@ impl fmt::Display for GraphicsLoadError {
             }
             GraphicsLoadError::AbiMismatch { found, expected } => write!(
                 f,
-                "graphics ABI mismatch: program reports {found}, host expects {expected}"
+                "graphics ABI mismatch: program reports {found}, host expects {expected}; rebuild the program (Run again) to update its ABI"
             ),
         }
     }
@@ -161,5 +161,19 @@ impl GraphicsProgram {
     pub fn event(&self, event: RustyGraphicsEvent) -> i32 {
         // SAFETY: signature fixed by the Rusty graphics ABI.
         unsafe { (self.event)(&event) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn abi_mismatch_message_explains_rebuild() {
+        let message = GraphicsLoadError::AbiMismatch { found: 1, expected: 2 }.to_string();
+        assert!(message.contains("ABI mismatch"), "{message}");
+        assert!(message.contains("reports 1"), "{message}");
+        assert!(message.contains("expects 2"), "{message}");
+        assert!(message.contains("rebuild"), "{message}");
     }
 }

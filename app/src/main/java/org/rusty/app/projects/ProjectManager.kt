@@ -444,7 +444,7 @@ class ProjectManager(baseDir: File) {
         const val WRAPPER = "mod user {\n" +
             "    include!(\"main.rs\");\n\n" +
             "    #[no_mangle]\n" +
-            "    pub extern \"C\" fn rusty_abi_version() -> u32 { 1 }\n\n" +
+            "    pub extern \"C\" fn rusty_abi_version() -> u32 { 2 }\n\n" +
             "    #[no_mangle]\n" +
             "    pub extern \"C\" fn rusty_entry() -> i32 {\n" +
             "        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| main())) {\n" +

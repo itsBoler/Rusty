@@ -47,6 +47,8 @@ pub struct Context {
     bind_group: Option<wgpu::BindGroup>,
     uniform: Option<wgpu::Buffer>,
     angle: f32,
+    /// Touch events received since the previous frame, in surface pixels.
+    pub touches: Vec<crate::TouchEvent>,
 }
 
 impl Context {
@@ -96,6 +98,7 @@ impl Context {
             bind_group: None,
             uniform: None,
             angle: 0.0,
+            touches: Vec::new(),
         })
     }
 
@@ -476,6 +479,7 @@ pub fn run_wgpu<F: FnMut(&mut Context)>(mut render: F) -> i32 {
             std::thread::sleep(std::time::Duration::from_millis(16));
             continue;
         }
+        context.touches = crate::take_touch_events();
         let frame_start = Instant::now();
         stats.begin_frame(frame_start);
         render(&mut context);

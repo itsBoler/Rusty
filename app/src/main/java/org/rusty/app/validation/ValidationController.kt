@@ -190,7 +190,7 @@ class ValidationController(private val context: Context) {
         File(dir, "src/program.rs").writeText(program)
         File(dir, "src/lib.rs").writeText(
             "mod user {\n    include!(\"program.rs\");\n\n" +
-                "    #[no_mangle]\n    pub extern \"C\" fn rusty_abi_version() -> u32 { 1 }\n\n" +
+                "    #[no_mangle]\n    pub extern \"C\" fn rusty_abi_version() -> u32 { 2 }\n\n" +
                 "    #[no_mangle]\n    pub extern \"C\" fn rusty_entry() -> i32 { main(); 0 }\n}\n",
         )
     }

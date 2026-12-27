@@ -66,6 +66,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import org.rusty.app.graphics.GraphicsTouch
 
 enum class GraphicsPhase { IDLE, BUILDING, RUNNING, STOPPED, CRASHED }
 
@@ -95,13 +96,16 @@ private fun GraphicsProgramSurface(
     onSurfaceAvailable: (Surface, Int, Int) -> Unit,
     onSurfaceChanged: (Int, Int) -> Unit,
     onSurfaceDestroyed: () -> Unit,
+    onTouch: (Int, Int, Float, Float) -> Unit,
     onTextureViewReady: (TextureView?) -> Unit,
 ) {
     val currentAvailable = rememberUpdatedState(onSurfaceAvailable)
     val currentChanged = rememberUpdatedState(onSurfaceChanged)
     val currentDestroyed = rememberUpdatedState(onSurfaceDestroyed)
+    val currentTouch = rememberUpdatedState(onTouch)
     val currentReady = rememberUpdatedState(onTextureViewReady)
     val slot = remember { TextureSurfaceSlot() }
+    val surfaceSize = remember { intArrayOf(0, 0) }
     DisposableEffect(Unit) {
         onDispose {
             currentReady.value(null)
@@ -114,24 +118,46 @@ private fun GraphicsProgramSurface(
             TextureView(ctx).apply {
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                        if (w > 0 && h > 0) st.setDefaultBufferSize(w, h)
+                        if (w > 0 && h > 0) {
+                            st.setDefaultBufferSize(w, h)
+                            surfaceSize[0] = w
+                            surfaceSize[1] = h
+                        }
                         val old = slot.replace(Surface(st))
                         runCatching { old?.release() }
                         currentAvailable.value(slot.surface!!, w, h)
                     }
 
                     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
-                        if (w > 0 && h > 0) st.setDefaultBufferSize(w, h)
+                        if (w > 0 && h > 0) {
+                            st.setDefaultBufferSize(w, h)
+                            surfaceSize[0] = w
+                            surfaceSize[1] = h
+                        }
                         currentChanged.value(w, h)
                     }
 
                     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                         currentDestroyed.value()
+                        surfaceSize[0] = 0
+                        surfaceSize[1] = 0
                         slot.release()
                         return true
                     }
 
                     override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                }
+                setOnTouchListener { view, event ->
+                    GraphicsTouch.forward(
+                        event,
+                        view.width,
+                        view.height,
+                        surfaceSize[0],
+                        surfaceSize[1],
+                    ) { kind, pointerId, x, y ->
+                        currentTouch.value(kind, pointerId, x, y)
+                    }
+                    true
                 }
                 currentReady.value(this)
             }
@@ -179,6 +205,7 @@ fun GraphicsViewportOverlay(
     onSurfaceAvailable: (Surface, Int, Int) -> Unit,
     onSurfaceChanged: (Int, Int) -> Unit,
     onSurfaceDestroyed: () -> Unit,
+    onTouch: (Int, Int, Float, Float) -> Unit,
     onTextureViewReady: (TextureView?) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -240,6 +267,7 @@ fun GraphicsViewportOverlay(
             onSurfaceAvailable = onSurfaceAvailable,
             onSurfaceChanged = onSurfaceChanged,
             onSurfaceDestroyed = onSurfaceDestroyed,
+            onTouch = onTouch,
             onTextureViewReady = onTextureViewReady,
         )
 

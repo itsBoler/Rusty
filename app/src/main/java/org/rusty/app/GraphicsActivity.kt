@@ -19,6 +19,7 @@ import java.io.File
 import org.json.JSONObject
 import org.rusty.app.graphics.GfxStatusStore
 import org.rusty.app.graphics.GraphicsHost
+import org.rusty.app.graphics.GraphicsTouch
 
 /**
  * Graphics viewport. Runs in a **separate process** (`android:process=":gfx"`) so a
@@ -96,6 +97,14 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
         surfaceView = SurfaceView(this)
         surfaceView.holder.addCallback(this)
+        surfaceView.setOnTouchListener { view, event ->
+            if (GraphicsHost.started && !GraphicsHost.exited()) {
+                GraphicsTouch.forward(event, view.width, view.height, lastWidth, lastHeight) { kind, id, x, y ->
+                    GraphicsHost.touch(kind, id, x, y)
+                }
+            }
+            true
+        }
 
         status = TextView(this).apply {
             setTextColor(Color.parseColor("#C9CFD9"))
