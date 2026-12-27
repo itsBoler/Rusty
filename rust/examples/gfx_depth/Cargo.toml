@@ -1,0 +1,13 @@
+[package]
+name = "gfx_depth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rusty wgpu sample: draws a coloured mesh through a depth buffer using ctx.render."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rusty-wrapper.workspace = true
+rusty = { workspace = true, features = ["wgpu"] }

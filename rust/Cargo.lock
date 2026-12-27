@@ -357,6 +357,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gfx_depth"
+version = "0.1.0"
+dependencies = [
+ "rusty",
+ "rusty-wrapper",
+]
+
+[[package]]
 name = "gfx_probe"
 version = "0.1.0"
 dependencies = [

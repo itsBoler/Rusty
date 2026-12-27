@@ -37,6 +37,16 @@ fn fs() -> @location(0) vec4<f32> {
 }
 "#;
 
+/// Device limits: GLES/WebGL2 fallback uses conservative downlevel limits; native
+/// Vulkan/other backends use wgpu defaults.
+fn required_limits(backend: wgpu::Backend, adapter_limits: &wgpu::Limits) -> wgpu::Limits {
+    if backend == wgpu::Backend::Gl {
+        wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter_limits.clone())
+    } else {
+        wgpu::Limits::default()
+    }
+}
+
 /// A live wgpu context bound to Rusty's surface.
 pub struct Context {
     pub device: wgpu::Device,
@@ -80,10 +90,13 @@ impl Context {
         }))
         .map_err(|e| format!("request_adapter: {e}"))?;
 
-        let (device, queue) = pollster::block_on(
-            adapter.request_device(&wgpu::DeviceDescriptor::default()),
-        )
-        .map_err(|e| format!("request_device: {e}"))?;
+        let device_descriptor = wgpu::DeviceDescriptor {
+            label: Some("rusty-device"),
+            required_limits: required_limits(adapter.get_info().backend, &adapter.limits()),
+            ..Default::default()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&device_descriptor))
+            .map_err(|e| format!("request_device: {e}"))?;
 
         let config = surface
             .get_default_config(&adapter, window.width.max(1), window.height.max(1))
@@ -196,16 +209,16 @@ impl Context {
 
     /// Acquire the next surface texture, reconfiguring after an outdated/lost surface.
     fn acquire_frame(&mut self) -> Result<wgpu::SurfaceTexture, String> {
-        for attempt in 0..2 {
+        for attempt in 0..4 {
             match self.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(texture)
                 | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => return Ok(texture),
                 wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                    if attempt == 0 {
-                        self.surface.configure(&self.device, &self.config);
-                        continue;
+                    self.surface.configure(&self.device, &self.config);
+                    if attempt == 3 {
+                        return Err("surface outdated or lost".to_string());
                     }
-                    return Err("surface outdated or lost".to_string());
+                    continue;
                 }
                 wgpu::CurrentSurfaceTexture::Timeout => return Err("surface timeout".to_string()),
                 wgpu::CurrentSurfaceTexture::Occluded => return Err("surface occluded".to_string()),
@@ -217,18 +230,33 @@ impl Context {
         Err("surface unavailable".to_string())
     }
 
-    /// Render one frame: acquire a texture and clear it to `color`.
-    pub fn render_clear(&mut self, color: wgpu::Color) -> Result<(), String> {
+    /// Render one frame with a custom draw callback.
+    ///
+    /// Rusty acquires the current surface texture, creates its view and a command encoder,
+    /// calls `draw(&view, &mut encoder)`, then submits and presents the frame. This avoids
+    /// requiring programs to touch the raw surface or build their own swapchain.
+    pub fn render<F>(&mut self, draw: F) -> Result<(), String>
+    where
+        F: FnOnce(&wgpu::TextureView, &mut wgpu::CommandEncoder),
+    {
         let frame = self.acquire_frame()?;
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rusty-clear") });
-        {
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("rusty-frame"),
+        });
+        draw(&view, &mut encoder);
+        self.queue.submit(std::iter::once(encoder.finish()));
+        self.queue.present(frame);
+        Ok(())
+    }
+
+    /// Render one frame: acquire a texture and clear it to `color`.
+    pub fn render_clear(&mut self, color: wgpu::Color) -> Result<(), String> {
+        self.render(|view, encoder| {
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("rusty-clear-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -241,10 +269,7 @@ impl Context {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-        }
-        self.queue.submit(std::iter::once(encoder.finish()));
-        self.queue.present(frame);
-        Ok(())
+        })
     }
 
     /// Clear the frame to an RGBA colour (`a` defaults to 1.0).
@@ -261,18 +286,13 @@ impl Context {
         self.queue
             .write_buffer(self.uniform.as_ref().expect("uniform"), 0, &data);
 
-        let frame = self.acquire_frame()?;
-        let pipeline = self.pipeline.as_ref().expect("pipeline");
-        let bind_group = self.bind_group.as_ref().expect("bind group");
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("rusty-triangle"),
-        });
-        {
+        let pipeline = self.pipeline.as_ref().expect("pipeline").clone();
+        let bind_group = self.bind_group.as_ref().expect("bind group").clone();
+        self.render(move |view, encoder| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("rusty-triangle-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -290,13 +310,10 @@ impl Context {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, bind_group, &[]);
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
             pass.draw(0..3, 0..1);
-        }
-        self.queue.submit(std::iter::once(encoder.finish()));
-        self.queue.present(frame);
-        Ok(())
+        })
     }
 }
 
@@ -515,4 +532,20 @@ pub fn run_wgpu<F: FnMut(&mut Context)>(mut render: F) -> i32 {
     stats.finish();
     crate::record_result(&format!("ok frames={}", crate::frames_rendered()));
     0
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gles_uses_downlevel_webgl2_limits() {
+        let adapter = wgpu::Limits::default();
+        let gl = required_limits(wgpu::Backend::Gl, &adapter);
+        let expected = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.clone());
+        assert_eq!(gl, expected);
+        let vk = required_limits(wgpu::Backend::Vulkan, &adapter);
+        assert_eq!(vk, wgpu::Limits::default());
+    }
 }
