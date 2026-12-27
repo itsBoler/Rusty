@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,7 @@ import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.diagnostics.SlowBuild
 import org.rusty.app.exec.ExecutionController
+import org.rusty.app.export.ProjectExporter
 import org.rusty.app.exec.ExecutionState
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.WarmUp
@@ -365,6 +367,97 @@ class ProjectRunnerController(
 
     /** The vendored SDK dir for the installed toolchain, or null if it isn't installed. */
     fun graphicsSdkDir(): File? = toolchain()?.let { File(it.prefix, "sdk") }
+
+    /**
+     * Build the project and package it as a standalone APK. Honours the shared project busy
+     * registry so an export cannot race a Run, and reuses the same cache/warm-up path as a
+     * normal build.
+     */
+    suspend fun exportApk(
+        project: ProjectManager.Project,
+        onProgress: (String) -> Unit = {},
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val toolchain = toolchain()
+            ?: return@withContext Result.failure(IllegalStateException("Toolchain not installed"))
+        val busyHandle = busy.acquire(project.name, "export")
+            ?: return@withContext Result.failure(
+                IllegalStateException("Project busy (${busy.kindOf(project.name) ?: "active"}); stop it first"),
+            )
+        prepare(project)
+        _output.value = ""
+        _diagnostics.value = emptyList()
+        _phaseTiming.value = null
+        try {
+            _status.value = "Preparing export…"
+            onProgress("Preparing export…")
+            BuildForeground.start(context, "Exporting APK…")
+            val startedAt = System.currentTimeMillis()
+            val result = try {
+                if (project.kind == ProjectManager.Kind.Graphics) {
+                    ProjectBuilder.prepareGraphics(context, toolchain, project)
+                    if (ProjectBuilder.needsWarmUp(context, toolchain)) {
+                        onProgress("Preparing graphics…")
+                        _status.value = "Preparing graphics…"
+                        WarmUp.runNow(context, toolchain, ignoreBattery = true)
+                    } else if (WarmUpState.running.value) {
+                        onProgress("Waiting for warm-up…")
+                        _status.value = "Waiting for warm-up…"
+                        WarmUp.awaitIdle()
+                    }
+                    runInterruptible(Dispatchers.IO) {
+                        onProgress("Building…")
+                        _status.value = "Building…"
+                        ProjectBuilder.build(context, toolchain, project)
+                    }
+                } else {
+                    runInterruptible(Dispatchers.IO) {
+                        onProgress("Building…")
+                        _status.value = "Building…"
+                        ProjectBuilder.build(context, toolchain, project, manageCache = false)
+                    }
+                }
+            } finally {
+                BuildForeground.stop(context)
+            }
+            record(result)
+            recordSlowBuild(project, result, startedAt, "apk export")
+            if (!result.success) {
+                _output.value = result.output
+                _status.value = "Compile failed"
+                return@withContext Result.failure(IllegalStateException("Compile failed (see terminal log)"))
+            }
+            val sharedLibrary = result.sharedLibrary
+                ?: return@withContext Result.failure(IllegalStateException("No library produced"))
+            val abi = abiForTriple(toolchain.triple)
+            val exported = runInterruptible(Dispatchers.IO) {
+                ProjectExporter.export(context, project, sharedLibrary, abi) { message ->
+                    _status.value = message
+                    onProgress(message)
+                }
+            }
+            _status.value = "Exported ${exported.name}"
+            _output.value = buildString {
+                append(result.output)
+                if (isNotEmpty()) append('\n')
+                append("Exported APK: ${exported.absolutePath}")
+            }
+            return@withContext Result.success(exported)
+        } catch (t: CancellationException) {
+            throw t
+        } catch (t: Throwable) {
+            return@withContext Result.failure(t)
+        } finally {
+            busy.release(busyHandle)
+        }
+    }
+
+    private fun abiForTriple(triple: String): String = when {
+        triple.startsWith("aarch64") -> "arm64-v8a"
+        triple.startsWith("armv7") -> "armeabi-v7a"
+        triple.startsWith("x86_64") -> "x86_64"
+        triple.startsWith("i686") -> "x86"
+        else -> "arm64-v8a"
+    }
 
     /**
      * Compile a graphics project on-device (cargo, since targetSdk 28 permits running crate

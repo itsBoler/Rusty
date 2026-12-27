@@ -222,6 +222,7 @@ fun EditorScreen(
     var drawerOpen by remember { mutableStateOf(false) }
     var fileMenu by remember { mutableStateOf(false) }
     var topMenu by remember { mutableStateOf(false) }
+    var exporting by remember(project.name) { mutableStateOf(false) }
     var showNewFile by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("") }
     var showRename by remember { mutableStateOf(false) }
@@ -521,6 +522,23 @@ fun EditorScreen(
         lastRunStatus = ""
         lastRunOutputLen = if (runner.output.value.isEmpty()) 0 else runner.output.value.length
         if (runner.output.value.length != oldOutputLen) lastRunOutputLen = runner.output.value.length
+    }
+
+    fun exportApk() {
+        if (exporting) return
+        if (!saveCurrent()) return
+        exporting = true
+        notice = "Exporting APK…"
+        scope.launch {
+            val result = runner.exportApk(project) { message ->
+                scope.launch { notice = "Export: $message" }
+            }
+            exporting = false
+            notice = result.fold(
+                onSuccess = { "Exported APK: ${it.absolutePath}" },
+                onFailure = { "Export failed: ${it.message}" },
+            )
+        }
     }
 
     fun stopRun() {
@@ -1263,6 +1281,11 @@ fun EditorScreen(
                 onSave = { saveCurrent() },
                 onRun = { startRun() },
                 onStop = { stopRun() },
+                onExportApk = {
+                    topMenu = false
+                    exportApk()
+                },
+                exporting = exporting,
                 onNewFile = {
                     topMenu = false
                     newFileName = ""
@@ -1841,6 +1864,8 @@ private fun EditorTopBar(
     onSave: () -> Unit,
     onRun: () -> Unit,
     onStop: () -> Unit,
+    onExportApk: () -> Unit,
+    exporting: Boolean,
     onNewFile: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
@@ -1943,6 +1968,11 @@ private fun EditorTopBar(
                         onClick = onCloseTab,
                     )
                     HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(if (exporting) "Exporting APK…" else "Export APK") },
+                        enabled = !exporting,
+                        onClick = onExportApk,
+                    )
                     DropdownMenuItem(
                         text = { Text("Word wrap: ${if (wordWrap) "On" else "Off"}") },
                         onClick = onToggleWordWrap,

@@ -60,6 +60,19 @@ import org.rusty.app.validation.ValidationController
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val exportMeta = org.rusty.app.export.StandaloneExport.readMeta(applicationContext)
+        if (exportMeta != null) {
+            if (exportMeta.kind == "graphics") {
+                org.rusty.app.export.StandaloneExport.launchGraphics(this, exportMeta)
+            } else {
+                setContent {
+                    RustyTheme {
+                        org.rusty.app.export.StandaloneTerminalScreen(applicationContext, exportMeta)
+                    }
+                }
+            }
+            return
+        }
         org.rusty.app.diagnostics.CrashStore.installUncaughtHandler(applicationContext)
         org.rusty.app.diagnostics.CrashStore.capturePreviousExits(applicationContext)
         lifecycle.addObserver(LifecycleEventObserver { _, event ->

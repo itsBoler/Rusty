@@ -16,7 +16,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
-        android:name=".RustyApp"
+        android:name="org.rusty.app.RustyApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -25,7 +25,7 @@
         android:theme="@style/Theme.Rusty">
 
         <activity
-            android:name=".MainActivity"
+            android:name="org.rusty.app.MainActivity"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="true">
@@ -36,27 +36,27 @@
         </activity>
 
         <activity
-            android:name=".GraphicsActivity"
+            android:name="org.rusty.app.GraphicsActivity"
             android:process=":gfx"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
 
         <service
-            android:name=".HeadlessGraphicsService"
+            android:name="org.rusty.app.HeadlessGraphicsService"
             android:process=":gfxshot"
             android:exported="false" />
 
         <service
-            android:name=".BuildService"
+            android:name="org.rusty.app.BuildService"
             android:exported="false" />
 
         <service
-            android:name=".graphics.GraphicsSessionService"
+            android:name="org.rusty.app.graphics.GraphicsSessionService"
             android:process=":gfx"
             android:exported="false" />
 
         <service
-            android:name=".mcp.McpService"
+            android:name="org.rusty.app.mcp.McpService"
             android:exported="false" />
     </application>
 
