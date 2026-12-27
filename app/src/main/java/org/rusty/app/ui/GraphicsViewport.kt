@@ -50,6 +50,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -66,7 +70,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.json.JSONObject
-import org.rusty.app.graphics.GraphicsTouch
+import org.rusty.app.graphics.GraphicsHost
 
 enum class GraphicsPhase { IDLE, BUILDING, RUNNING, STOPPED, CRASHED }
 
@@ -112,58 +116,103 @@ private fun GraphicsProgramSurface(
             slot.release()
         }
     }
-    AndroidView(
-        modifier = modifier.testTag("graphics_surface"),
-        factory = { ctx ->
-            TextureView(ctx).apply {
-                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                        if (w > 0 && h > 0) {
-                            st.setDefaultBufferSize(w, h)
-                            surfaceSize[0] = w
-                            surfaceSize[1] = h
+    Box(
+        modifier = modifier
+            .testTag("graphics_surface")
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    val lastScaled = mutableMapOf<Long, Offset>()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val boxW = size.width.toFloat().coerceAtLeast(1f)
+                            val boxH = size.height.toFloat().coerceAtLeast(1f)
+                            val sw = surfaceSize[0].takeIf { it > 0 }?.toFloat() ?: boxW
+                            val sh = surfaceSize[1].takeIf { it > 0 }?.toFloat() ?: boxH
+                            fun scaled(pos: Offset): Offset =
+                                Offset(pos.x * sw / boxW, pos.y * sh / boxH)
+                            fun emit(
+                                kind: Int,
+                                change: androidx.compose.ui.input.pointer.PointerInputChange,
+                            ) {
+                                val p = scaled(change.position)
+                                lastScaled[change.id.value] = p
+                                currentTouch.value(
+                                    kind,
+                                    change.id.value.toInt(),
+                                    p.x,
+                                    p.y,
+                                )
+                            }
+                            for (change in event.changes) {
+                                if (change.pressed && !change.previousPressed) {
+                                    emit(GraphicsHost.EVENT_TOUCH_DOWN, change)
+                                } else if (!change.pressed && change.previousPressed) {
+                                    emit(GraphicsHost.EVENT_TOUCH_UP, change)
+                                    lastScaled.remove(change.id.value)
+                                }
+                            }
+                            if (event.type == PointerEventType.Move) {
+                                for (change in event.changes) {
+                                    if (change.pressed) emit(GraphicsHost.EVENT_TOUCH_MOVE, change)
+                                }
+                            }
                         }
-                        val old = slot.replace(Surface(st))
-                        runCatching { old?.release() }
-                        currentAvailable.value(slot.surface!!, w, h)
-                    }
-
-                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
-                        if (w > 0 && h > 0) {
-                            st.setDefaultBufferSize(w, h)
-                            surfaceSize[0] = w
-                            surfaceSize[1] = h
+                    } finally {
+                        for ((id, pos) in lastScaled) {
+                            currentTouch.value(
+                                GraphicsHost.EVENT_TOUCH_CANCEL,
+                                id.toInt(),
+                                pos.x,
+                                pos.y,
+                            )
                         }
-                        currentChanged.value(w, h)
+                        lastScaled.clear()
                     }
-
-                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                        currentDestroyed.value()
-                        surfaceSize[0] = 0
-                        surfaceSize[1] = 0
-                        slot.release()
-                        return true
-                    }
-
-                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
                 }
-                setOnTouchListener { view, event ->
-                    GraphicsTouch.forward(
-                        event,
-                        view.width,
-                        view.height,
-                        surfaceSize[0],
-                        surfaceSize[1],
-                    ) { kind, pointerId, x, y ->
-                        currentTouch.value(kind, pointerId, x, y)
+            },
+    ) {
+        AndroidView(
+            modifier = Modifier.matchParentSize(),
+            factory = { ctx ->
+                TextureView(ctx).apply {
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                            if (w > 0 && h > 0) {
+                                st.setDefaultBufferSize(w, h)
+                                surfaceSize[0] = w
+                                surfaceSize[1] = h
+                            }
+                            val old = slot.replace(Surface(st))
+                            runCatching { old?.release() }
+                            currentAvailable.value(slot.surface!!, w, h)
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                            if (w > 0 && h > 0) {
+                                st.setDefaultBufferSize(w, h)
+                                surfaceSize[0] = w
+                                surfaceSize[1] = h
+                            }
+                            currentChanged.value(w, h)
+                        }
+
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                            currentDestroyed.value()
+                            surfaceSize[0] = 0
+                            surfaceSize[1] = 0
+                            slot.release()
+                            return true
+                        }
+
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
                     }
-                    true
+                    currentReady.value(this)
                 }
-                currentReady.value(this)
-            }
-        },
-        update = { },
-    )
+            },
+            update = { },
+        )
+    }
 }
 
 /**

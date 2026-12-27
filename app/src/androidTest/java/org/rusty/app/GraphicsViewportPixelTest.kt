@@ -9,11 +9,15 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.InputDevice
+import java.util.concurrent.CopyOnWriteArrayList
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -34,6 +38,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.rusty.app.graphics.GraphicsHost
+import org.rusty.app.graphics.GraphicsSessionClient
 import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.projects.ProjectManager
 
@@ -374,6 +380,105 @@ class GraphicsViewportPixelTest {
         composeRule.onNodeWithTag("graphics_window_close").performClick()
         waitFor("viewport did not close") { !UiProbe.current().graphicsVisible }
         assertTrue("editor must survive close", nodeExists("editor_field"))
+    }
+
+    private data class ObservedTouch(val kind: Int, val pointerId: Int, val x: Float, val y: Float)
+
+    private fun sendTwoFingerTouch(bounds: Rect) {
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val x0 = bounds.left + bounds.width * 0.35f
+        val y0 = bounds.top + bounds.height * 0.5f
+        val x1 = bounds.left + bounds.width * 0.65f
+        val y1 = bounds.top + bounds.height * 0.5f
+        fun event(action: Int, points: List<Pair<Int, Pair<Float, Float>>>, downTime: Long): MotionEvent {
+            val props = Array(points.size) { i ->
+                MotionEvent.PointerProperties().apply {
+                    id = points[i].first
+                    toolType = MotionEvent.TOOL_TYPE_FINGER
+                }
+            }
+            val coords = Array(points.size) { i ->
+                MotionEvent.PointerCoords().apply {
+                    x = points[i].second.first
+                    y = points[i].second.second
+                    pressure = 1f
+                    size = 1f
+                }
+            }
+            return MotionEvent.obtain(
+                downTime, SystemClock.uptimeMillis(), action, points.size, props, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+            )
+        }
+        val downTime = SystemClock.uptimeMillis()
+        fun send(e: MotionEvent) {
+            assertTrue("touch injection failed", ui.injectInputEvent(e, true))
+            e.recycle()
+            Thread.sleep(80)
+        }
+        send(event(MotionEvent.ACTION_DOWN, listOf(0 to (x0 to y0)), downTime))
+        send(
+            event(
+                MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                listOf(0 to (x0 to y0), 1 to (x1 to y1)),
+                downTime,
+            ),
+        )
+        send(
+            event(
+                MotionEvent.ACTION_MOVE,
+                listOf(0 to (x0 + 20f to y0 + 10f), 1 to (x1 - 20f to y1 + 10f)),
+                downTime,
+            ),
+        )
+        send(
+            event(
+                MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                listOf(0 to (x0 + 20f to y0 + 10f), 1 to (x1 - 20f to y1 + 10f)),
+                downTime,
+            ),
+        )
+        send(event(MotionEvent.ACTION_UP, listOf(0 to (x0 + 20f to y0 + 10f)), downTime))
+    }
+
+    @Test
+    fun floatingViewportForwardsTwoFingerTouch() {
+        openGraphicsProjectAndRun()
+        val bounds = nodeBounds("graphics_viewport")
+        val events = CopyOnWriteArrayList<ObservedTouch>()
+        GraphicsSessionClient.testTouchObserver = { kind, id, x, y ->
+            events += ObservedTouch(kind, id, x, y)
+        }
+        try {
+            sendTwoFingerTouch(bounds)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                val downs = events.filter { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }
+                if (downs.map { it.pointerId }.distinct().size >= 2 &&
+                    events.any { it.kind == GraphicsHost.EVENT_TOUCH_MOVE }
+                ) {
+                    break
+                }
+                Thread.sleep(50)
+            }
+            val downs = events.filter { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }
+            val pointerIds = downs.map { it.pointerId }.distinct()
+            assertTrue("two-finger DOWN must forward two distinct pointers: $events", pointerIds.size >= 2)
+            assertTrue(
+                "two-finger MOVE must forward both pointers: $events",
+                events.filter { it.kind == GraphicsHost.EVENT_TOUCH_MOVE }.map { it.pointerId }.distinct().size >= 2,
+            )
+            assertTrue(
+                "two-finger UP must forward both pointers: $events",
+                events.filter { it.kind == GraphicsHost.EVENT_TOUCH_UP }.map { it.pointerId }.distinct().size >= 2,
+            )
+            assertTrue(
+                "touch coordinates must be in surface pixels: $events",
+                events.all { it.x >= 0f && it.y >= 0f && it.x <= bounds.width() + 1f && it.y <= bounds.height() + 1f },
+            )
+        } finally {
+            GraphicsSessionClient.testTouchObserver = null
+        }
     }
 
     @Test

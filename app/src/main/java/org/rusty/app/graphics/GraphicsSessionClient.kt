@@ -15,6 +15,7 @@ import android.view.Surface
 import java.io.File
 import java.io.RandomAccessFile
 import org.json.JSONObject
+import org.rusty.app.BuildConfig
 import org.rusty.app.GraphicsExit
 
 /**
@@ -197,6 +198,7 @@ class GraphicsSessionClient(
 
     /** Forward a touch event (surface pixels) to the `:gfx` program. */
     fun touch(kind: Int, pointerId: Int, x: Float, y: Float) {
+        if (BuildConfig.DEBUG) testTouchObserver?.invoke(kind, pointerId, x, y)
         if (!active || !startSent) return
         val bundle = Bundle().apply {
             putInt(GraphicsSessionService.KEY_TOUCH_KIND, kind)
@@ -369,4 +371,11 @@ class GraphicsSessionClient(
         }
         onOutcome?.invoke(outcome)
     }
+
+    companion object {
+        /** Test-only observer for touch forwarding; never used in production paths. */
+        @Volatile
+        var testTouchObserver: ((Int, Int, Float, Float) -> Unit)? = null
+    }
+
 }
