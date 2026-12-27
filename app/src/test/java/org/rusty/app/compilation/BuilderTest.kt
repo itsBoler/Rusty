@@ -190,6 +190,31 @@ class BuilderTest {
     }
 
     @Test
+    fun releaseProfileAddsFlagAndFindsReleaseLibrary() {
+        val e = env()
+        val libDir = File(e.targetDir, "x86_64-linux-android/release").apply { mkdirs() }
+        File(libDir, "libhello.so").writeText("ELF")
+        var sawRelease = false
+        val runner = ProcessRunner { argv, _, _, sink ->
+            if (argv.contains("build")) {
+                sawRelease = argv.contains("--release")
+                sink.stdout("""{"reason":"build-finished","success":true}""")
+            }
+            0
+        }
+        val previous = BuildOptions.releaseBuild
+        BuildOptions.releaseBuild = true
+        try {
+            val result = Builder(e, runner).compile(tmp.root)
+            assertTrue(result.success)
+            assertTrue("cargo build must receive --release", sawRelease)
+            assertTrue(result.sharedLibrary!!.path.endsWith("release/libhello.so"))
+        } finally {
+            BuildOptions.releaseBuild = previous
+        }
+    }
+
+    @Test
     fun captureFingerprintEnablesCargoLog() {
         val e = env().copy(captureFingerprint = true)
         assertTrue(CargoCommand.environment(e)["CARGO_LOG"]!!.contains("fingerprint"))

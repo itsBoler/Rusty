@@ -255,6 +255,7 @@ object AppDiagnostics {
             .put("freeSpaceText", humanBytes(freeBytes))
             .put("buildJobs", BuildOptions.jobs)
             .put("fingerprintTrace", BuildOptions.fingerprintTrace)
+            .put("buildProfile", BuildOptions.profileDir())
             .put("developerBuild", BuildConfig.DEBUG)
     }
 }

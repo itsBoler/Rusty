@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 import java.security.MessageDigest
 import org.rusty.app.compilation.BuildEnvironment
+import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.compilation.BuildResult
 import org.rusty.app.compilation.Builder
 import org.rusty.app.diagnostics.DiagnosticsStore
@@ -165,7 +166,8 @@ object ProjectBuilder {
         val lock = lockFingerprint(context)?.take(16) ?: "none"
         val wrap = WrapperBin.fingerprint(context).take(16)
         return "format=${ProjectManager.CACHE_FORMAT};rustc=${toolchain.rustVersion};" +
-            "profile=${ProjectManager.CACHE_PROFILE_KEY};sdk=$sdk;lock=$lock;wrap=$wrap"
+            "profile=${ProjectManager.CACHE_PROFILE_KEY};build=${BuildOptions.profileDir()};" +
+            "sdk=$sdk;lock=$lock;wrap=$wrap"
     }
 
     private fun component(key: String, name: String): String? =
@@ -195,9 +197,10 @@ object ProjectBuilder {
         triple: String,
         key: String,
         warmUpLibName: String = "libwarmup.so",
+        profileDir: String = BuildOptions.profileDir(),
     ): Boolean {
         if (!warmUpComplete(filesDir, key)) return true
-        return !File(targetDir(filesDir), "$triple/debug/$warmUpLibName").isFile
+        return !File(targetDir(filesDir), "$triple/$profileDir/$warmUpLibName").isFile
     }
 
     fun needsWarmUp(context: Context, toolchain: ToolchainManager.Installed): Boolean =

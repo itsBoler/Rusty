@@ -88,6 +88,36 @@ class ProjectBuilderTest {
     }
 
     @Test
+    fun buildProfileIsPartOfWarmUpAndCacheIdentity() {
+        val filesDir = tmp.newFolder("files-profile")
+        val triple = "x86_64-linux-android"
+        val key = "format=v2;profile=x;build=release;sdk=abc;lock=def"
+        ProjectBuilder.targetDir(filesDir).mkdirs()
+        ProjectBuilder.markWarmUpComplete(filesDir, key)
+        assertTrue("release artifact missing", ProjectBuilder.needsWarmUp(filesDir, triple, key, profileDir = "release"))
+        File(ProjectBuilder.targetDir(filesDir), "$triple/release").mkdirs()
+        File(ProjectBuilder.targetDir(filesDir), "$triple/release/libwarmup.so").writeText("ELF")
+        assertFalse(ProjectBuilder.needsWarmUp(filesDir, triple, key, profileDir = "release"))
+        assertTrue(
+            "debug profile must not satisfy a release key",
+            ProjectBuilder.needsWarmUp(filesDir, triple, key, profileDir = "debug"),
+        )
+    }
+
+    @Test
+    fun buildOptionsProfileDirReflectsToggle() {
+        val previous = org.rusty.app.compilation.BuildOptions.releaseBuild
+        try {
+            org.rusty.app.compilation.BuildOptions.releaseBuild = false
+            assertEquals("debug", org.rusty.app.compilation.BuildOptions.profileDir())
+            org.rusty.app.compilation.BuildOptions.releaseBuild = true
+            assertEquals("release", org.rusty.app.compilation.BuildOptions.profileDir())
+        } finally {
+            org.rusty.app.compilation.BuildOptions.releaseBuild = previous
+        }
+    }
+
+    @Test
     fun warmUpMarkerGatesNeedsWarmUpIndependentlyOfTheCacheKey() {
         val filesDir = tmp.newFolder("files")
         val triple = "x86_64-linux-android"

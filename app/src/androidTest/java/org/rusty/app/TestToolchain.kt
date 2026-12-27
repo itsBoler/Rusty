@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.toolchain.ToolchainManager
 
 /** Locates (or installs from instrumentation args) the on-device toolchain for tests. */
@@ -31,6 +32,6 @@ object TestToolchain {
     fun isWarm(context: Context, toolchain: ToolchainManager.Installed): Boolean =
         File(
             org.rusty.app.projects.ProjectBuilder.targetDir(context),
-            "${toolchain.triple}/debug/libwarmup.so",
+            "${toolchain.triple}/${BuildOptions.profileDir()}/libwarmup.so",
         ).isFile
 }

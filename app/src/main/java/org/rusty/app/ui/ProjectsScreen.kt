@@ -724,6 +724,7 @@ private fun DeveloperCard(
     onOpenValidation: () -> Unit,
 ) {
     var jobs by remember { mutableStateOf(BuildOptions.jobs) }
+    var releaseBuild by remember { mutableStateOf(BuildOptions.releaseBuild) }
     val warmLog by WarmUpState.log.collectAsState()
     val warmFailed by WarmUpState.failed.collectAsState()
     RustyCard {
@@ -747,6 +748,15 @@ private fun DeveloperCard(
                 jobs = BuildOptions.jobs
             }) {
                 Text("Build jobs: ${if (jobs == 0) "auto" else jobs.toString()}")
+            }
+            TextButton(
+                onClick = {
+                    BuildOptions.releaseBuild = !BuildOptions.releaseBuild
+                    releaseBuild = BuildOptions.releaseBuild
+                },
+                modifier = Modifier.testTag("build_profile_toggle"),
+            ) {
+                Text("Build profile: ${if (releaseBuild) "release (--release)" else "debug"}")
             }
             TextButton(onClick = {
                 File(context.filesDir, "rusty/target").deleteRecursively()

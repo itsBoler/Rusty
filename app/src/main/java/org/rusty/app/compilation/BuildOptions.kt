@@ -13,4 +13,11 @@ object BuildOptions {
      */
     @Volatile
     var fingerprintTrace: Boolean = false
+
+    /** Build user programs with cargo's `--release` profile. */
+    @Volatile
+    var releaseBuild: Boolean = false
+
+    /** Cargo target profile directory: `debug` or `release`. */
+    fun profileDir(): String = if (releaseBuild) "release" else "debug"
 }

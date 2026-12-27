@@ -91,14 +91,16 @@ internal fun cleanCargoStdoutLine(line: String): String? {
 /** Builds the exact `cargo` invocation and environment used on-device. */
 object CargoCommand {
     /** `cargo` runs via the system linker because it lives in `filesDir`. */
-    fun argv(env: BuildEnvironment): List<String> = listOf(
-        "/system/bin/linker64",
-        File(env.toolchain.prefix, "bin/cargo").absolutePath,
-        "build",
-        "--message-format=json",
-        "--target",
-        env.triple,
-    ) + jobArgs()
+    fun argv(env: BuildEnvironment): List<String> = buildList {
+        add("/system/bin/linker64")
+        add(File(env.toolchain.prefix, "bin/cargo").absolutePath)
+        add("build")
+        if (BuildOptions.releaseBuild) add("--release")
+        add("--message-format=json")
+        add("--target")
+        add(env.triple)
+        addAll(jobArgs())
+    }
 
     /** Fetch dependencies only, so the build log can separate fetch from compile time. */
     fun fetchArgv(env: BuildEnvironment): List<String> = listOf(
@@ -466,7 +468,7 @@ class Builder(
      * coexist, so match the expected crate name when known (falling back to the newest).
      */
     private fun findProducedLibrary(crateName: String?): File? {
-        val libDir = File(env.targetDir, "${env.triple}/debug")
+        val libDir = File(env.targetDir, "${env.triple}/${BuildOptions.profileDir()}")
         val libs = libDir.listFiles()
             ?.filter { it.isFile && it.name.startsWith("lib") && it.name.endsWith(".so") }
             ?: return null
