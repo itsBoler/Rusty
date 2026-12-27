@@ -33,7 +33,7 @@ class WorkspaceStateTest {
             graphicsButtonLandscapeX = 0.8f,
             graphicsButtonLandscapeY = 0.4f,
             graphicsFpsOverlay = true,
-            graphicsOrientationLocked = true,
+            graphicsOrientation = "portrait",
         )
         val restored = WorkspaceState.fromJson(state.toJson())
         assertEquals(state, restored)

@@ -188,7 +188,7 @@ fun GraphicsViewportOverlay(
     minimized: Boolean,
     buttonXNorm: Float,
     buttonYNorm: Float,
-    orientationLocked: Boolean,
+    orientation: ViewportOrientation,
     canRestart: Boolean,
     onWindowNormChanged: (WindowNorm) -> Unit,
     onMaximizedChanged: (Boolean) -> Unit,
@@ -218,6 +218,19 @@ fun GraphicsViewportOverlay(
     val snapThreshold = with(density) { 18.dp.toPx() }
     val edgePx = with(density) { 10.dp.toPx() }
     val cornerPx = with(density) { 24.dp.toPx() }
+
+    LaunchedEffect(orientation, cw, ch, minW, minH) {
+        val fitted = GraphicsViewportGeometry.fitWindowNorm(
+            windowNorm, orientation, cw, ch, minW, minH,
+        )
+        if (kotlin.math.abs(fitted.x - windowNorm.x) > 1e-3f ||
+            kotlin.math.abs(fitted.y - windowNorm.y) > 1e-3f ||
+            kotlin.math.abs(fitted.w - windowNorm.w) > 1e-3f ||
+            kotlin.math.abs(fitted.h - windowNorm.h) > 1e-3f
+        ) {
+            onWindowNormChanged(fitted)
+        }
+    }
 
     val computedWindow = remember(windowNorm, cw, ch, minW, minH, maximized, minimized, headerPx, fullscreen) {
         when {
@@ -427,7 +440,7 @@ fun GraphicsViewportOverlay(
         phase = phase,
         fullscreen = fullscreen,
         fpsOverlay = fpsOverlay,
-        orientationLocked = orientationLocked,
+        orientation = orientation,
         canRestart = canRestart,
         minimized = minimized,
         onButtonMoved = onButtonMoved,
@@ -780,7 +793,7 @@ private fun GraphicsControlButton(
     phase: GraphicsPhase,
     fullscreen: Boolean,
     fpsOverlay: Boolean,
-    orientationLocked: Boolean,
+    orientation: ViewportOrientation,
     canRestart: Boolean,
     minimized: Boolean,
     onButtonMoved: (Float, Float) -> Unit,
@@ -982,7 +995,7 @@ private fun GraphicsControlButton(
                     onToggleFps()
                 }
                 ControlRow(
-                    "Orientation lock: ${if (orientationLocked) "On" else "Off"}",
+                    "Change orientation",
                     "graphics_orientation_toggle",
                 ) {
                     menuOpen = false

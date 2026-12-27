@@ -285,7 +285,9 @@ fun EditorScreen(
     var graphicsButtonLandscapeX by remember(project.name) { mutableStateOf(workspace.graphicsButtonLandscapeX) }
     var graphicsButtonLandscapeY by remember(project.name) { mutableStateOf(workspace.graphicsButtonLandscapeY) }
     var graphicsFpsOverlay by remember(project.name) { mutableStateOf(workspace.graphicsFpsOverlay) }
-    var graphicsOrientationLocked by remember(project.name) { mutableStateOf(workspace.graphicsOrientationLocked) }
+    var graphicsOrientation by remember(project.name) {
+        mutableStateOf(ViewportOrientation.fromStorage(workspace.graphicsOrientation))
+    }
     var graphicsPendingRestart by remember(project.name) { mutableStateOf(false) }
     var graphicsWaitingForFrames by remember(project.name) { mutableStateOf(false) }
     var graphicsIgnoreNextLaunch by remember(project.name) { mutableStateOf(false) }
@@ -694,7 +696,7 @@ fun EditorScreen(
             graphicsButtonLandscapeX = graphicsButtonLandscapeX,
             graphicsButtonLandscapeY = graphicsButtonLandscapeY,
             graphicsFpsOverlay = graphicsFpsOverlay,
-            graphicsOrientationLocked = graphicsOrientationLocked,
+            graphicsOrientation = graphicsOrientation.storageValue,
         )
     }
 
@@ -1040,7 +1042,7 @@ fun EditorScreen(
         graphicsMode, graphicsWindowNorm, graphicsMaximized,
         graphicsButtonPortraitX, graphicsButtonPortraitY,
         graphicsButtonLandscapeX, graphicsButtonLandscapeY,
-        graphicsFpsOverlay, graphicsOrientationLocked,
+        graphicsFpsOverlay, graphicsOrientation,
     ) {
         delay(250)
         persistWorkspace()
@@ -1189,14 +1191,18 @@ fun EditorScreen(
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    LaunchedEffect(graphicsVisible, graphicsOrientationLocked) {
+    var graphicsOrientationApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(graphicsVisible, graphicsFullscreen, graphicsOrientation, isResumed) {
         val act = activity ?: return@LaunchedEffect
-        if (graphicsVisible) {
-            act.requestedOrientation = if (graphicsOrientationLocked) {
-                ActivityInfo.SCREEN_ORIENTATION_LOCKED
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (graphicsVisible && graphicsFullscreen) {
+            act.requestedOrientation = when (graphicsOrientation) {
+                ViewportOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                ViewportOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             }
+            graphicsOrientationApplied = true
+        } else if (graphicsOrientationApplied) {
+            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            graphicsOrientationApplied = false
         }
     }
 
@@ -1647,10 +1653,13 @@ fun EditorScreen(
                 minimized = graphicsMinimized,
                 buttonXNorm = graphicsButtonX,
                 buttonYNorm = graphicsButtonY,
-                orientationLocked = graphicsOrientationLocked,
+                orientation = graphicsOrientation,
                 canRestart = graphicsProgramPath != null,
                 onWindowNormChanged = { norm ->
-                    graphicsWindowNorm = if (graphicsMinimized) {
+                    // While minimized, header dragging reports the tiny header height; keep
+                    // the stored window size, but still accept an orientation re-fit (whose
+                    // height is a normal fraction of the container).
+                    graphicsWindowNorm = if (graphicsMinimized && norm.h < 0.12f) {
                         graphicsWindowNorm.copy(x = norm.x, y = norm.y)
                     } else {
                         norm
@@ -1678,7 +1687,7 @@ fun EditorScreen(
                 onRestart = { restartGraphicsProgram() },
                 onScreenshot = { takeGraphicsScreenshot() },
                 onToggleFps = { graphicsFpsOverlay = !graphicsFpsOverlay },
-                onToggleOrientation = { graphicsOrientationLocked = !graphicsOrientationLocked },
+                onToggleOrientation = { graphicsOrientation = graphicsOrientation.toggled() },
                 onToggleMode = { toggleGraphicsMode() },
                 onOpenTerminal = { openTerminalForGraphicsError() },
                 onSurfaceAvailable = { surface, w, h -> graphicsClient.onSurfaceAvailable(surface, w, h) },

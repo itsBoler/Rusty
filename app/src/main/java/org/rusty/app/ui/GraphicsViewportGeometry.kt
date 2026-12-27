@@ -21,6 +21,25 @@ data class WindowRect(
 
 enum class ResizeEdge { LEFT, TOP, RIGHT, BOTTOM, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
 
+/** Viewport orientation choice (default landscape); independent of the editor orientation. */
+enum class ViewportOrientation {
+    LANDSCAPE,
+    PORTRAIT;
+
+    fun toggled(): ViewportOrientation =
+        if (this == LANDSCAPE) PORTRAIT else LANDSCAPE
+
+    /** Window width / height ratio for floating viewports. */
+    val aspectRatio: Float get() = if (this == LANDSCAPE) 16f / 9f else 9f / 16f
+
+    val storageValue: String get() = name.lowercase()
+
+    companion object {
+        fun fromStorage(value: String?): ViewportOrientation =
+            if (value == "portrait") PORTRAIT else LANDSCAPE
+    }
+}
+
 object GraphicsViewportGeometry {
     fun clampWindow(
         left: Float,
@@ -67,6 +86,74 @@ object GraphicsViewportGeometry {
             w = (rect.width / cw).coerceIn(0f, 1f),
             h = (rect.height / ch).coerceIn(0f, 1f),
         )
+    }
+
+    /** Default floating fill fraction along each container axis. */
+    const val ORIENTED_WINDOW_FILL = 0.72f
+
+    /**
+     * Build an on-screen floating window with the requested landscape/portrait shape,
+     * centred on ([centerX], [centerY]). Keeps the 16:9 (or 9:16) aspect ratio wherever
+     * the container and minimum sizes allow it.
+     */
+    fun orientedWindow(
+        orientation: ViewportOrientation,
+        centerX: Float,
+        centerY: Float,
+        containerW: Float,
+        containerH: Float,
+        minW: Float,
+        minH: Float,
+    ): WindowRect {
+        val cw = containerW.coerceAtLeast(1f)
+        val ch = containerH.coerceAtLeast(1f)
+        val aspect = orientation.aspectRatio
+        val maxW = cw * ORIENTED_WINDOW_FILL
+        val maxH = ch * ORIENTED_WINDOW_FILL
+        var w = minOf(maxW, maxH * aspect)
+        var h = w / aspect
+        val minWidth = minW.coerceAtMost(cw)
+        val minHeight = minH.coerceAtMost(ch)
+        if (w < minWidth) {
+            w = minWidth
+            h = w / aspect
+        }
+        if (h < minHeight) {
+            h = minHeight
+            w = h * aspect
+        }
+        val fit = minOf(1f, cw / w, ch / h)
+        if (fit < 1f) {
+            w *= fit
+            h *= fit
+        }
+        val left = (centerX - w / 2f).coerceIn(0f, (cw - w).coerceAtLeast(0f))
+        val top = (centerY - h / 2f).coerceIn(0f, (ch - h).coerceAtLeast(0f))
+        return clampWindow(left, top, w, h, cw, ch, minW, minH)
+    }
+
+    /** Re-fit a stored window norm to the chosen orientation while keeping it on-screen. */
+    fun fitWindowNorm(
+        norm: WindowNorm,
+        orientation: ViewportOrientation,
+        containerW: Float,
+        containerH: Float,
+        minW: Float,
+        minH: Float,
+    ): WindowNorm {
+        val cw = containerW.coerceAtLeast(1f)
+        val ch = containerH.coerceAtLeast(1f)
+        val base = toPixels(norm, cw, ch, minW, minH)
+        val rect = orientedWindow(
+            orientation,
+            base.left + base.width / 2f,
+            base.top + base.height / 2f,
+            cw,
+            ch,
+            minW,
+            minH,
+        )
+        return toNorm(rect, cw, ch)
     }
 
     fun move(

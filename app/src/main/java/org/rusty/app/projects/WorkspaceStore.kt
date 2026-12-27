@@ -36,7 +36,7 @@ data class WorkspaceState(
     val graphicsButtonLandscapeX: Float = 1f,
     val graphicsButtonLandscapeY: Float = 0.18f,
     val graphicsFpsOverlay: Boolean = false,
-    val graphicsOrientationLocked: Boolean = false,
+    val graphicsOrientation: String = "landscape",
 ) {
     fun toJson(): String {
         val tabArr = JSONArray()
@@ -75,7 +75,7 @@ data class WorkspaceState(
             .put("graphicsButtonLandscapeX", graphicsButtonLandscapeX.toDouble())
             .put("graphicsButtonLandscapeY", graphicsButtonLandscapeY.toDouble())
             .put("graphicsFpsOverlay", graphicsFpsOverlay)
-            .put("graphicsOrientationLocked", graphicsOrientationLocked)
+            .put("graphicsOrientation", graphicsOrientation)
             .toString()
     }
 
@@ -134,7 +134,9 @@ data class WorkspaceState(
                     graphicsButtonLandscapeX = obj.optDouble("graphicsButtonLandscapeX", 1.0).toFloat().coerceIn(0f, 1f),
                     graphicsButtonLandscapeY = obj.optDouble("graphicsButtonLandscapeY", 0.18).toFloat().coerceIn(0f, 1f),
                     graphicsFpsOverlay = obj.optBoolean("graphicsFpsOverlay", false),
-                    graphicsOrientationLocked = obj.optBoolean("graphicsOrientationLocked", false),
+                    graphicsOrientation = obj.optString("graphicsOrientation", "landscape").let {
+                        if (it == "portrait") "portrait" else "landscape"
+                    },
                 )
             }.getOrDefault(WorkspaceState())
         }
