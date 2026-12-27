@@ -56,7 +56,7 @@ impl Context {
     pub fn new(window: HostWindow) -> Result<Context, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
-            ..Default::default()
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
 
         let handle = wgpu::rwh::AndroidNdkWindowHandle::new(
@@ -64,9 +64,9 @@ impl Context {
         );
         let target = wgpu::SurfaceTargetUnsafe::RawHandle {
             raw_window_handle: wgpu::rwh::RawWindowHandle::AndroidNdk(handle),
-            raw_display_handle: wgpu::rwh::RawDisplayHandle::Android(
+            raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Android(
                 wgpu::rwh::AndroidDisplayHandle::new(),
-            ),
+            )),
         };
         // SAFETY: the host guarantees the native window is valid for the surface's life.
         let surface = unsafe { instance.create_surface_unsafe(target) }
@@ -76,11 +76,12 @@ impl Context {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         }))
-        .ok_or_else(|| "request_adapter: no Vulkan/GLES adapter available".to_string())?;
+        .map_err(|e| format!("request_adapter: {e}"))?;
 
         let (device, queue) = pollster::block_on(
-            adapter.request_device(&wgpu::DeviceDescriptor::default(), None),
+            adapter.request_device(&wgpu::DeviceDescriptor::default()),
         )
         .map_err(|e| format!("request_device: {e}"))?;
 
@@ -162,8 +163,8 @@ impl Context {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("rusty-triangle-layout"),
-                bind_group_layouts: &[&bind_group_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(&bind_group_layout)],
+                immediate_size: 0,
             });
         let pipeline = self
             .device
@@ -172,32 +173,53 @@ impl Context {
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: "vs",
+                    entry_point: Some("vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: "fs",
+                    entry_point: Some("fs"),
                     compilation_options: Default::default(),
                     targets: &[Some(self.config.format.into())],
                 }),
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
+                cache: None,
             });
         self.pipeline = Some(pipeline);
         self.bind_group = Some(bind_group);
         self.uniform = Some(uniform);
     }
 
+    /// Acquire the next surface texture, reconfiguring after an outdated/lost surface.
+    fn acquire_frame(&mut self) -> Result<wgpu::SurfaceTexture, String> {
+        for attempt in 0..2 {
+            match self.surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(texture)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => return Ok(texture),
+                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                    if attempt == 0 {
+                        self.surface.configure(&self.device, &self.config);
+                        continue;
+                    }
+                    return Err("surface outdated or lost".to_string());
+                }
+                wgpu::CurrentSurfaceTexture::Timeout => return Err("surface timeout".to_string()),
+                wgpu::CurrentSurfaceTexture::Occluded => return Err("surface occluded".to_string()),
+                wgpu::CurrentSurfaceTexture::Validation => {
+                    return Err("surface validation error".to_string());
+                }
+            }
+        }
+        Err("surface unavailable".to_string())
+    }
+
     /// Render one frame: acquire a texture and clear it to `color`.
     pub fn render_clear(&mut self, color: wgpu::Color) -> Result<(), String> {
-        let frame = self
-            .surface
-            .get_current_texture()
-            .map_err(|e| format!("get_current_texture: {e}"))?;
+        let frame = self.acquire_frame()?;
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self
             .device
@@ -207,6 +229,7 @@ impl Context {
                 label: Some("rusty-clear-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(color),
@@ -216,10 +239,11 @@ impl Context {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
         }
         self.queue.submit(std::iter::once(encoder.finish()));
-        frame.present();
+        self.queue.present(frame);
         Ok(())
     }
 
@@ -237,12 +261,9 @@ impl Context {
         self.queue
             .write_buffer(self.uniform.as_ref().expect("uniform"), 0, &data);
 
+        let frame = self.acquire_frame()?;
         let pipeline = self.pipeline.as_ref().expect("pipeline");
         let bind_group = self.bind_group.as_ref().expect("bind group");
-        let frame = self
-            .surface
-            .get_current_texture()
-            .map_err(|e| format!("get_current_texture: {e}"))?;
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("rusty-triangle"),
@@ -252,6 +273,7 @@ impl Context {
                 label: Some("rusty-triangle-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
@@ -266,13 +288,14 @@ impl Context {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit(std::iter::once(encoder.finish()));
-        frame.present();
+        self.queue.present(frame);
         Ok(())
     }
 }

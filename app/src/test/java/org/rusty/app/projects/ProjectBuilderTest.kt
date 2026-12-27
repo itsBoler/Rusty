@@ -74,16 +74,16 @@ class ProjectBuilderTest {
     fun lockFingerprintIgnoresRootPackageName() {
         // A project's own name is in Cargo.lock; it must not change the dependency-set key.
         assertEquals(
-            ProjectBuilder.lockFingerprintOf(lock("warmup", "0.20.1")),
-            ProjectBuilder.lockFingerprintOf(lock("throwaway", "0.20.1")),
+            ProjectBuilder.lockFingerprintOf(lock("warmup", "31.0.1")),
+            ProjectBuilder.lockFingerprintOf(lock("throwaway", "31.0.1")),
         )
     }
 
     @Test
     fun lockFingerprintChangesWithDependencyVersions() {
         assertNotEquals(
-            ProjectBuilder.lockFingerprintOf(lock("a", "0.20.1")),
-            ProjectBuilder.lockFingerprintOf(lock("a", "0.20.2")),
+            ProjectBuilder.lockFingerprintOf(lock("a", "31.0.1")),
+            ProjectBuilder.lockFingerprintOf(lock("a", "31.0.2")),
         )
     }
 

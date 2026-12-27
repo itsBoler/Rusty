@@ -434,10 +434,10 @@ class ProjectManager(baseDir: File) {
         const val MAX_RECENT_ENTRIES = 50
 
         /** Cache format version — bump when the shared target layout/invocation changes. */
-        const val CACHE_FORMAT = "v1"
+        const val CACHE_FORMAT = "v2"
 
         /** Template profile/feature signature — bump when the generated profile or deps change. */
-        const val CACHE_PROFILE_KEY = "profiles-v1;deps-debug=false;wgpu=default"
+        const val CACHE_PROFILE_KEY = "profiles-v2;deps-debug=false;wgpu=31.0.1"
 
         const val DEFAULT_MAIN = "fn main() {\n    println!(\"Hello from Rusty!\");\n}\n"
 
@@ -469,7 +469,7 @@ class ProjectManager(baseDir: File) {
             "fn main() {\n" +
                 "    // Runs until Stop — clears the viewport to a colour.\n" +
                 "    let _ = rusty::gfx::run_wgpu(|ctx| {\n" +
-                "        let _ = ctx.clear(0.10, 0.20, 0.45);\n" +
+                "        let _ = ctx.render_clear(rusty::wgpu::Color { r: 0.10, g: 0.20, b: 0.45, a: 1.0 });\n" +
                 "        std::thread::sleep(std::time::Duration::from_millis(16));\n" +
                 "    });\n" +
                 "}\n"

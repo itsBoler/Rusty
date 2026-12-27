@@ -101,7 +101,9 @@ class ProjectManagerTest {
         val project = manager().create("Clear", ProjectManager.Template.GraphicsClearColor, sdk)
 
         assertEquals(ProjectManager.Kind.Graphics, project.kind)
-        assertTrue(project.mainRs.readText().contains("ctx.clear("))
+        val main = project.mainRs.readText()
+        assertTrue(main.contains("ctx.render_clear("))
+        assertTrue(main.contains("rusty::wgpu::Color"))
     }
 
     @Test

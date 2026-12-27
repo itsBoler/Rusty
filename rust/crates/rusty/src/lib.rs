@@ -8,6 +8,9 @@
 pub use rusty_abi;
 
 #[cfg(feature = "wgpu")]
+pub use wgpu;
+
+#[cfg(feature = "wgpu")]
 pub mod gfx;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -317,6 +320,12 @@ pub fn run<F: FnMut(&mut Frame)>(mut render: F) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "wgpu")]
+    #[test]
+    fn wgpu_is_reexported_for_user_programs() {
+        let _ = crate::wgpu::Backends::VULKAN | crate::wgpu::Backends::GL;
+    }
 
     #[test]
     fn graphics_config_uses_current_abi_version() {

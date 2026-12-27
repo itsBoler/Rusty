@@ -165,7 +165,7 @@ val sdkManifests = mapOf(
 
         [dependencies]
         rusty-abi = { path = "../rusty-abi" }
-        wgpu = { version = "0.20", optional = true }
+        wgpu = { version = "31.0.1", optional = true }
         pollster = { version = "0.3", optional = true }
     """.trimIndent() + "\n",
 )
