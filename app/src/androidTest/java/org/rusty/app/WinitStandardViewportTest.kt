@@ -198,8 +198,10 @@ class WinitStandardViewportTest {
         try {
             val probe = waitProbe(probeFile, 20_000) { probe ->
                 probe.optBoolean("attached") &&
+                    probe.optBoolean("overlaysReady") &&
                     probe.optJSONObject("actualWindow")?.optInt("width", 0)!! > 0
             }
+            delay(400)
             assertTrue("standard viewport header missing", probe.getBoolean("headerShown"))
             assertTrue("standard viewport controls button missing", probe.getBoolean("buttonShown"))
             assertEquals("standard viewport resize handles missing", 8, probe.getInt("handleCount"))
@@ -209,8 +211,13 @@ class WinitStandardViewportTest {
             val initial = waitProbe(probeFile, 5_000) { p ->
                 val actual = p.getJSONObject("actualWindow")
                 val intended = p.getJSONObject("intendedWindow")
-                kotlin.math.abs(actual.getInt("width") - intended.getInt("width")) <= 4 &&
-                    kotlin.math.abs(actual.getInt("height") - intended.getInt("height")) <= 4
+                val header = p.optJSONObject("header")
+                p.optBoolean("overlaysReady") &&
+                    kotlin.math.abs(actual.getInt("width") - intended.getInt("width")) <= 4 &&
+                    kotlin.math.abs(actual.getInt("height") - intended.getInt("height")) <= 4 &&
+                    header != null &&
+                    kotlin.math.abs(header.getInt("left") - actual.getInt("left")) <= 2 &&
+                    kotlin.math.abs(header.getInt("top") - actual.getInt("top")) <= 2
             }
             val actual0 = initial.getJSONObject("actualWindow")
             val intended0 = initial.getJSONObject("intendedWindow")
@@ -247,8 +254,10 @@ class WinitStandardViewportTest {
                     !p.getBoolean("headerShown") &&
                     p.getInt("handleCount") == 0 &&
                     p.getInt("borderCount") == 0 &&
+                    p.optBoolean("overlaysReady") &&
                     p.getJSONObject("actualWindow").getInt("width") >= dm.widthPixels - 4
             }
+            delay(400)
             assertTrue("fullscreen still needs the three-dot button", fullscreen.getBoolean("buttonShown"))
             assertTrue(
                 "fullscreen window should cover the display: ${fullscreen.getJSONObject("actualWindow")}",
@@ -260,12 +269,18 @@ class WinitStandardViewportTest {
             waitProbe(probeFile, 8_000) { p ->
                 val actual = p.getJSONObject("actualWindow")
                 val intended = p.getJSONObject("intendedWindow")
+                val header = p.optJSONObject("header")
                 p.getJSONObject("state").getString("mode") == "floating" &&
                     p.getBoolean("headerShown") &&
                     p.getInt("handleCount") == 8 &&
+                    p.optBoolean("overlaysReady") &&
+                    header != null &&
+                    kotlin.math.abs(header.getInt("left") - actual.getInt("left")) <= 2 &&
+                    kotlin.math.abs(header.getInt("top") - actual.getInt("top")) <= 2 &&
                     kotlin.math.abs(actual.getInt("width") - intended.getInt("width")) <= 4 &&
                     kotlin.math.abs(actual.getInt("height") - intended.getInt("height")) <= 4
             }
+            delay(400)
             assertTrue("returning to floating should not kill :gfxna", StandardProcess.isAlive(context))
 
             // FPS overlay toggles through the same menu.
@@ -317,9 +332,11 @@ class WinitStandardViewportTest {
         try {
             val probe = waitProbe(probeFile, 20_000) { p ->
                 p.optBoolean("attached") &&
+                    p.optBoolean("overlaysReady") &&
                     p.optJSONObject("actualWindow")?.optInt("width", 0)!! > 0 &&
                     p.optJSONObject("header") != null
             }
+            delay(400)
             fun headerButtons(p: JSONObject, indexFromRight: Int): Pair<Int, Int> {
                 val header = p.getJSONObject("header")
                 val density = p.getInt("headerHeight") / 46f
@@ -335,33 +352,52 @@ class WinitStandardViewportTest {
             val (maxX, maxY) = headerButtons(probe, 2)
             tap(maxX, maxY)
             val maximized = waitProbe(probeFile, 5_000) { p ->
-                p.getJSONObject("state").getBoolean("maximized") && p.getInt("handleCount") == 0
+                val header = p.optJSONObject("header")
+                val v = p.getJSONObject("viewportLocal")
+                p.getJSONObject("state").getBoolean("maximized") &&
+                    p.getInt("handleCount") == 0 &&
+                    p.optBoolean("overlaysReady") &&
+                    header != null &&
+                    header.getInt("width") == v.getInt("width") &&
+                    header.getInt("height") == v.getInt("height").coerceAtMost(p.getInt("headerHeight"))
             }
             val vMax = maximized.getJSONObject("viewportLocal")
             assertEquals("maximized width", dm.widthPixels, vMax.getInt("width"))
             assertEquals("maximized height", dm.heightPixels, vMax.getInt("height"))
             val (max2X, max2Y) = headerButtons(maximized, 2)
             tap(max2X, max2Y)
-            waitProbe(probeFile, 5_000) { p ->
-                !p.getJSONObject("state").getBoolean("maximized") && p.getInt("handleCount") == 8
+            val restored = waitProbe(probeFile, 5_000) { p ->
+                val header = p.optJSONObject("header")
+                val v = p.getJSONObject("viewportLocal")
+                !p.getJSONObject("state").getBoolean("maximized") &&
+                    p.getInt("handleCount") == 8 &&
+                    p.optBoolean("overlaysReady") &&
+                    header != null &&
+                    header.getInt("width") == v.getInt("width")
             }
 
             // Minimize via the first header button, then tap the header to restore.
-            val probe2 = waitProbe(probeFile, 3_000) { p -> p.getJSONObject("header") != null }
-            val (minX, minY) = headerButtons(probe2, 3)
+            delay(300)
+            val (minX, minY) = headerButtons(restored, 3)
             tap(minX, minY)
             val minimized = waitProbe(probeFile, 5_000) { p ->
-                p.getJSONObject("state").getBoolean("minimized") && p.getInt("handleCount") == 0
+                val v = p.getJSONObject("viewportLocal")
+                p.getJSONObject("state").getBoolean("minimized") &&
+                    p.getInt("handleCount") == 0 &&
+                    p.optBoolean("overlaysReady") &&
+                    v.getInt("height") == p.getInt("headerHeight")
             }
             val header = minimized.getJSONObject("header")
             tap(header.getInt("left") + header.getInt("width") / 2, header.getInt("top") + header.getInt("height") / 2)
-            waitProbe(probeFile, 5_000) { p ->
-                !p.getJSONObject("state").getBoolean("minimized") && p.getInt("handleCount") == 8
+            val restored2 = waitProbe(probeFile, 5_000) { p ->
+                !p.getJSONObject("state").getBoolean("minimized") &&
+                    p.getInt("handleCount") == 8 &&
+                    p.optBoolean("overlaysReady")
             }
 
             // Close (third header button) stops the run just like the menu's Stop.
-            val probe3 = waitProbe(probeFile, 3_000) { p -> p.getJSONObject("header") != null }
-            val (closeX, closeY) = headerButtons(probe3, 1)
+            delay(300)
+            val (closeX, closeY) = headerButtons(restored2, 1)
             tap(closeX, closeY)
             val outcome = withTimeout(15_000) { job.await() }
             assertEquals("stopped by user", outcome)

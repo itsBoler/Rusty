@@ -1336,26 +1336,34 @@ internal class StandardViewportChrome(
                 .put("top", loc[1])
                 .put("width", decor.width)
                 .put("height", decor.height))
+            fun panelJson(panel: Panel): JSONObject {
+                val viewLoc = IntArray(2)
+                panel.view.getLocationOnScreen(viewLoc)
+                return JSONObject()
+                    .put("left", viewLoc[0])
+                    .put("top", viewLoc[1])
+                    .put("width", panel.view.width.takeIf { it > 0 } ?: panel.params.width)
+                    .put("height", panel.view.height.takeIf { it > 0 } ?: panel.params.height)
+                    .put("laidOut", panel.view.isLaidOut && panel.view.width > 0 && panel.view.height > 0)
+            }
             headerPanel?.let { panel ->
-                root.put("header", JSONObject()
-                    .put("left", loc[0] + panel.params.x)
-                    .put("top", loc[1] + panel.params.y)
-                    .put("width", panel.params.width)
-                    .put("height", panel.params.height))
+                root.put("header", panelJson(panel))
             }
             buttonPanel?.let { panel ->
-                root.put("button", JSONObject()
-                    .put("left", loc[0] + panel.params.x)
-                    .put("top", loc[1] + panel.params.y)
-                    .put("width", panel.params.width)
-                    .put("height", panel.params.height))
+                root.put("button", panelJson(panel))
             }
+            val headerReady = state.mode == "fullscreen" || headerPanel?.view?.isLaidOut == true
+            val handlesReady = state.mode == "fullscreen" || state.maximized || state.minimized ||
+                (handles.size == 8 && handles.values.all { it.view.isLaidOut && it.view.width > 0 })
+            val buttonReady = buttonPanel?.view?.isLaidOut == true && buttonPanel.view.width > 0
+            root.put("overlaysReady", attached && headerReady && handlesReady && buttonReady)
             if (menuOpen && menuPanel != null) {
                 val rows = JSONArray()
                 val panel = menuPanel!!
-                val screenLeft = loc[0] + panel.params.x
-                val screenTop = loc[1] + panel.params.y
-                val menuWidth = panel.params.width
+                val menuJson = panelJson(panel)
+                val screenLeft = menuJson.getInt("left")
+                val screenTop = menuJson.getInt("top")
+                val menuWidth = menuJson.getInt("width")
                 menuRowRects.forEachIndexed { index, (label, _) ->
                     rows.put(JSONObject()
                         .put("label", label)
@@ -1363,17 +1371,10 @@ internal class StandardViewportChrome(
                         .put("y", (screenTop + dp(4f) + dp(42f) * index + dp(21f)).roundToInt()))
                 }
                 root.put("menuRows", rows)
-                root.put("menu", JSONObject()
-                    .put("left", screenLeft)
-                    .put("top", screenTop)
-                    .put("width", menuWidth))
+                root.put("menu", menuJson)
             }
             scrimPanel?.let { panel ->
-                root.put("scrim", JSONObject()
-                    .put("left", loc[0] + panel.params.x)
-                    .put("top", loc[1] + panel.params.y)
-                    .put("width", panel.params.width)
-                    .put("height", panel.params.height))
+                root.put("scrim", panelJson(panel))
             }
             val file = File(probeFilePath)
             file.parentFile?.mkdirs()
