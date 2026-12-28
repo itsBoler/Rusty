@@ -128,11 +128,33 @@ pub fn play(clip: AudioClip) -> Result<AudioHandle, String> {
 
     #[cfg(target_os = "android")]
     {
-        let stream = android::open_stream(clip.sample_rate, clip.channels)?;
-        std::thread::Builder::new()
+        let api = aaudio::AaudioApi::load_library(b"libaaudio.so\0")
+            .map_err(|e| format!("AAudio unavailable: {e}"))?;
+        let stream = match aaudio::open_stream(&api, clip.sample_rate, clip.channels) {
+            Ok(stream) => stream,
+            Err(e) => {
+                api.close_library();
+                return Err(e);
+            }
+        };
+        if let Err(e) = aaudio::start_stream(&api, stream) {
+            aaudio::stop_and_close(&api, stream);
+            api.close_library();
+            return Err(e);
+        }
+        // AaudioApi is Copy (raw dlopen handle + function pointers) and Send/Sync.
+        let api_for_thread = api;
+        let spawned = std::thread::Builder::new()
             .name("rusty-audio".to_string())
-            .spawn(move || android::write_and_close(stream, clip, stop_thread))
-            .map_err(|e| format!("spawn audio thread: {e}"))?;
+            .spawn(move || {
+                aaudio::write_and_close(&api_for_thread, stream, clip, stop_thread);
+                api_for_thread.close_library();
+            });
+        if let Err(e) = spawned {
+            aaudio::stop_and_close(&api, stream);
+            api.close_library();
+            return Err(format!("spawn audio thread: {e}"));
+        }
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -155,10 +177,10 @@ pub fn play_wav_asset(name: &str) -> Result<AudioHandle, String> {
     play(AudioClip::from_wav_asset(name)?)
 }
 
-#[cfg(target_os = "android")]
-mod android {
+#[cfg(any(target_os = "android", test))]
+mod aaudio {
     use super::*;
-    use std::ffi::c_void;
+    use std::ffi::{c_char, c_void, CStr};
     use std::os::raw::c_int;
     use std::ptr;
 
@@ -166,6 +188,7 @@ mod android {
     const AAUDIO_OK: AaudioResult = 0;
     const AAUDIO_DIRECTION_OUTPUT: i32 = 0;
     const AAUDIO_FORMAT_PCM_FLOAT: i32 = 2;
+    const RTLD_NOW: c_int = 2;
 
     #[repr(C)]
     struct AAudioStreamBuilder {
@@ -176,63 +199,158 @@ mod android {
         _private: [u8; 0],
     }
 
-    #[link(name = "aaudio")]
     extern "C" {
-        fn AAudioStreamBuilder_create(builder: *mut *mut AAudioStreamBuilder) -> AaudioResult;
-        fn AAudioStreamBuilder_setDirection(builder: *mut AAudioStreamBuilder, direction: i32) -> AaudioResult;
-        fn AAudioStreamBuilder_setSampleRate(builder: *mut AAudioStreamBuilder, sample_rate: i32) -> AaudioResult;
-        fn AAudioStreamBuilder_setChannelCount(builder: *mut AAudioStreamBuilder, channel_count: i32) -> AaudioResult;
-        fn AAudioStreamBuilder_setFormat(builder: *mut AAudioStreamBuilder, format: i32) -> AaudioResult;
-        fn AAudioStreamBuilder_openStream(
-            builder: *mut AAudioStreamBuilder,
-            stream: *mut *mut AAudioStream,
-        ) -> AaudioResult;
-        fn AAudioStreamBuilder_delete(builder: *mut AAudioStreamBuilder);
-        fn AAudioStream_requestStart(stream: *mut AAudioStream) -> AaudioResult;
-        fn AAudioStream_write(
-            stream: *mut AAudioStream,
-            buffer: *const c_void,
-            num_frames: i32,
-            timeout_nanoseconds: i64,
-        ) -> c_int;
-        fn AAudioStream_requestStop(stream: *mut AAudioStream) -> AaudioResult;
-        fn AAudioStream_close(stream: *mut AAudioStream) -> AaudioResult;
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        fn dlclose(handle: *mut c_void) -> c_int;
+        fn dlerror() -> *mut c_char;
     }
 
-    pub fn open_stream(sample_rate: u32, channels: u16) -> Result<usize, String> {
-        unsafe {
-            let mut builder: *mut AAudioStreamBuilder = ptr::null_mut();
-            let r = AAudioStreamBuilder_create(&mut builder);
-            if r != AAUDIO_OK || builder.is_null() {
-                return Err(format!("AAudioStreamBuilder_create failed: {r}"));
-            }
-            let mut check = |r: AaudioResult| -> Result<(), String> {
-                if r == AAUDIO_OK { Ok(()) } else { Err(format!("AAudio builder config failed: {r}")) }
-            };
-            let result = (|| {
-                check(AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT))?;
-                check(AAudioStreamBuilder_setSampleRate(builder, sample_rate as i32))?;
-                check(AAudioStreamBuilder_setChannelCount(builder, channels as i32))?;
-                check(AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_FLOAT))?;
-                let mut stream: *mut AAudioStream = ptr::null_mut();
-                check(AAudioStreamBuilder_openStream(builder, &mut stream))?;
-                if stream.is_null() {
-                    return Err("AAudioStreamBuilder_openStream returned null".to_string());
-                }
-                Ok(stream as usize)
-            })();
-            AAudioStreamBuilder_delete(builder);
-            result
+    /// Resolved AAudio entry points loaded with `dlopen`/`dlsym`.
+    ///
+    /// Dynamic loading avoids a link-time dependency on the toolchain's sysroot and
+    /// lets `play()` return a useful error when AAudio is unavailable on a device.
+    #[derive(Clone, Copy)]
+    pub(super) struct AaudioApi {
+        handle: *mut c_void,
+        create_stream_builder:
+            unsafe extern "C" fn(*mut *mut AAudioStreamBuilder) -> AaudioResult,
+        set_direction: unsafe extern "C" fn(*mut AAudioStreamBuilder, i32),
+        set_sample_rate: unsafe extern "C" fn(*mut AAudioStreamBuilder, i32),
+        set_channel_count: unsafe extern "C" fn(*mut AAudioStreamBuilder, i32),
+        set_format: unsafe extern "C" fn(*mut AAudioStreamBuilder, i32),
+        open_stream: unsafe extern "C" fn(
+            *mut AAudioStreamBuilder,
+            *mut *mut AAudioStream,
+        ) -> AaudioResult,
+        delete_builder: unsafe extern "C" fn(*mut AAudioStreamBuilder),
+        request_start: unsafe extern "C" fn(*mut AAudioStream) -> AaudioResult,
+        write: unsafe extern "C" fn(
+            *mut AAudioStream,
+            *const c_void,
+            i32,
+            i64,
+        ) -> c_int,
+        request_stop: unsafe extern "C" fn(*mut AAudioStream) -> AaudioResult,
+        close: unsafe extern "C" fn(*mut AAudioStream) -> AaudioResult,
+    }
+
+    // The handle and function pointers are safe to use from the playback thread.
+    unsafe impl Send for AaudioApi {}
+    unsafe impl Sync for AaudioApi {}
+
+    unsafe fn last_error(context: &str) -> String {
+        let err = dlerror();
+        if err.is_null() {
+            format!("{context}: unknown dynamic loader error")
+        } else {
+            format!("{context}: {}", CStr::from_ptr(err).to_string_lossy())
         }
     }
 
-    pub fn write_and_close(stream_addr: usize, clip: AudioClip, stop: Arc<AtomicBool>) {
+    unsafe fn resolve<T: Copy>(handle: *mut c_void, name: &[u8]) -> Result<T, String> {
+        let ptr = dlsym(handle, name.as_ptr() as *const c_char);
+        if ptr.is_null() {
+            let symbol = String::from_utf8_lossy(&name[..name.len().saturating_sub(1)]);
+            return Err(last_error(&format!("symbol {symbol} missing")));
+        }
+        Ok(std::mem::transmute_copy(&ptr))
+    }
+
+    impl AaudioApi {
+        pub(super) fn load_library(path: &[u8]) -> Result<AaudioApi, String> {
+            if !path.ends_with(&[0]) {
+                return Err("AAudio library path must be NUL-terminated".to_string());
+            }
+            unsafe {
+                let handle = dlopen(path.as_ptr() as *const c_char, RTLD_NOW);
+                if handle.is_null() {
+                    return Err(last_error("dlopen libaaudio.so"));
+                }
+                let result = (|| -> Result<AaudioApi, String> {
+                    Ok(AaudioApi {
+                        handle,
+                        create_stream_builder: resolve(handle, b"AAudio_createStreamBuilder\0")?,
+                        set_direction: resolve(handle, b"AAudioStreamBuilder_setDirection\0")?,
+                        set_sample_rate: resolve(handle, b"AAudioStreamBuilder_setSampleRate\0")?,
+                        set_channel_count: resolve(handle, b"AAudioStreamBuilder_setChannelCount\0")?,
+                        set_format: resolve(handle, b"AAudioStreamBuilder_setFormat\0")?,
+                        open_stream: resolve(handle, b"AAudioStreamBuilder_openStream\0")?,
+                        delete_builder: resolve(handle, b"AAudioStreamBuilder_delete\0")?,
+                        request_start: resolve(handle, b"AAudioStream_requestStart\0")?,
+                        write: resolve(handle, b"AAudioStream_write\0")?,
+                        request_stop: resolve(handle, b"AAudioStream_requestStop\0")?,
+                        close: resolve(handle, b"AAudioStream_close\0")?,
+                    })
+                })();
+                if result.is_err() {
+                    dlclose(handle);
+                }
+                result
+            }
+        }
+
+        pub(super) fn close_library(&self) {
+            unsafe {
+                if !self.handle.is_null() {
+                    dlclose(self.handle);
+                }
+            }
+        }
+    }
+
+    pub(super) fn open_stream(
+        api: &AaudioApi,
+        sample_rate: u32,
+        channels: u16,
+    ) -> Result<usize, String> {
+        unsafe {
+            let mut builder: *mut AAudioStreamBuilder = ptr::null_mut();
+            let r = (api.create_stream_builder)(&mut builder);
+            if r != AAUDIO_OK || builder.is_null() {
+                return Err(format!("AAudio_createStreamBuilder failed: {r}"));
+            }
+            // AAudio builder setters return void.
+            (api.set_direction)(builder, AAUDIO_DIRECTION_OUTPUT);
+            (api.set_sample_rate)(builder, sample_rate as i32);
+            (api.set_channel_count)(builder, channels as i32);
+            (api.set_format)(builder, AAUDIO_FORMAT_PCM_FLOAT);
+            let mut stream: *mut AAudioStream = ptr::null_mut();
+            let r = (api.open_stream)(builder, &mut stream);
+            (api.delete_builder)(builder);
+            if r != AAUDIO_OK || stream.is_null() {
+                return Err(format!("AAudioStreamBuilder_openStream failed: {r}"));
+            }
+            Ok(stream as usize)
+        }
+    }
+
+    pub(super) fn start_stream(api: &AaudioApi, stream_addr: usize) -> Result<(), String> {
+        let r = unsafe { (api.request_start)(stream_addr as *mut AAudioStream) };
+        if r == AAUDIO_OK {
+            Ok(())
+        } else {
+            Err(format!("AAudioStream_requestStart failed: {r}"))
+        }
+    }
+
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(super) fn stop_and_close(api: &AaudioApi, stream_addr: usize) {
+        unsafe {
+            let stream = stream_addr as *mut AAudioStream;
+            let _ = (api.request_stop)(stream);
+            let _ = (api.close)(stream);
+        }
+    }
+
+    pub(super) fn write_and_close(
+        api: &AaudioApi,
+        stream_addr: usize,
+        clip: AudioClip,
+        stop: Arc<AtomicBool>,
+    ) {
         let stream = stream_addr as *mut AAudioStream;
         unsafe {
-            if AAudioStream_requestStart(stream) != AAUDIO_OK {
-                AAudioStream_close(stream);
-                return;
-            }
             let channels = clip.channels as usize;
             let total = clip.samples.len();
             let mut offset = 0usize;
@@ -242,7 +360,7 @@ mod android {
                     break;
                 }
                 let ptr = clip.samples[offset..].as_ptr() as *const c_void;
-                let written = AAudioStream_write(stream, ptr, frames as i32, 100_000_000);
+                let written = (api.write)(stream, ptr, frames as i32, 100_000_000);
                 if written < 0 {
                     break;
                 }
@@ -251,8 +369,8 @@ mod android {
                 }
                 offset += written as usize * channels;
             }
-            AAudioStream_requestStop(stream);
-            AAudioStream_close(stream);
+            let _ = (api.request_stop)(stream);
+            let _ = (api.close)(stream);
         }
     }
 }
@@ -303,5 +421,127 @@ mod tests {
     fn rejects_invalid_wav() {
         assert!(AudioClip::from_wav(b"not a wav").is_err());
         assert!(AudioClip::from_wav(b"RIFF\0\0\0\0WAVE").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dynamic_aaudio_loader_uses_real_symbols_and_setters() {
+        use std::ffi::{c_char, c_void, CString};
+        use std::process::Command;
+        use std::sync::atomic::AtomicBool;
+
+        if Command::new("cc").arg("--version").output().is_err() {
+            println!("cc not available; skipping fake AAudio loader test");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "rusty-aaudio-fake-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c_file = dir.join("fake_aaudio.c");
+        let so_file = dir.join("libaaudio.so");
+        std::fs::write(
+            &c_file,
+            r#"
+#include <stdint.h>
+typedef struct Builder { int unused; } Builder;
+typedef struct Stream { int unused; } Stream;
+static Builder g_builder;
+static Stream g_stream;
+static int g_direction = -1, g_rate = -1, g_channels = -1, g_format = -1;
+static int g_open = 0, g_deleted = 0, g_started = 0, g_stopped = 0, g_closed = 0;
+static int g_frames = 0, g_timeout = 0;
+int fake_get(int index) {
+    switch (index) {
+        case 0: return g_direction;
+        case 1: return g_rate;
+        case 2: return g_channels;
+        case 3: return g_format;
+        case 4: return g_open;
+        case 5: return g_deleted;
+        case 6: return g_started;
+        case 7: return g_stopped;
+        case 8: return g_closed;
+        case 9: return g_frames;
+        case 10: return g_timeout;
+        default: return -999;
+    }
+}
+int AAudio_createStreamBuilder(Builder **builder) { *builder = &g_builder; return 0; }
+void AAudioStreamBuilder_setDirection(Builder *b, int d) { (void)b; g_direction = d; }
+void AAudioStreamBuilder_setSampleRate(Builder *b, int r) { (void)b; g_rate = r; }
+void AAudioStreamBuilder_setChannelCount(Builder *b, int c) { (void)b; g_channels = c; }
+void AAudioStreamBuilder_setFormat(Builder *b, int f) { (void)b; g_format = f; }
+int AAudioStreamBuilder_openStream(Builder *b, Stream **s) { (void)b; g_open = 1; *s = &g_stream; return 0; }
+void AAudioStreamBuilder_delete(Builder *b) { (void)b; g_deleted = 1; }
+int AAudioStream_requestStart(Stream *s) { (void)s; g_started = 1; return 0; }
+int32_t AAudioStream_write(Stream *s, const void *buf, int32_t frames, int64_t timeout) {
+    (void)s; (void)buf; g_frames += frames; g_timeout = (int)timeout; return frames;
+}
+int AAudioStream_requestStop(Stream *s) { (void)s; g_stopped = 1; return 0; }
+int AAudioStream_close(Stream *s) { (void)s; g_closed = 1; return 0; }
+"#,
+        )
+        .unwrap();
+        let status = Command::new("cc")
+            .args(["-shared", "-fPIC", "-o"])
+            .arg(&so_file)
+            .arg(&c_file)
+            .status()
+            .unwrap();
+        assert!(status.success(), "failed to build fake libaaudio.so");
+        let path = CString::new(so_file.to_str().unwrap()).unwrap();
+        let path_bytes = path.as_bytes_with_nul();
+        let api = match aaudio::AaudioApi::load_library(path_bytes) {
+            Ok(api) => api,
+            Err(e) if e.contains("Dynamic loading not supported") => {
+                println!("dlopen unsupported in this environment; skipping fake AAudio test");
+                let _ = std::fs::remove_dir_all(&dir);
+                return;
+            }
+            Err(e) => panic!("fake AAudio library failed to load: {e}"),
+        };
+        let stream = aaudio::open_stream(&api, 48_000, 2).unwrap();
+        aaudio::start_stream(&api, stream).unwrap();
+        let clip = AudioClip::tone(440.0, 10);
+        let frames = clip.samples.len() as i32;
+        aaudio::write_and_close(&api, stream, clip, Arc::new(AtomicBool::new(false)));
+        api.close_library();
+
+        // Query the fake library through its own handle.
+        extern "C" {
+            fn dlopen(filename: *const c_char, flags: i32) -> *mut c_void;
+            fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+            fn dlclose(handle: *mut c_void) -> i32;
+        }
+        unsafe {
+            let handle = dlopen(path.as_ptr(), 2);
+            assert!(!handle.is_null());
+            let sym = dlsym(handle, b"fake_get\0".as_ptr() as *const c_char);
+            assert!(!sym.is_null());
+            let fake_get: unsafe extern "C" fn(i32) -> i32 = std::mem::transmute(sym);
+            assert_eq!(fake_get(0), 0, "direction OUTPUT");
+            assert_eq!(fake_get(1), 48_000, "sample rate");
+            assert_eq!(fake_get(2), 2, "channels");
+            assert_eq!(fake_get(3), 2, "PCM float format");
+            assert_eq!(fake_get(4), 1, "openStream called");
+            assert_eq!(fake_get(5), 1, "builder deleted");
+            assert_eq!(fake_get(6), 1, "requestStart called");
+            assert_eq!(fake_get(7), 1, "requestStop called");
+            assert_eq!(fake_get(8), 1, "stream closed");
+            assert_eq!(fake_get(9), frames, "all frames written");
+            assert_eq!(fake_get(10), 100_000_000, "write timeout");
+            dlclose(handle);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Missing library must be reported, not panic.
+        let missing = aaudio::AaudioApi::load_library(b"/nonexistent/libaaudio.so\0");
+        assert!(missing.is_err());
     }
 }
