@@ -15,10 +15,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.rusty.app.BuildConfig
 import org.rusty.app.BuildForeground
+import org.rusty.app.StandardRunRegistry
+import org.rusty.app.StandardRunService
 import org.rusty.app.compilation.BuildResult
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.diagnostics.DiagnosticsStore
@@ -67,6 +70,10 @@ class ProjectRunnerController(
     private var activeProject: String? = null
     @Volatile
     private var activeKind: String? = null
+    @Volatile
+    private var standardSession: StandardRunSession? = null
+    @Volatile
+    private var standardCallback: StandardRunRegistry.Callback? = null
 
     /** The user-started build/run currently holding the shared project busy state. */
     fun activeInfo(): Pair<String, String>? {
@@ -91,6 +98,7 @@ class ProjectRunnerController(
         activeTerminalBusy = null
         activeGraphicsBusy?.let { busy.release(it) }
         activeGraphicsBusy = null
+        standardSession?.let { runCatching { it.stop() } }
         val job = activeJob
         if (job != null && job.isActive) {
             job.cancel()
@@ -178,10 +186,47 @@ class ProjectRunnerController(
                     return@launch
                 }
                 if (project.kind == ProjectManager.Kind.Standard) {
-                    // Phase 1 wires standard projects into the build path; launching the
-                    // winit NativeActivity is added in Phase 2.
+                    busy.setKind(busyHandle, "standard")
+                    activeKind = "standard"
+                    setStatus("Running")
                     _output.value = result.output
-                    setStatus("Built ${so.name} (compile ${compileMs}ms)")
+                    val session = StandardRunSession(context, project, so, result.output)
+                    standardSession = session
+                    val callback = object : StandardRunRegistry.Callback {
+                        override fun stop() {
+                            this@ProjectRunnerController.stop()
+                        }
+
+                        override fun restart() {
+                            session.restart()
+                        }
+                    }
+                    standardCallback = callback
+                    StandardRunRegistry.register(callback)
+                    StandardRunService.start(context, project.name)
+                    val outputJob = launch {
+                        session.output.collect { _output.value = it }
+                    }
+                    try {
+                        val outcome = session.run()
+                        if (activeJob !== self) return@launch
+                        _output.value = session.output.value
+                        val runMs = session.runMs
+                        val finalStatus = when (outcome) {
+                            "stopped by user" -> "stopped by user (compile ${compileMs}ms)"
+                            "Finished" -> "Finished (compile ${compileMs}ms, run ${runMs}ms)"
+                            else -> "$outcome (compile ${compileMs}ms, run ${runMs}ms)"
+                        }
+                        setStatus(finalStatus)
+                    } finally {
+                        outputJob.cancel()
+                        StandardRunService.stop(context)
+                        if (standardCallback === callback) {
+                            StandardRunRegistry.clear(callback)
+                            standardCallback = null
+                        }
+                        if (standardSession === session) standardSession = null
+                    }
                     return@launch
                 }
 
@@ -272,6 +317,11 @@ class ProjectRunnerController(
 
     /** Terminate the running program. */
     fun stop() {
+        standardSession?.let {
+            stopRequested = true
+            it.stop()
+            return
+        }
         val controller = run ?: return
         stopRequested = true
         controller.stop()
@@ -619,6 +669,7 @@ class ProjectRunnerController(
      */
     fun onEditorClosed() {
         stopRequested = true
+        standardSession?.let { runCatching { it.stop() } }
         run?.let { runCatching { it.stop() } }
         run = null
 

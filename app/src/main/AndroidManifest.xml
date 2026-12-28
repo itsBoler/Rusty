@@ -54,6 +54,15 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
 
+        <receiver
+            android:name="org.rusty.app.StandardGfxnaControlReceiver"
+            android:process=":gfxna"
+            android:exported="false" />
+
+        <service
+            android:name="org.rusty.app.StandardRunService"
+            android:exported="false" />
+
         <service
             android:name="org.rusty.app.HeadlessGraphicsService"
             android:process=":gfxshot"
