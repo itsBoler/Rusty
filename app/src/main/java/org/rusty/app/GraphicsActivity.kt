@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.util.Log
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -15,10 +16,12 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import java.io.File
 import org.json.JSONObject
 import org.rusty.app.graphics.GfxStatusStore
 import org.rusty.app.graphics.GraphicsHost
+import org.rusty.app.export.StandaloneExport
 import org.rusty.app.graphics.GraphicsTouch
 
 /**
@@ -33,7 +36,8 @@ import org.rusty.app.graphics.GraphicsTouch
 class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private lateinit var surfaceView: SurfaceView
-    private lateinit var status: TextView
+    private var status: TextView? = null
+    private var exportMode = false
     private lateinit var programPath: String
     private var projectName: String = ""
     private var statsPath: String = ""
@@ -59,15 +63,23 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
                     else -> "finished"
                 }
                 val crash = if (state == "crashed") GraphicsExit.humanize(outcome) else null
-                GfxStatusStore.updateVisible(
-                    this@GraphicsActivity, state,
-                    project = projectName.ifEmpty { null },
-                    outcome = outcome,
-                    crashReason = crash,
-                )
-                setStatus(outcome)
-                setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, outcome))
-                finish()
+                if (exportMode) {
+                    if (state == "crashed") {
+                        Log.e(StandaloneExport.LOG_TAG, "program crashed: ${crash ?: outcome} ($outcome)")
+                    } else {
+                        Log.i(StandaloneExport.LOG_TAG, "program ended: $outcome")
+                    }
+                } else {
+                    GfxStatusStore.updateVisible(
+                        this@GraphicsActivity, state,
+                        project = projectName.ifEmpty { null },
+                        outcome = outcome,
+                        crashReason = crash,
+                    )
+                    setStatus(outcome)
+                    setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, outcome))
+                }
+                finishViewport()
                 return
             }
             publishStatsIfPresent()
@@ -83,6 +95,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         projectName = intent.getStringExtra(EXTRA_PROJECT) ?: ""
         resultPath = intent.getStringExtra(EXTRA_RESULT_PATH) ?: ""
         autoStopMs = intent.getLongExtra(EXTRA_AUTO_STOP_MS, 0L)
+        exportMode = intent.getBooleanExtra(EXTRA_EXPORT_MODE, false)
         // The :gfx process is reused across programs; clear the previous run's state and
         // outcome so this activity always starts its own program.
         GraphicsHost.reset()
@@ -95,7 +108,19 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         File(statsPath).delete()
         lastPublishedStats = null
 
+        if (exportMode) {
+            StandaloneExport.enableImmersive(this)
+            onBackPressedDispatcher.addCallback(
+                this,
+                object : OnBackPressedCallback(true) {
+                    override fun handleOnBackPressed() {
+                        closeExport()
+                    }
+                },
+            )
+        }
         surfaceView = SurfaceView(this)
+        if (exportMode) surfaceView.setBackgroundColor(Color.BLACK)
         surfaceView.holder.addCallback(this)
         surfaceView.setOnTouchListener { view, event ->
             if (GraphicsHost.started && !GraphicsHost.exited()) {
@@ -106,33 +131,40 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
             true
         }
 
-        status = TextView(this).apply {
-            setTextColor(Color.parseColor("#C9CFD9"))
-            setTypeface(Typeface.MONOSPACE)
-            textSize = 13f
-            setPadding(dp(16), dp(10), dp(16), dp(4))
-            text = "Idle"
+        if (exportMode) {
+            // Exported graphics apps show only the program's surface: no status text or
+            // Stop/Restart controls (those belong to Run inside Rusty's editor).
+            setContentView(surfaceView)
+        } else {
+            val statusView = TextView(this).apply {
+                setTextColor(Color.parseColor("#C9CFD9"))
+                setTypeface(Typeface.MONOSPACE)
+                textSize = 13f
+                setPadding(dp(16), dp(10), dp(16), dp(4))
+                text = "Idle"
+            }
+            status = statusView
+            val stop = controlButton("Stop", primary = false).apply { setOnClickListener { stopProgram() } }
+            val restart = controlButton("Restart", primary = true).apply { setOnClickListener { restart() } }
+            val controls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(6), dp(12), dp(16))
+                addView(stop, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
+                addView(restart, LinearLayout.LayoutParams(0, dp(48), 1f))
+            }
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.parseColor("#0B0D10"))
+                addView(
+                    surfaceView,
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
+                )
+                addView(statusView)
+                addView(controls)
+            }
+            setContentView(root)
         }
-        val stop = controlButton("Stop", primary = false).apply { setOnClickListener { stopProgram() } }
-        val restart = controlButton("Restart", primary = true).apply { setOnClickListener { restart() } }
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(6), dp(12), dp(16))
-            addView(stop, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
-            addView(restart, LinearLayout.LayoutParams(0, dp(48), 1f))
-        }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0B0D10"))
-            addView(
-                surfaceView,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
-            )
-            addView(status)
-            addView(controls)
-        }
-        setContentView(root)
         handler.post(poll)
     }
 
@@ -175,7 +207,26 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun setStatus(text: String) {
-        runOnUiThread { status.text = text }
+        if (exportMode) return
+        runOnUiThread { status?.text = text }
+    }
+
+    private fun finishViewport() {
+        if (exportMode) finishAndRemoveTask() else finish()
+    }
+
+    private fun closeExport() {
+        stopping = true
+        if (resultPath.isNotEmpty() && !GraphicsHost.exited()) {
+            runCatching { File(resultPath).writeText("stopped by user\n") }
+        }
+        GraphicsHost.stop()
+        finishViewport()
+        // If the user program ignores stop, make sure the exported app still closes.
+        Thread {
+            Thread.sleep(1500)
+            if (!GraphicsHost.exited()) Process.killProcess(Process.myPid())
+        }.start()
     }
 
     private fun startProgram(width: Int, height: Int) {
@@ -196,8 +247,12 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         setStatus(if (ok) "Running" else "Failed to load program")
         if (!ok) {
-            setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, "failed to load graphics program"))
-            handler.postDelayed({ finish() }, 400)
+            if (exportMode) {
+                Log.e(StandaloneExport.LOG_TAG, "failed to load graphics program: $programPath")
+            } else {
+                setResult(RESULT_OK, Intent().putExtra(EXTRA_OUTCOME, "failed to load graphics program"))
+            }
+            handler.postDelayed({ finishViewport() }, 400)
             return
         }
         // Test hook: stop ourselves after a delay so the hang/kill path is exercisable
@@ -272,7 +327,13 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         paused = false
+        if (exportMode) StandaloneExport.hideSystemBars(this)
         GraphicsHost.event(GraphicsHost.EVENT_RESUME)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (exportMode && hasFocus) StandaloneExport.hideSystemBars(this)
     }
 
     override fun onDestroy() {
@@ -288,5 +349,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         const val EXTRA_OUTCOME = "outcome"
         /** Test-only: stop the program automatically after this many milliseconds. */
         const val EXTRA_AUTO_STOP_MS = "autoStopMs"
+        /** Exported-app mode: surface only, immersive, no status/Stop/Restart controls. */
+        const val EXTRA_EXPORT_MODE = "exportMode"
     }
 }

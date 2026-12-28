@@ -58,16 +58,22 @@ import org.rusty.app.validation.ValidationController
  * without reflowing the active screen).
  */
 class MainActivity : ComponentActivity() {
+    private var exportMode = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val exportMeta = org.rusty.app.export.StandaloneExport.readMeta(applicationContext)
         if (exportMeta != null) {
+            exportMode = true
             if (exportMeta.kind == "graphics") {
                 org.rusty.app.export.StandaloneExport.launchGraphics(this, exportMeta)
             } else {
+                org.rusty.app.export.StandaloneExport.enableImmersive(this)
                 setContent {
                     RustyTheme {
-                        org.rusty.app.export.StandaloneTerminalScreen(applicationContext, exportMeta)
+                        org.rusty.app.export.StandaloneTerminalScreen(applicationContext, exportMeta) {
+                            finish()
+                        }
                     }
                 }
             }
@@ -170,6 +176,20 @@ class MainActivity : ComponentActivity() {
                     AiNoticeOverlay(Modifier.align(Alignment.TopCenter))
                 }
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (exportMode && hasFocus) {
+            org.rusty.app.export.StandaloneExport.hideSystemBars(this)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (exportMode) {
+            org.rusty.app.export.StandaloneExport.hideSystemBars(this)
         }
     }
 
