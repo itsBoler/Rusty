@@ -24,7 +24,7 @@ import org.rusty.app.projects.StandardRunSession
  * native crash, Stop on a stuck loop, Restart and 20 consecutive fresh-process reruns.
  */
 @RunWith(AndroidJUnit4::class)
-class StandardRunTest {
+class WinitStandardRunTest {
     private lateinit var context: Context
 
     @Before

@@ -61,6 +61,16 @@ object StandardProcess {
         requestKill(context, pid)
     }
 
+    /** Wait for the current `:gfxna` process to exit without requesting a kill. */
+    fun awaitGone(context: Context, timeoutMs: Long = 2_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (isAlive(context)) {
+            if (System.currentTimeMillis() >= deadline) return false
+            Thread.sleep(50)
+        }
+        return true
+    }
+
     /** Kill the old process and wait until it is gone (or [timeoutMs] elapses). */
     fun killAndAwaitGone(context: Context, timeoutMs: Long = 5_000): Boolean {
         val targetPid = currentPid(context) ?: return true

@@ -157,7 +157,12 @@ class StandardRunSession(
             }
         } finally {
             if (active && _outcome.value == null) {
-                runCatching { StandardProcess.killAndAwaitGone(context, 3_000) }
+                // A normal finish/panic writes the result in Activity.onDestroy and then kills
+                // its own process; let that happen first so no stale kill broadcast can spawn
+                // a new receiver process.
+                if (!StandardProcess.awaitGone(context, 2_000)) {
+                    runCatching { StandardProcess.killAndAwaitGone(context, 3_000) }
+                }
             }
             runMs = System.currentTimeMillis() - overallStart
             active = false
