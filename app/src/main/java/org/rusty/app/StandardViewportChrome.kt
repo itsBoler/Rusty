@@ -117,6 +117,16 @@ internal class StandardViewportChrome(
         Thread(r, "rusty-standard-shot")
     }
 
+    private val probeRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (destroyed || !BuildConfig.DEBUG || probeFilePath.isEmpty()) return
+            writeProbe()
+            if (attached && !overlaysLaidOut()) {
+                handler.postDelayed(this, 150)
+            }
+        }
+    }
+
     private val calibrateRunnable = object : Runnable {
         override fun run() {
             if (destroyed || state.mode == "fullscreen" || !attached) return
@@ -243,6 +253,7 @@ internal class StandardViewportChrome(
     fun dispose() {
         if (destroyed) return
         destroyed = true
+        handler.removeCallbacks(probeRefreshRunnable)
         handler.removeCallbacksAndMessages(null)
         stopFpsCallbacks()
         attached = false
@@ -429,6 +440,21 @@ internal class StandardViewportChrome(
         handler.post(calibrateRunnable)
     }
 
+    private fun overlaysLaidOut(): Boolean {
+        val headerOk = state.mode == "fullscreen" ||
+            (headerPanel?.view?.isLaidOut == true && (headerPanel?.view?.width ?: 0) > 0)
+        val handlesOk = state.mode == "fullscreen" || state.maximized || state.minimized ||
+            (handles.size == 8 && handles.values.all { it.view.isLaidOut && it.view.width > 0 })
+        val buttonOk = buttonPanel?.view?.isLaidOut == true && (buttonPanel?.view?.width ?: 0) > 0
+        return headerOk && handlesOk && buttonOk
+    }
+
+    private fun scheduleProbeRefresh() {
+        if (!BuildConfig.DEBUG || probeFilePath.isEmpty() || destroyed) return
+        handler.removeCallbacks(probeRefreshRunnable)
+        handler.postDelayed(probeRefreshRunnable, 50)
+    }
+
     private fun updateOverlays() {
         if (!attached || destroyed) return
         val fullscreen = state.mode == "fullscreen"
@@ -443,6 +469,7 @@ internal class StandardViewportChrome(
         syncFpsPanel()
         syncNoticePanel()
         syncMenuPanel()
+        scheduleProbeRefresh()
     }
 
     private fun panelParams(
@@ -472,6 +499,7 @@ internal class StandardViewportChrome(
     private fun addPanel(view: View, params: WindowManager.LayoutParams): Panel {
         val wm = windowManager ?: (activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
         wm.addView(view, params)
+        view.post { writeProbe() }
         return Panel(view, params).also { panels.add(it) }
     }
 
@@ -490,6 +518,7 @@ internal class StandardViewportChrome(
         p.width = width
         p.height = height
         runCatching { windowManager?.updateViewLayout(panel.view, p) }
+        panel.view.post { writeProbe() }
     }
 
     private fun parentOrigin(): Pair<Int, Int> {
@@ -1299,7 +1328,7 @@ internal class StandardViewportChrome(
     }
 
     private fun writeProbe() {
-        if (!BuildConfig.DEBUG || probeFilePath.isEmpty()) return
+        if (destroyed || !BuildConfig.DEBUG || probeFilePath.isEmpty()) return
         runCatching {
             val base = JSONObject(state.toJson())
             val root = JSONObject()
@@ -1352,11 +1381,7 @@ internal class StandardViewportChrome(
             buttonPanel?.let { panel ->
                 root.put("button", panelJson(panel))
             }
-            val headerReady = state.mode == "fullscreen" || headerPanel?.view?.isLaidOut == true
-            val handlesReady = state.mode == "fullscreen" || state.maximized || state.minimized ||
-                (handles.size == 8 && handles.values.all { it.view.isLaidOut && it.view.width > 0 })
-            val buttonReady = buttonPanel?.view?.isLaidOut == true && buttonPanel.view.width > 0
-            root.put("overlaysReady", attached && headerReady && handlesReady && buttonReady)
+            root.put("overlaysReady", attached && overlaysLaidOut())
             if (menuOpen && menuPanel != null) {
                 val rows = JSONArray()
                 val panel = menuPanel!!
