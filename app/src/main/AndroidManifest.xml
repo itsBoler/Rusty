@@ -42,7 +42,7 @@
             android:process=":gfxna"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
             android:exported="false"
-            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+            android:theme="@style/Theme.Rusty.StandardViewport">
             <meta-data
                 android:name="android.app.lib_name"
                 android:value="rusty_trampoline" />
@@ -59,8 +59,8 @@
             android:process=":gfxna"
             android:exported="false" />
 
-        <service
-            android:name="org.rusty.app.StandardRunService"
+        <receiver
+            android:name="org.rusty.app.StandardRunCommandReceiver"
             android:exported="false" />
 
         <service

@@ -20,8 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.rusty.app.BuildConfig
 import org.rusty.app.BuildForeground
+import org.rusty.app.StandardEditorGeometry
 import org.rusty.app.StandardRunRegistry
-import org.rusty.app.StandardRunService
+import org.rusty.app.StandardViewportState
 import org.rusty.app.compilation.BuildResult
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.diagnostics.DiagnosticsStore
@@ -60,6 +61,13 @@ class ProjectRunnerController(
     private val _graphicsLaunch = MutableStateFlow<File?>(null)
     val graphicsLaunch: StateFlow<File?> = _graphicsLaunch.asStateFlow()
 
+    private val _standardViewport = MutableStateFlow<StandardViewportState?>(null)
+    val standardViewport: StateFlow<StandardViewportState?> = _standardViewport.asStateFlow()
+    @Volatile
+    private var initialStandardViewport: StandardViewportState? = null
+    @Volatile
+    private var editorGeometry: StandardEditorGeometry = StandardEditorGeometry()
+
     @Volatile
     private var run: ExecutionController? = null
     private var activeTerminalBusy: ProjectBusyRegistry.Handle? = null
@@ -74,6 +82,19 @@ class ProjectRunnerController(
     private var standardSession: StandardRunSession? = null
     @Volatile
     private var standardCallback: StandardRunRegistry.Callback? = null
+
+    /** Push the viewport chrome state/geometry from the editor before a standard Run. */
+    fun setStandardViewport(state: StandardViewportState, geometry: StandardEditorGeometry) {
+        initialStandardViewport = state.normalized()
+        editorGeometry = geometry
+    }
+
+    /** Keep the floating :gfxna window aligned with the editor while a standard Run is active. */
+    fun updateStandardGeometry(geometry: StandardEditorGeometry) {
+        if (geometry == editorGeometry) return
+        editorGeometry = geometry
+        standardSession?.updateEditorGeometry(geometry)
+    }
 
     /** The user-started build/run currently holding the shared project busy state. */
     fun activeInfo(): Pair<String, String>? {
@@ -190,7 +211,16 @@ class ProjectRunnerController(
                     activeKind = "standard"
                     setStatus("Running")
                     _output.value = result.output
-                    val session = StandardRunSession(context, project, so, result.output)
+                    val viewport = initialStandardViewport ?: StandardViewportState()
+                    _standardViewport.value = viewport
+                    val session = StandardRunSession(
+                        context,
+                        project,
+                        so,
+                        result.output,
+                        viewport,
+                        editorGeometry,
+                    )
                     standardSession = session
                     val callback = object : StandardRunRegistry.Callback {
                         override fun stop() {
@@ -203,9 +233,13 @@ class ProjectRunnerController(
                     }
                     standardCallback = callback
                     StandardRunRegistry.register(callback)
-                    StandardRunService.start(context, project.name)
                     val outputJob = launch {
                         session.output.collect { _output.value = it }
+                    }
+                    val viewportJob = launch {
+                        session.viewportState.collect { state ->
+                            if (state != null) _standardViewport.value = state
+                        }
                     }
                     try {
                         val outcome = session.run()
@@ -220,7 +254,7 @@ class ProjectRunnerController(
                         setStatus(finalStatus)
                     } finally {
                         outputJob.cancel()
-                        StandardRunService.stop(context)
+                        viewportJob.cancel()
                         if (standardCallback === callback) {
                             StandardRunRegistry.clear(callback)
                             standardCallback = null
@@ -685,6 +719,8 @@ class ProjectRunnerController(
         job?.cancel()
 
         _graphicsLaunch.value = null
+        _standardViewport.value = null
+        initialStandardViewport = null
         _status.value = "Idle"
         _output.value = ""
         _diagnostics.value = emptyList()

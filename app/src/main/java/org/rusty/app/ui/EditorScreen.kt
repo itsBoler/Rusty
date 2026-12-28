@@ -94,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -114,6 +115,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -122,6 +124,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.rusty.app.GraphicsExit
 import org.rusty.app.RustyApp
+import org.rusty.app.StandardEditorGeometry
+import org.rusty.app.StandardViewportState
 import org.rusty.app.UiProbe
 import org.json.JSONObject
 import org.rusty.app.compilation.Diagnostic
@@ -162,6 +166,7 @@ fun EditorScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val appContext = context.applicationContext
     val domain = (appContext as RustyApp).domain
     val clipboard = LocalClipboardManager.current
@@ -175,6 +180,7 @@ fun EditorScreen(
     val output by runner.output.collectAsState()
     val diagnostics by runner.diagnostics.collectAsState()
     val graphicsLaunch by runner.graphicsLaunch.collectAsState()
+    val standardViewport by runner.standardViewport.collectAsState()
 
     val workspace = remember(project.name) { domain.workspace.load(project.name) }
     val restored = remember(project) { EditorBufferStore.get(project.name) }
@@ -296,6 +302,8 @@ fun EditorScreen(
     var graphicsTextureView by remember { mutableStateOf<TextureView?>(null) }
     var graphicsRootWidth by remember { mutableIntStateOf(0) }
     var graphicsRootHeight by remember { mutableIntStateOf(0) }
+    var graphicsRootOriginX by remember { mutableIntStateOf(0) }
+    var graphicsRootOriginY by remember { mutableIntStateOf(0) }
     val graphicsClient = remember(project.name) { GraphicsSessionClient(appContext, project.name) }
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -516,6 +524,30 @@ fun EditorScreen(
         terminalTab = "terminal"
         ensureTerminalSession()
         val oldOutputLen = output.length
+        if (project.kind == ProjectManager.Kind.Standard) {
+            graphicsMinimized = false
+            runner.setStandardViewport(
+                StandardViewportState(
+                    mode = graphicsMode,
+                    norm = graphicsWindowNorm,
+                    maximized = graphicsMaximized,
+                    minimized = false,
+                    buttonPortraitX = graphicsButtonPortraitX,
+                    buttonPortraitY = graphicsButtonPortraitY,
+                    buttonLandscapeX = graphicsButtonLandscapeX,
+                    buttonLandscapeY = graphicsButtonLandscapeY,
+                    orientation = graphicsOrientation,
+                    fpsOverlay = graphicsFpsOverlay,
+                ).normalized(),
+                StandardEditorGeometry(
+                    width = graphicsRootWidth,
+                    height = graphicsRootHeight,
+                    originX = graphicsRootOriginX,
+                    originY = graphicsRootOriginY,
+                    density = density.density,
+                ),
+            )
+        }
         runner.run(project)
         runObserved = true
         runStdinLine = ""
@@ -777,6 +809,41 @@ fun EditorScreen(
             graphicsClient.release()
             runner.onEditorClosed()
         }
+    }
+
+    LaunchedEffect(standardViewport) {
+        val viewport = standardViewport ?: return@LaunchedEffect
+        graphicsMode = viewport.mode
+        graphicsWindowNorm = viewport.norm
+        graphicsMaximized = viewport.maximized
+        graphicsMinimized = viewport.minimized
+        graphicsButtonPortraitX = viewport.buttonPortraitX
+        graphicsButtonPortraitY = viewport.buttonPortraitY
+        graphicsButtonLandscapeX = viewport.buttonLandscapeX
+        graphicsButtonLandscapeY = viewport.buttonLandscapeY
+        graphicsOrientation = viewport.orientation
+        graphicsFpsOverlay = viewport.fpsOverlay
+        persistWorkspace()
+    }
+
+    LaunchedEffect(
+        graphicsRootWidth,
+        graphicsRootHeight,
+        graphicsRootOriginX,
+        graphicsRootOriginY,
+        isLandscape,
+        standardViewport,
+    ) {
+        if (project.kind != ProjectManager.Kind.Standard) return@LaunchedEffect
+        runner.updateStandardGeometry(
+            StandardEditorGeometry(
+                width = graphicsRootWidth,
+                height = graphicsRootHeight,
+                originX = graphicsRootOriginX,
+                originY = graphicsRootOriginY,
+                density = density.density,
+            ),
+        )
     }
 
     LaunchedEffect(graphicsLaunch, isGraphics) {
@@ -1254,6 +1321,11 @@ fun EditorScreen(
             .onGloballyPositioned { coords ->
                 graphicsRootWidth = coords.size.width
                 graphicsRootHeight = coords.size.height
+                val loc = IntArray(2)
+                hostView.getLocationOnScreen(loc)
+                val pos = coords.positionInRoot()
+                graphicsRootOriginX = loc[0] + pos.x.roundToInt()
+                graphicsRootOriginY = loc[1] + pos.y.roundToInt()
             },
     ) {
         Column(Modifier.fillMaxSize()) {

@@ -2,7 +2,7 @@ package org.rusty.app
 
 import android.content.Context
 
-/** Main-process bridge between the run notification actions and the active session. */
+/** Main-process bridge between the standard viewport menu commands and the active session. */
 object StandardRunRegistry {
     interface Callback {
         fun stop()

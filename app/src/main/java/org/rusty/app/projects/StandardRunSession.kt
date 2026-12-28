@@ -23,6 +23,8 @@ class StandardRunSession(
     private val project: ProjectManager.Project,
     private val program: File,
     private val buildOutput: String,
+    viewport: StandardViewportState? = null,
+    geometry: StandardEditorGeometry? = null,
 ) {
     private val workDir = File(
         context.filesDir,
@@ -30,12 +32,21 @@ class StandardRunSession(
     )
     val outputFile: File = File(workDir, "output.log")
     val resultFile: File = File(workDir, "result.txt")
+    val viewportStateFile: File = File(workDir, "viewport.json")
+    val viewportProbeFile: File = File(workDir, "viewport-probe.json")
 
     private val _output = MutableStateFlow(buildOutput)
     val output: StateFlow<String> = _output.asStateFlow()
 
     private val _outcome = MutableStateFlow<String?>(null)
     val outcome: StateFlow<String?> = _outcome.asStateFlow()
+
+    private var currentViewport: StandardViewportState = (viewport ?: StandardViewportState()).normalized()
+    private val _viewportState = MutableStateFlow<StandardViewportState?>(currentViewport)
+    val viewportState: StateFlow<StandardViewportState?> = _viewportState.asStateFlow()
+    @Volatile
+    private var editorGeometry: StandardEditorGeometry = geometry ?: StandardEditorGeometry()
+    private var lastViewportStateText: String? = null
 
     @Volatile
     private var active = false
@@ -52,6 +63,23 @@ class StandardRunSession(
     private val text = StringBuilder()
     private var programOutputStarted = false
     private var outputOffset = 0L
+
+    /** Update the editor-root rectangle while a standard viewport is running. */
+    fun updateEditorGeometry(newGeometry: StandardEditorGeometry) {
+        editorGeometry = newGeometry
+        if (!active) return
+        runCatching {
+            context.sendBroadcast(
+                Intent(StandardGraphicsActivity.ACTION_VIEWPORT_GEOMETRY)
+                    .setPackage(context.packageName)
+                    .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_WIDTH, newGeometry.width)
+                    .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_HEIGHT, newGeometry.height)
+                    .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_ORIGIN_X, newGeometry.originX)
+                    .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_ORIGIN_Y, newGeometry.originY)
+                    .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_DENSITY, newGeometry.density),
+            )
+        }
+    }
 
     /** Stop the running program: kill the `:gfxna` process. */
     fun stop() {
@@ -88,7 +116,10 @@ class StandardRunSession(
                 resultFile.delete()
                 outputFile.parentFile?.mkdirs()
                 outputFile.delete()
+                viewportStateFile.delete()
+                viewportProbeFile.delete()
                 outputOffset = 0L
+                lastViewportStateText = null
                 if (restartCount > 0) appendProgramText("\n--- restart ---\n")
                 val launchAt = System.currentTimeMillis()
                 try {
@@ -101,6 +132,7 @@ class StandardRunSession(
                 var relaunch = false
                 while (true) {
                     readOutputInto()
+                    readViewportState()
                     if (stopRequested) {
                         StandardProcess.killAndAwaitGone(context)
                         finalOutcome = "stopped by user"
@@ -119,6 +151,7 @@ class StandardRunSession(
                     val result = readResult()
                     if (result != null) {
                         readOutputInto()
+                        readViewportState()
                         finalOutcome = classify(result, text.toString(), null)
                         break
                     }
@@ -132,6 +165,7 @@ class StandardRunSession(
                         val lateResult = readResult()
                         if (lateResult != null) {
                             readOutputInto()
+                            readViewportState()
                             finalOutcome = classify(lateResult, text.toString(), null)
                             break
                         }
@@ -172,15 +206,35 @@ class StandardRunSession(
     }
 
     private suspend fun launchActivity() {
+        val geometry = editorGeometry
         val intent = Intent(context, StandardGraphicsActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(StandardGraphicsActivity.EXTRA_PROGRAM, program.absolutePath)
             .putExtra(StandardGraphicsActivity.EXTRA_PROJECT_DIR, project.dir.absolutePath)
             .putExtra(StandardGraphicsActivity.EXTRA_OUTPUT_PATH, outputFile.absolutePath)
             .putExtra(StandardGraphicsActivity.EXTRA_RESULT_PATH, resultFile.absolutePath)
+            .putExtra(StandardGraphicsActivity.EXTRA_PROJECT_NAME, project.name)
+            .putExtra(StandardGraphicsActivity.EXTRA_VIEWPORT_STATE, currentViewport.toJson())
+            .putExtra(StandardGraphicsActivity.EXTRA_VIEWPORT_STATE_PATH, viewportStateFile.absolutePath)
+            .putExtra(StandardGraphicsActivity.EXTRA_VIEWPORT_PROBE_PATH, viewportProbeFile.absolutePath)
+            .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_WIDTH, geometry.width)
+            .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_HEIGHT, geometry.height)
+            .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_ORIGIN_X, geometry.originX)
+            .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_ORIGIN_Y, geometry.originY)
+            .putExtra(StandardGraphicsActivity.EXTRA_EDITOR_DENSITY, geometry.density)
         withContext(Dispatchers.Main.immediate) {
             context.startActivity(intent)
         }
+    }
+
+    private fun readViewportState() {
+        if (!viewportStateFile.isFile) return
+        val content = runCatching { viewportStateFile.readText() }.getOrNull() ?: return
+        if (content == lastViewportStateText) return
+        val parsed = StandardViewportState.fromJson(content) ?: return
+        lastViewportStateText = content
+        currentViewport = parsed
+        _viewportState.value = parsed
     }
 
     private fun readResult(): String? {
