@@ -103,6 +103,14 @@ class GraphicsViewportPixelTest {
 
     private fun ensureResumed() {
         wakeAndUnlock()
+        if (!composeRule.activity.hasWindowFocus()) {
+            // A hidden system ANR/crash dialog from early boot can retain input focus while
+            // the activity looks resumed. Back dismisses that dialog; then wake again.
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            runCatching { automation.executeShellCommand("input keyevent KEYCODE_BACK").close() }
+            Thread.sleep(150)
+            wakeAndUnlock()
+        }
         if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         }
