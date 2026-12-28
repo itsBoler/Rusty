@@ -62,6 +62,7 @@ import org.rusty.app.benchmark.ColdStartRecorder
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.projects.ProjectImporter
 import org.rusty.app.projects.ProjectManager
+import org.rusty.app.projects.StandardPoc
 import org.rusty.app.storage.StorageAccess
 import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUpState
@@ -727,6 +728,9 @@ private fun DeveloperCard(
     var releaseBuild by remember { mutableStateOf(BuildOptions.releaseBuild) }
     val warmLog by WarmUpState.log.collectAsState()
     val warmFailed by WarmUpState.failed.collectAsState()
+    var pocBusy by remember { mutableStateOf(false) }
+    var pocStatus by remember { mutableStateOf("") }
+    val pocScope = rememberCoroutineScope()
     RustyCard {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             RustySectionTitle("Developer tools", "Debug build helpers; not shown in release builds.")
@@ -762,6 +766,33 @@ private fun DeveloperCard(
                 File(context.filesDir, "rusty/target").deleteRecursively()
             }) { Text("Developer: clear build cache") }
             TextButton(onClick = onOpenValidation) { Text("Developer: Phase 2.5 validation") }
+            TextButton(
+                enabled = !pocBusy,
+                modifier = Modifier.testTag("standard_poc_button"),
+                onClick = {
+                    pocBusy = true
+                    pocStatus = "Preparing standard winit POC…"
+                    pocScope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                StandardPoc.buildAndRun(context) { message ->
+                                    pocScope.launch { pocStatus = message }
+                                }
+                            }.getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+                        }
+                        pocBusy = false
+                        pocStatus = result
+                    }
+                },
+            ) { Text(if (pocBusy) "Developer: standard POC building…" else "Developer: build + run standard winit POC") }
+            if (pocStatus.isNotEmpty()) {
+                Text(
+                    pocStatus,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (pocStatus.startsWith("ERROR")) MaterialTheme.colorScheme.error else RustyPalette.CodeMuted,
+                )
+            }
         }
     }
 }

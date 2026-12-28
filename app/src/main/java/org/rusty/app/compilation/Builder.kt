@@ -91,11 +91,16 @@ internal fun cleanCargoStdoutLine(line: String): String? {
 /** Builds the exact `cargo` invocation and environment used on-device. */
 object CargoCommand {
     /** `cargo` runs via the system linker because it lives in `filesDir`. */
-    fun argv(env: BuildEnvironment): List<String> = buildList {
+    fun argv(
+        env: BuildEnvironment,
+        libOnly: Boolean = false,
+        release: Boolean? = null,
+    ): List<String> = buildList {
         add("/system/bin/linker64")
         add(File(env.toolchain.prefix, "bin/cargo").absolutePath)
         add("build")
-        if (BuildOptions.releaseBuild) add("--release")
+        if (release ?: BuildOptions.releaseBuild) add("--release")
+        if (libOnly) add("--lib")
         add("--message-format=json")
         add("--target")
         add(env.triple)
@@ -327,6 +332,8 @@ class Builder(
         crateName: String? = null,
         onCompiling: ((Int) -> Unit)? = null,
         onLine: ((String, String) -> Unit)? = null,
+        libOnly: Boolean = false,
+        release: Boolean? = null,
     ): BuildResult {
         val hasLock = File(crateDir, "Cargo.lock").isFile
         val sink = BuildSink(onLine)
@@ -344,7 +351,7 @@ class Builder(
         //    the registry cache. No network is touched.
         if (hasLock) {
             val offlineStart = System.currentTimeMillis()
-            val offlineExit = runCargo(crateDir, offline = true, outputSink, sink)
+            val offlineExit = runCargo(crateDir, offline = true, outputSink, sink, libOnly, release)
             val offlineMs = System.currentTimeMillis() - offlineStart
             cargoMs += offlineMs
             if (Thread.currentThread().isInterrupted) {
@@ -354,7 +361,7 @@ class Builder(
                 )
             }
             val offlineDiags = sink.diagnostics()
-            val offlineSo = findProducedLibrary(crateName)
+            val offlineSo = findProducedLibrary(crateName, release)
             val offlineFailed = offlineExit != 0 || sink.invocationFailed
             if (!offlineFailed && offlineSo != null) {
                 return buildResult(
@@ -392,7 +399,7 @@ class Builder(
         }
 
         val buildStart = System.currentTimeMillis()
-        val exit = runCargo(crateDir, offline = false, outputSink, sink)
+        val exit = runCargo(crateDir, offline = false, outputSink, sink, libOnly, release)
         val buildMs = System.currentTimeMillis() - buildStart
         cargoMs += buildMs
         if (Thread.currentThread().isInterrupted) {
@@ -404,7 +411,7 @@ class Builder(
 
         val diagnostics = sink.diagnostics()
         val failed = exit != 0 || sink.invocationFailed
-        val so = findProducedLibrary(crateName)
+        val so = findProducedLibrary(crateName, release)
         val note = if (hasLock) " (offline needs network)" else " (first build downloads crates)"
         return buildResult(
             success = !failed && so != null, so = so, diagnostics = diagnostics,
@@ -418,8 +425,10 @@ class Builder(
         offline: Boolean,
         outputSink: OutputSink,
         sink: BuildSink,
+        libOnly: Boolean = false,
+        release: Boolean? = null,
     ): Int {
-        val argv = CargoCommand.argv(env) + if (offline) listOf("--offline") else emptyList()
+        val argv = CargoCommand.argv(env, libOnly, release) + if (offline) listOf("--offline") else emptyList()
         sink.beginInvocation()
         return runner.run(argv, CargoCommand.environment(env), crateDir, outputSink)
     }
@@ -467,8 +476,9 @@ class Builder(
      * The produced `cdylib`. With a shared target dir, several projects' libraries
      * coexist, so match the expected crate name when known (falling back to the newest).
      */
-    private fun findProducedLibrary(crateName: String?): File? {
-        val libDir = File(env.targetDir, "${env.triple}/${BuildOptions.profileDir()}")
+    private fun findProducedLibrary(crateName: String?, release: Boolean? = null): File? {
+        val profile = if (release ?: BuildOptions.releaseBuild) "release" else "debug"
+        val libDir = File(env.targetDir, "${env.triple}/$profile")
         val libs = libDir.listFiles()
             ?.filter { it.isFile && it.name.startsWith("lib") && it.name.endsWith(".so") }
             ?: return null
