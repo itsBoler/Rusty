@@ -45,6 +45,9 @@ class WinitStandardViewportTest {
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
         runCatching { automation.executeShellCommand("settings put global hide_error_dialogs 1").close() }
+        runCatching { automation.executeShellCommand("am force-stop com.google.android.apps.nexuslauncher").close() }
+        runCatching { automation.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS").close() }
+        SystemClock.sleep(300)
         @Suppress("DEPRECATION")
         wakeLock = context.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "Rusty:StdViewport")
@@ -205,6 +208,7 @@ class WinitStandardViewportTest {
         try {
             val probe = waitProbe(probeFile, 20_000) { probe ->
                 probe.optBoolean("attached") &&
+                    probe.optBoolean("windowFocused") &&
                     probe.optBoolean("overlaysReady") &&
                     probe.optJSONObject("actualWindow")?.optInt("width", 0)!! > 0
             }
@@ -339,6 +343,7 @@ class WinitStandardViewportTest {
         try {
             val probe = waitProbe(probeFile, 20_000) { p ->
                 p.optBoolean("attached") &&
+                    p.optBoolean("windowFocused") &&
                     p.optBoolean("overlaysReady") &&
                     p.optJSONObject("actualWindow")?.optInt("width", 0)!! > 0 &&
                     p.optJSONObject("header") != null

@@ -67,6 +67,7 @@ internal class StandardViewportChrome(
     private var windowManager: WindowManager? = null
     private var attached = false
     private var destroyed = false
+    private var windowFocused = false
 
     private var containerW = 1f
     private var containerH = 1f
@@ -239,10 +240,12 @@ internal class StandardViewportChrome(
 
     fun onWindowFocusChanged(hasFocus: Boolean) {
         if (destroyed) return
+        windowFocused = hasFocus
         attachIfReady()
         if (state.mode == "fullscreen") {
             applySystemBars(force = true)
         }
+        writeProbe()
     }
 
     fun onConfigurationChanged() {
@@ -1347,6 +1350,7 @@ internal class StandardViewportChrome(
             val base = JSONObject(state.toJson())
             val root = JSONObject()
             root.put("attached", attached)
+            root.put("windowFocused", windowFocused)
             root.put("state", base)
             root.put("containerWidth", containerW.roundToInt())
             root.put("containerHeight", containerH.roundToInt())
