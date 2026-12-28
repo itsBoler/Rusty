@@ -1,0 +1,9 @@
+[package]
+name = "rusty-native-trampoline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NativeActivity trampoline that forwards ANativeActivity_onCreate to RUSTY_USER_LIB."
+
+[lib]
+crate-type = ["cdylib"]

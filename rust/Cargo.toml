@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["templates"]
 members = [
     "crates/rusty-abi",
     "crates/rusty-runtime",
@@ -8,6 +9,7 @@ members = [
     "crates/rusty",
     "crates/rusty-graphics-host",
     "crates/rusty-graphics",
+    "crates/rusty-native-trampoline",
     "examples/hello",
     "examples/spin",
     "examples/gfx_probe",

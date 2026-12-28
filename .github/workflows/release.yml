@@ -127,7 +127,7 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
           cargo build --release --target aarch64-linux-android \
             -p rusty-runtime -p hello -p spin -p rusty-launcher \
-            -p rusty-graphics -p gfx_probe -p gfx_clear -p gfx_triangle
+            -p rusty-graphics -p rusty-native-trampoline -p gfx_probe -p gfx_clear -p gfx_triangle
 
           DEST=../app/src/main/jniLibs/arm64-v8a
           mkdir -p "$DEST"
@@ -138,6 +138,7 @@ jobs:
           cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_linker.so"
           cp target/aarch64-linux-android/release/rusty-launcher "$DEST/librusty_lld.so"
           cp target/aarch64-linux-android/release/librusty_graphics.so "$DEST/librusty_graphics.so"
+          cp target/aarch64-linux-android/release/librusty_native_trampoline.so "$DEST/librusty_trampoline.so"
           cp target/aarch64-linux-android/release/libgfx_probe.so "$DEST/libgfx_probe.so"
           cp target/aarch64-linux-android/release/libgfx_clear.so "$DEST/libgfx_clear.so"
           cp target/aarch64-linux-android/release/libgfx_triangle.so "$DEST/libgfx_triangle.so"

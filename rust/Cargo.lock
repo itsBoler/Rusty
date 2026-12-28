@@ -984,6 +984,10 @@ name = "rusty-launcher"
 version = "0.1.0"
 
 [[package]]
+name = "rusty-native-trampoline"
+version = "0.1.0"
+
+[[package]]
 name = "rusty-runtime"
 version = "0.1.0"
 dependencies = [
