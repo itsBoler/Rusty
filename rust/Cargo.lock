@@ -986,6 +986,9 @@ version = "0.1.0"
 [[package]]
 name = "rusty-native-trampoline"
 version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "rusty-runtime"
