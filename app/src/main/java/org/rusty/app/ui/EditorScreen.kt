@@ -947,6 +947,7 @@ fun EditorScreen(
         status.startsWith("Error") ||
         status.startsWith("Failed") ||
         status.contains("panicked") ||
+        status.contains("crashed") ||
         (status.startsWith("Exited with code") && !status.startsWith("Exited with code 0"))
     val errorFiles = remember(diagnostics, project.name) {
         diagnostics.mapNotNull { manager.diagnosticPath(project, it.file) }.toSet()
@@ -1439,7 +1440,9 @@ fun EditorScreen(
                                 },
                                 aiLogStore = domain.aiLog,
                                 projectName = project.name,
-                                status = terminalStatusLabel,
+                                status = terminalStatusLabel.takeIf {
+                                    it != "ready" && !it.startsWith("exited")
+                                }.orEmpty(),
                                 aiSeenLen = aiSeenLen,
                                 onAiSeen = { aiSeenLen = it },
                                 dragState = dragState,

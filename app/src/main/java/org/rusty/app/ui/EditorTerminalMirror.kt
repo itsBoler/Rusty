@@ -23,7 +23,8 @@ object EditorTerminalMirror {
         status.startsWith("Built ") || status.startsWith("Finished") ||
             status.startsWith("Exited") || status.startsWith("Compile failed") ||
             status.startsWith("Error") || status.startsWith("Failed") ||
-            status.contains("panicked") || status.startsWith("stopped") ||
+            status.contains("panicked") || status.contains("crashed") ||
+            status.startsWith("stopped") ||
             status.startsWith("Toolchain not installed") || status.startsWith("Project busy") ||
             status.startsWith("No library") || status.startsWith("Program panicked")
 

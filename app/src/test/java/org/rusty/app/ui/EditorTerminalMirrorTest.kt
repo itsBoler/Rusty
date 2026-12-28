@@ -80,6 +80,7 @@ class EditorTerminalMirrorTest {
     fun finalStatusRecognitionIncludesBuilt() {
         assertTrue(EditorTerminalMirror.isFinalStatus("Built libapp.so (compile 1234ms)"))
         assertTrue(EditorTerminalMirror.isFinalStatus("Finished (compile 10ms, run 20ms)"))
+        assertTrue(EditorTerminalMirror.isFinalStatus("program crashed (SIGABRT) (compile 1ms, run 2ms)"))
         assertFalse(EditorTerminalMirror.isFinalStatus("Compiling"))
         assertFalse(EditorTerminalMirror.isFinalStatus("Running"))
     }
