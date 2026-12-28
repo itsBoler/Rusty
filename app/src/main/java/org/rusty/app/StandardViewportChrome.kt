@@ -122,7 +122,7 @@ internal class StandardViewportChrome(
         override fun run() {
             if (destroyed || !BuildConfig.DEBUG || probeFilePath.isEmpty()) return
             writeProbe()
-            if (attached && !overlaysLaidOut()) {
+            if (attached && !(overlaysLaidOut() && panelsSettled())) {
                 handler.postDelayed(this, 150)
             }
         }
@@ -460,6 +460,16 @@ internal class StandardViewportChrome(
         return headerOk && handlesOk && buttonOk
     }
 
+    private fun panelsSettled(): Boolean {
+        for (panel in panels) {
+            if (!panel.view.isLaidOut || panel.view.width <= 0 || panel.view.height <= 0) return false
+            val loc = IntArray(2)
+            panel.view.getLocationOnScreen(loc)
+            if (abs(loc[0] - panel.params.x) > 2 || abs(loc[1] - panel.params.y) > 2) return false
+        }
+        return true
+    }
+
     private fun scheduleProbeRefresh() {
         if (!BuildConfig.DEBUG || probeFilePath.isEmpty() || destroyed) return
         handler.removeCallbacks(probeRefreshRunnable)
@@ -541,6 +551,7 @@ internal class StandardViewportChrome(
             }
         }
         panel.view.post { writeProbe() }
+        scheduleProbeRefresh()
     }
 
     private fun parentOrigin(): Pair<Int, Int> {
@@ -1454,7 +1465,7 @@ internal class StandardViewportChrome(
             buttonPanel?.let { panel ->
                 root.put("button", panelJson(panel))
             }
-            root.put("overlaysReady", attached && overlaysLaidOut())
+            root.put("overlaysReady", attached && overlaysLaidOut() && panelsSettled())
             if (menuOpen && menuPanel != null) {
                 val rows = JSONArray()
                 val panel = menuPanel!!

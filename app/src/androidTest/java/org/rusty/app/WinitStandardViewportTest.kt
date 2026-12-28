@@ -176,7 +176,11 @@ class WinitStandardViewportTest {
     }
 
     private fun openMenuAndTap(probeFile: File, label: String): JSONObject {
-        val p = runBlocking { waitProbe(probeFile) { !it.optBoolean("menuOpen") && it.optJSONObject("button") != null } }
+        val p = runBlocking {
+            waitProbe(probeFile) {
+                !it.optBoolean("menuOpen") && it.optJSONObject("button") != null && it.optBoolean("overlaysReady")
+            }
+        }
         val button = p.getJSONObject("button")
         tap(button.getInt("left") + button.getInt("width") / 2, button.getInt("top") + button.getInt("height") / 2)
         val menuProbe = runBlocking { waitProbe(probeFile, 5_000) { it.optBoolean("menuOpen") } }
