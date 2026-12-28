@@ -461,7 +461,10 @@ internal class StandardViewportChrome(
     }
 
     private fun panelsSettled(): Boolean {
-        for (panel in panels) {
+        val keyPanels = listOfNotNull(
+            headerPanel, buttonPanel, fpsPanel, noticePanel, scrimPanel, menuPanel,
+        )
+        for (panel in keyPanels) {
             if (!panel.view.isLaidOut || panel.view.width <= 0 || panel.view.height <= 0) return false
             val loc = IntArray(2)
             panel.view.getLocationOnScreen(loc)

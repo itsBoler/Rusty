@@ -196,7 +196,7 @@ class WinitStandardViewportTest {
             width = dm.widthPixels,
             height = dm.heightPixels,
             originX = 0,
-            originY = 0,
+            originY = 160,
             density = dm.density,
         )
         val project = project("std_viewport_chrome")
@@ -331,7 +331,7 @@ class WinitStandardViewportTest {
             width = dm.widthPixels,
             height = dm.heightPixels,
             originX = 0,
-            originY = 0,
+            originY = 160,
             density = dm.density,
         )
         val project = project("std_viewport_header")
