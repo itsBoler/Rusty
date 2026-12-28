@@ -2,8 +2,6 @@ package org.rusty.app
 
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -69,11 +67,11 @@ class ExportUiTest {
             }
         }
         composeRule.waitUntil(timeoutMillis = 15_000) { exited.get() }
-        composeRule.onNodeWithTag("export_output").assertExists()
-        composeRule.onNodeWithTag("export_input").assertExists()
-        composeRule.onAllNodesWithText("Stop").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Restart").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Demo Project").assertCountEquals(0)
+        composeRule.onNodeWithTag("export_output").fetchSemanticsNode()
+        composeRule.onNodeWithTag("export_input").fetchSemanticsNode()
+        assertTrue(composeRule.onAllNodesWithText("Stop").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Restart").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Demo Project").fetchSemanticsNodes().isEmpty())
     }
 
     private fun collectNodes(node: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
