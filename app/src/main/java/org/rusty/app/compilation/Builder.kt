@@ -135,6 +135,9 @@ object CargoCommand {
                     "RUSTY_CLANG_RESOURCE_DIR" to (clangRes?.absolutePath ?: ""),
                     // Cargo -> rustc and rustc -> linker both go through our wrappers.
                     "RUSTC" to File(env.wrapperDir, "librusty_rustc.so").absolutePath,
+                    // Cargo overwrites CARGO for rustc children with its own (not directly
+                    // executable) path; the rustc wrapper redirects it to this cargo alias.
+                    "CARGO" to File(env.wrapperDir, "cargo").absolutePath,
                     targetLinkerVar(env.triple) to File(env.wrapperDir, "librusty_linker.so").absolutePath,
                     "LD_LIBRARY_PATH" to File(env.toolchain.prefix, "lib").absolutePath,
                     "CARGO_HOME" to env.cargoHome.absolutePath,
