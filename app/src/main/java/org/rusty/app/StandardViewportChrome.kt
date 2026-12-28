@@ -22,6 +22,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.WindowCompat
@@ -111,7 +112,7 @@ internal class StandardViewportChrome(
 
     private var menuOpen = false
     private var scrimPanel: Panel? = null
-    private var menuPanel: Panel? = null
+    private var menuView: LinearLayout? = null
     private var menuRowRects = listOf<Pair<String, IntArray>>()
 
     private val ioExecutor = Executors.newSingleThreadExecutor { r ->
@@ -278,7 +279,7 @@ internal class StandardViewportChrome(
         noticePanel = null
         noticeView = null
         scrimPanel = null
-        menuPanel = null
+        menuView = null
         ioExecutor.shutdownNow()
     }
 
@@ -462,13 +463,24 @@ internal class StandardViewportChrome(
 
     private fun panelsSettled(): Boolean {
         val keyPanels = listOfNotNull(
-            headerPanel, buttonPanel, fpsPanel, noticePanel, scrimPanel, menuPanel,
+            headerPanel, buttonPanel, fpsPanel, noticePanel, scrimPanel,
         )
         for (panel in keyPanels) {
             if (!panel.view.isLaidOut || panel.view.width <= 0 || panel.view.height <= 0) return false
             val loc = IntArray(2)
             panel.view.getLocationOnScreen(loc)
             if (abs(loc[0] - panel.params.x) > 2 || abs(loc[1] - panel.params.y) > 2) return false
+        }
+        val menu = menuView
+        if (menuOpen && menu != null) {
+            if (!menu.isLaidOut || menu.width <= 0 || menu.height <= 0) return false
+            val panelLoc = IntArray(2)
+            scrimPanel?.view?.getLocationOnScreen(panelLoc)
+            val menuLoc = IntArray(2)
+            menu.getLocationOnScreen(menuLoc)
+            val lp = menu.layoutParams as? FrameLayout.LayoutParams ?: return false
+            if (abs(menuLoc[0] - (panelLoc[0] + lp.leftMargin)) > 2) return false
+            if (abs(menuLoc[1] - (panelLoc[1] + lp.topMargin)) > 2) return false
         }
         return true
     }
@@ -1077,10 +1089,9 @@ internal class StandardViewportChrome(
         if (!menuOpen) return
         menuOpen = false
         handler.removeCallbacks(menuTimeoutRunnable)
-        removePanel(menuPanel)
-        menuPanel = null
         removePanel(scrimPanel)
         scrimPanel = null
+        menuView = null
         menuRowRects = emptyList()
         updateOverlays()
         writeProbe()
@@ -1088,30 +1099,19 @@ internal class StandardViewportChrome(
 
     private fun syncMenuPanel() {
         if (!menuOpen) {
-            removePanel(menuPanel)
-            menuPanel = null
             removePanel(scrimPanel)
             scrimPanel = null
+            menuView = null
             return
         }
         val (containerX, containerY) = containerOrigin()
         if (scrimPanel == null) {
-            val scrim = View(activity).apply {
+            val root = FrameLayout(activity).apply {
                 setBackgroundColor(Color.TRANSPARENT)
                 contentDescription = "Close graphics menu"
                 isClickable = true
                 setOnClickListener { closeMenu() }
             }
-            val params = panelParams(
-                containerW.roundToInt().coerceAtLeast(1),
-                containerH.roundToInt().coerceAtLeast(1),
-                containerX,
-                containerY,
-                touchable = true,
-            )
-            scrimPanel = addPanel(scrim, params)
-        }
-        if (menuPanel == null) {
             val menuWidth = dpI(222f)
             val menu = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1158,30 +1158,35 @@ internal class StandardViewportChrome(
                 nowRows.add(label to intArrayOf(index))
             }
             menuRowRects = nowRows
-            val width = menuWidth
-            val params = panelParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, touchable = true)
-            val panel = addPanel(menu, params)
-            menuPanel = panel
-            // Stash the left position for positioning; recomputed in positionMenuPanel().
-            positionMenuPanel()
-        } else {
-            positionMenuPanel()
+            root.addView(
+                menu,
+                FrameLayout.LayoutParams(menuWidth, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+            val params = panelParams(
+                containerW.roundToInt().coerceAtLeast(1),
+                containerH.roundToInt().coerceAtLeast(1),
+                containerX,
+                containerY,
+                touchable = true,
+            )
+            val panel = addPanel(root, params)
+            scrimPanel = panel
+            menuView = menu
         }
+        positionMenuPanel()
     }
 
     private fun positionMenuPanel() {
-        val menu = menuPanel ?: return
-        val scrim = scrimPanel
+        val panel = scrimPanel ?: return
+        val menu = menuView ?: return
         val (containerX, containerY) = containerOrigin()
-        if (scrim != null) {
-            updatePanel(
-                scrim,
-                containerX,
-                containerY,
-                containerW.roundToInt().coerceAtLeast(1),
-                containerH.roundToInt().coerceAtLeast(1),
-            )
-        }
+        updatePanel(
+            panel,
+            containerX,
+            containerY,
+            containerW.roundToInt().coerceAtLeast(1),
+            containerH.roundToInt().coerceAtLeast(1),
+        )
         val size = dp(44f)
         val menuWidth = dp(222f)
         val estimatedMenu = dp(280f)
@@ -1197,13 +1202,13 @@ internal class StandardViewportChrome(
         } else {
             (by + size + gap).coerceAtMost((containerH - estimatedMenu - gap).coerceAtLeast(gap))
         }
-        updatePanel(
-            menu,
-            containerX + menuX.roundToInt(),
-            containerY + menuY.roundToInt(),
-            menu.params.width,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        )
+        val lp = menu.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(menuWidth.roundToInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.width = menuWidth.roundToInt()
+        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+        lp.leftMargin = menuX.roundToInt()
+        lp.topMargin = menuY.roundToInt()
+        menu.layoutParams = lp
     }
 
     private fun toggleMode() {
@@ -1469,13 +1474,14 @@ internal class StandardViewportChrome(
                 root.put("button", panelJson(panel))
             }
             root.put("overlaysReady", attached && overlaysLaidOut() && panelsSettled())
-            if (menuOpen && menuPanel != null) {
+            if (menuOpen && menuView != null) {
                 val rows = JSONArray()
-                val panel = menuPanel!!
-                val menuJson = panelJson(panel)
-                val screenLeft = menuJson.getInt("left")
-                val screenTop = menuJson.getInt("top")
-                val menuWidth = menuJson.getInt("width")
+                val menu = menuView!!
+                val loc = IntArray(2)
+                menu.getLocationOnScreen(loc)
+                val menuWidth = menu.width.takeIf { it > 0 } ?: dpI(222f)
+                val screenLeft = loc[0]
+                val screenTop = loc[1]
                 menuRowRects.forEachIndexed { index, (label, _) ->
                     rows.put(JSONObject()
                         .put("label", label)
@@ -1483,7 +1489,11 @@ internal class StandardViewportChrome(
                         .put("y", (screenTop + dp(4f) + dp(42f) * index + dp(21f)).roundToInt()))
                 }
                 root.put("menuRows", rows)
-                root.put("menu", menuJson)
+                root.put("menu", JSONObject()
+                    .put("left", screenLeft)
+                    .put("top", screenTop)
+                    .put("width", menuWidth)
+                    .put("laidOut", menu.isLaidOut && menu.width > 0 && menu.height > 0))
             }
             scrimPanel?.let { panel ->
                 root.put("scrim", panelJson(panel))
