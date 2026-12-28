@@ -53,6 +53,7 @@ class BuilderTest {
     fun environmentWiresWrappersAndLinker() {
         val vars = CargoCommand.environment(env())
         assertTrue(vars["RUSTC"]!!.endsWith("librusty_rustc.so"))
+        assertTrue(vars["CARGO"]!!.endsWith("/cargo"))
         assertTrue(vars["CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"]!!.endsWith("librusty_linker.so"))
         assertTrue(vars["RUSTY_LLD_PATH"]!!.endsWith("librusty_lld.so"))
         assertTrue(vars["LD_LIBRARY_PATH"]!!.endsWith("/lib"))

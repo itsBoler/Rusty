@@ -3,7 +3,9 @@
 
 use std::os::unix::process::CommandExt;
 
-use rusty_launcher::{build_exec_argv, library_path, mode_from_program, LaunchConfig};
+use rusty_launcher::{
+    build_exec_argv, cargo_wrapper_path, library_path, mode_from_program, LaunchConfig, Mode,
+};
 
 fn main() {
     let mut all = std::env::args();
@@ -24,6 +26,11 @@ fn main() {
     let mut command = std::process::Command::new(&argv[0]);
     command.args(&argv[1..]);
     command.env("LD_LIBRARY_PATH", library_path(&cfg));
+    if mode == Mode::Rustc {
+        if let Some(cargo) = cargo_wrapper_path(&program).filter(|p| p.is_file()) {
+            command.env("CARGO", cargo);
+        }
+    }
 
     // `exec` only returns on failure.
     let error = command.exec();
