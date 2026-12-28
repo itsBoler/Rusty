@@ -1,4 +1,4 @@
-use std::ffi::c_void;
+use core::ffi::c_void;
 use std::io::Write;
 use std::thread;
 use std::time::Duration;

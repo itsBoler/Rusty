@@ -1,17 +1,26 @@
-use std::ffi::c_void;
 use std::io::Write;
 use std::thread;
 use std::time::Duration;
 
+#[cfg(target_os = "android")]
 #[link(name = "android")]
 extern "C" {
-    fn ANativeActivity_finish(activity: *mut c_void);
+    fn ANativeActivity_finish(activity: *mut core::ffi::c_void);
+}
+
+fn finish_activity(activity: usize) {
+    #[cfg(target_os = "android")]
+    unsafe {
+        ANativeActivity_finish(activity as *mut core::ffi::c_void);
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = activity;
 }
 
 #[no_mangle]
 pub extern "C" fn ANativeActivity_onCreate(
-    activity: *mut c_void,
-    _saved_state: *mut c_void,
+    activity: *mut core::ffi::c_void,
+    _saved_state: *mut core::ffi::c_void,
     _saved_state_size: usize,
 ) {
     let activity_addr = activity as usize;
@@ -29,6 +38,6 @@ pub extern "C" fn ANativeActivity_onCreate(
         let _ = std::io::stdout().flush();
         let _ = std::io::stderr().flush();
         thread::sleep(Duration::from_millis(80));
-        unsafe { ANativeActivity_finish(activity_addr as *mut c_void) };
+        finish_activity(activity_addr);
     });
 }
