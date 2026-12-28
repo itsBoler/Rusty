@@ -122,6 +122,7 @@ fun TerminalExpandedPanel(
     onTabSelected: (String) -> Unit,
     aiLogStore: AiLogStore,
     projectName: String,
+    status: String,
     aiSeenLen: Int,
     onAiSeen: (Int) -> Unit,
     dragState: DraggableState,
@@ -189,7 +190,16 @@ fun TerminalExpandedPanel(
                     active = activeTab == "ai",
                     onClick = { onTabSelected("ai") },
                 )
-                Box(Modifier.weight(1f))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TerminalMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp).testTag("terminal_status"),
+                    )
+                }
                 IconButton(onClick = onCopy, modifier = Modifier.size(44.dp).testTag("terminal_copy")) {
                     Icon(RustyIcons.Copy, contentDescription = "Copy terminal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

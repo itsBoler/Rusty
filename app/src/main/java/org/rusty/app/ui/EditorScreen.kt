@@ -1115,29 +1115,19 @@ fun EditorScreen(
     // shell remains interactive; AI jobs never write here or switch tabs).
     LaunchedEffect(status, output, terminalSession, runObserved) {
         val session = terminalSession ?: return@LaunchedEffect
-        if (!runObserved) return@LaunchedEffect
-        if (status == "Compiling" && !lastRunStatus.startsWith("Compiling")) {
-            val triple = if (isGraphics) "aarch64-linux-android" else "aarch64-linux-android"
-            session.appendOutput("\r\n\u001b[32m${project.name} $\u001b[0m cargo build --target $triple\r\n")
-            lastRunOutputLen = 0
-        }
-        if (output.length < lastRunOutputLen) lastRunOutputLen = 0
-        if (output.length > lastRunOutputLen) {
-            session.appendOutput(output.substring(lastRunOutputLen))
-            lastRunOutputLen = output.length
-        }
-        if (status != lastRunStatus) {
-            val final = status.startsWith("Finished") || status.startsWith("Exited") ||
-                status.startsWith("Compile failed") || status.startsWith("Error") ||
-                status.startsWith("Failed") || status.contains("panicked") ||
-                status.startsWith("stopped") || status.startsWith("Toolchain not installed") ||
-                status.startsWith("Project busy") || status.startsWith("No library") ||
-                status.startsWith("Program panicked")
-            if (final) {
-                session.appendOutput("\r\n[${status}]\r\n\u001b[32m${project.name} $\u001b[0m ")
-            }
-            lastRunStatus = status
-        }
+        val mirror = EditorTerminalMirror.step(
+            projectName = project.name,
+            triple = "aarch64-linux-android",
+            libOnly = project.kind == ProjectManager.Kind.Standard,
+            status = status,
+            output = output,
+            lastStatus = lastRunStatus,
+            lastOutputLen = lastRunOutputLen,
+            runObserved = runObserved,
+        )
+        if (mirror.append.isNotEmpty()) session.appendOutput(mirror.append)
+        lastRunOutputLen = mirror.lastOutputLen
+        lastRunStatus = mirror.lastStatus
     }
 
     val graphicsFullscreen = graphicsVisible && graphicsMode == "fullscreen"
@@ -1183,7 +1173,7 @@ fun EditorScreen(
             terminalRunning -> "ready"
             else -> "exited (${terminalExit ?: 0})"
         }
-        else -> status.substringBefore(" (")
+        else -> status
     }
     val showTerminalAccessory = terminalOpen && !terminalCollapsed && terminalFocused && terminalTab == "terminal"
     val showEditorAccessory = !showTerminalAccessory && (imeOpen || editorFocused)
@@ -1449,6 +1439,7 @@ fun EditorScreen(
                                 },
                                 aiLogStore = domain.aiLog,
                                 projectName = project.name,
+                                status = terminalStatusLabel,
                                 aiSeenLen = aiSeenLen,
                                 onAiSeen = { aiSeenLen = it },
                                 dragState = dragState,
