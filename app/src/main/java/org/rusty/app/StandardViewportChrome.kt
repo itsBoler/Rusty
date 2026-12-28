@@ -463,7 +463,7 @@ internal class StandardViewportChrome(
     private fun scheduleProbeRefresh() {
         if (!BuildConfig.DEBUG || probeFilePath.isEmpty() || destroyed) return
         handler.removeCallbacks(probeRefreshRunnable)
-        handler.postDelayed(probeRefreshRunnable, 50)
+        handler.postDelayed(probeRefreshRunnable, 150)
     }
 
     private fun updateOverlays() {
@@ -529,7 +529,17 @@ internal class StandardViewportChrome(
         p.y = y
         p.width = width
         p.height = height
-        runCatching { windowManager?.updateViewLayout(panel.view, p) }
+        val wm = windowManager
+        if (wm != null) {
+            try {
+                wm.updateViewLayout(panel.view, p)
+            } catch (t: Throwable) {
+                Log.w(TAG, "updateViewLayout failed for panel; retrying after attach", t)
+                panel.view.post {
+                    if (!destroyed) runCatching { windowManager?.updateViewLayout(panel.view, panel.params) }
+                }
+            }
+        }
         panel.view.post { writeProbe() }
     }
 
@@ -613,11 +623,12 @@ internal class StandardViewportChrome(
         row.addView(maxBtn)
         row.addView(closeBtn)
 
+        val (parentX, parentY) = parentOrigin()
         val params = panelParams(
             currentRect.width.roundToInt().coerceAtLeast(1),
             headerPx().roundToInt().coerceAtLeast(1),
-            0,
-            0,
+            parentX,
+            parentY,
             touchable = true,
         )
         val panel = addPanel(row, params)
@@ -744,9 +755,19 @@ internal class StandardViewportChrome(
         }
         if (borderPanels.isNotEmpty()) return
         val borderColor = Color.argb(140, 229, 138, 94)
-        val created = (0 until 4).map {
+        val thickness = dpI(1.5f).coerceAtLeast(1)
+        val w = currentRect.width.roundToInt().coerceAtLeast(1)
+        val h = currentRect.height.roundToInt().coerceAtLeast(1)
+        val (parentX, parentY) = parentOrigin()
+        val rects = listOf(
+            intArrayOf(parentX, parentY, thickness, h),
+            intArrayOf(parentX + (w - thickness).coerceAtLeast(0), parentY, thickness, h),
+            intArrayOf(parentX, parentY, w, thickness),
+            intArrayOf(parentX, parentY + (h - thickness).coerceAtLeast(0), w, thickness),
+        )
+        val created = rects.map { r ->
             val view = View(activity).apply { setBackgroundColor(borderColor) }
-            addPanel(view, panelParams(1, 1, 0, 0, touchable = false))
+            addPanel(view, panelParams(r[2], r[3], r[0], r[1], touchable = false))
         }
         borderPanels = created
     }
@@ -778,6 +799,23 @@ internal class StandardViewportChrome(
             ResizeEdge.LEFT, ResizeEdge.RIGHT, ResizeEdge.TOP, ResizeEdge.BOTTOM,
             ResizeEdge.TOP_LEFT, ResizeEdge.TOP_RIGHT, ResizeEdge.BOTTOM_LEFT, ResizeEdge.BOTTOM_RIGHT,
         )
+        val edgePx = dpI(10f)
+        val cornerPx = dpI(24f)
+        val w = currentRect.width.roundToInt().coerceAtLeast(1)
+        val h = currentRect.height.roundToInt().coerceAtLeast(1)
+        val midW = (w - 2 * cornerPx).coerceAtLeast(1)
+        val midH = (h - 2 * cornerPx).coerceAtLeast(1)
+        val (parentX, parentY) = parentOrigin()
+        val rects = mapOf(
+            ResizeEdge.LEFT to intArrayOf(parentX, parentY + cornerPx, edgePx, midH),
+            ResizeEdge.RIGHT to intArrayOf(parentX + (w - edgePx).coerceAtLeast(0), parentY + cornerPx, edgePx, midH),
+            ResizeEdge.TOP to intArrayOf(parentX + cornerPx, parentY, midW, edgePx),
+            ResizeEdge.BOTTOM to intArrayOf(parentX + cornerPx, parentY + (h - edgePx).coerceAtLeast(0), midW, edgePx),
+            ResizeEdge.TOP_LEFT to intArrayOf(parentX, parentY, cornerPx, cornerPx),
+            ResizeEdge.TOP_RIGHT to intArrayOf(parentX + (w - cornerPx).coerceAtLeast(0), parentY, cornerPx, cornerPx),
+            ResizeEdge.BOTTOM_LEFT to intArrayOf(parentX, parentY + (h - cornerPx).coerceAtLeast(0), cornerPx, cornerPx),
+            ResizeEdge.BOTTOM_RIGHT to intArrayOf(parentX + (w - cornerPx).coerceAtLeast(0), parentY + (h - cornerPx).coerceAtLeast(0), cornerPx, cornerPx),
+        )
         for (edge in edges) {
             val view = View(activity).apply {
                 setBackgroundColor(Color.TRANSPARENT)
@@ -785,7 +823,8 @@ internal class StandardViewportChrome(
                 isClickable = true
             }
             installResizeTouch(view, edge)
-            val panel = addPanel(view, panelParams(dpI(10f), dpI(10f), 0, 0, touchable = true))
+            val r = rects[edge] ?: intArrayOf(parentX, parentY, edgePx, edgePx)
+            val panel = addPanel(view, panelParams(r[2], r[3], r[0], r[1], touchable = true))
             handles[edge] = panel
         }
     }
@@ -874,7 +913,23 @@ internal class StandardViewportChrome(
             }
         }
         installButtonTouch(button)
-        val params = panelParams(size, size, 0, 0, touchable = true)
+        val sizePx = dp(44f)
+        val landscape = containerW > containerH
+        val (bx, by) = GraphicsViewportGeometry.buttonToPixels(
+            state.activeButtonX(landscape),
+            state.activeButtonY(landscape),
+            sizePx,
+            containerW,
+            containerH,
+        )
+        val (containerX, containerY) = containerOrigin()
+        val params = panelParams(
+            size,
+            size,
+            containerX + bx.roundToInt(),
+            containerY + by.roundToInt(),
+            touchable = true,
+        )
         val panel = addPanel(button, params)
         buttonPanel = panel
         buttonView = button

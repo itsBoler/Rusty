@@ -45,9 +45,15 @@ class WinitStandardViewportTest {
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
         runCatching { automation.executeShellCommand("settings put global hide_error_dialogs 1").close() }
-        runCatching { automation.executeShellCommand("am force-stop com.google.android.apps.nexuslauncher").close() }
-        runCatching { automation.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS").close() }
-        SystemClock.sleep(300)
+        val windows = runCatching {
+            val pfd = automation.executeShellCommand("dumpsys window windows")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+        }.getOrDefault("")
+        if (windows.contains("Application Not Responding")) {
+            runCatching { automation.executeShellCommand("am force-stop com.google.android.apps.nexuslauncher").close() }
+            runCatching { automation.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS").close() }
+            SystemClock.sleep(300)
+        }
         @Suppress("DEPRECATION")
         wakeLock = context.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "Rusty:StdViewport")
