@@ -79,6 +79,25 @@ class ExportPackingTest {
     }
 
     @Test
+    fun renamePackageRewritesApplicationLabelAttributeOnly() {
+        val manifest = javaClass.getResourceAsStream("/export/merged-AndroidManifest.xml")
+            ?.use { it.readBytes() }
+            ?: error("missing real merged manifest fixture")
+        val newPackage = "org.rusty.export.label.h12345678"
+        val renamed = BinaryManifest.renamePackage(
+            manifest,
+            "org.rusty.app",
+            newPackage,
+            newLabel = "My Game",
+        )
+        assertEquals("My Game", readApplicationLabel(renamed))
+        val strings = readStrings(renamed)
+        assertTrue("new label missing from string pool", "My Game" in strings)
+        assertTrue("old Rusty string must not be globally replaced", "Rusty" in strings)
+        assertEquals(newPackage, readPackageAttribute(renamed))
+    }
+
+    @Test
     fun renamePackageSupportsUtf16StringPools() {
         val manifest = buildManifest(listOf("org.rusty.app", "Main"), utf8 = false)
         val renamed = BinaryManifest.renamePackage(manifest, "org.rusty.app", "org.rusty.export.x.habcdef01")
@@ -341,6 +360,47 @@ class ExportPackingTest {
             .putShort(0x0003).putShort(8).putInt(total)
             .array()
         return header + body
+    }
+
+    private fun readPackageAttribute(manifest: ByteArray): String? =
+        readAttribute(manifest, "manifest", "package")
+
+    private fun readApplicationLabel(manifest: ByteArray): String? =
+        readAttribute(manifest, "application", "label")
+
+    private fun readAttribute(manifest: ByteArray, element: String, attribute: String): String? {
+        val strings = readStrings(manifest)
+        val buf = ByteBuffer.wrap(manifest).order(ByteOrder.LITTLE_ENDIAN)
+        val poolSize = buf.getInt(12)
+        var pos = 8 + poolSize
+        while (pos + 8 <= manifest.size) {
+            val type = buf.getShort(pos).toInt() and 0xffff
+            val headerSize = buf.getShort(pos + 2).toInt() and 0xffff
+            val chunkSize = buf.getInt(pos + 4)
+            if (chunkSize < 8 || pos + chunkSize > manifest.size) break
+            if (type == 0x0102 && headerSize >= 16) {
+                val ext = pos + headerSize
+                val elementName = strings.getOrNull(buf.getInt(ext + 4))
+                if (elementName == element) {
+                    val attrStart = buf.getShort(ext + 8).toInt() and 0xffff
+                    val attrSize = buf.getShort(ext + 10).toInt() and 0xffff
+                    val attrCount = buf.getShort(ext + 12).toInt() and 0xffff
+                    for (i in 0 until attrCount) {
+                        val attr = ext + attrStart + i * attrSize
+                        if (attr + 20 > manifest.size) break
+                        val attrName = strings.getOrNull(buf.getInt(attr + 4))
+                        if (attrName != attribute) continue
+                        val raw = buf.getInt(attr + 8)
+                        if (raw >= 0 && raw < strings.size) return strings[raw]
+                        val dataType = buf.get(attr + 15).toInt() and 0xff
+                        val data = buf.getInt(attr + 16)
+                        if (dataType == 0x03 && data >= 0 && data < strings.size) return strings[data]
+                    }
+                }
+            }
+            pos += chunkSize
+        }
+        return null
     }
 
     private fun buildManifest(strings: List<String>, utf8: Boolean): ByteArray {

@@ -17,7 +17,12 @@ object BinaryManifest {
     private const val RES_STRING_POOL_TYPE = 0x0001
     private const val UTF8_FLAG = 0x100
 
-    fun renamePackage(manifest: ByteArray, oldPackage: String, newPackage: String): ByteArray {
+    fun renamePackage(
+        manifest: ByteArray,
+        oldPackage: String,
+        newPackage: String,
+        newLabel: String? = null,
+    ): ByteArray {
         require(newPackage.isNotEmpty() && newPackage.none { it.isWhitespace() }) { "Invalid package name" }
         require(manifest.size >= 8) { "Manifest too small" }
         val header = ByteBuffer.wrap(manifest).order(ByteOrder.LITTLE_ENDIAN)
@@ -66,10 +71,14 @@ object BinaryManifest {
         if (!replaced) {
             throw IllegalArgumentException("Manifest package $oldPackage not found")
         }
-        rewritePackageScopedAttributes(manifest, strings, poolStart + poolSize, oldPackage, newPackage)
+        val working = manifest.copyOf()
+        rewritePackageScopedAttributes(working, strings, poolStart + poolSize, oldPackage, newPackage)
+        if (newLabel != null) {
+            rewriteApplicationLabel(working, strings, poolStart + poolSize, newLabel)
+        }
 
         val encoded = ByteArrayOutputStream()
-        val newOffsets = IntArray(stringCount)
+        val newOffsets = IntArray(strings.size)
         for (i in strings.indices) {
             newOffsets[i] = encoded.size()
             if (utf8) encodeUtf8(strings[i], encoded) else encodeUtf16(strings[i], encoded)
@@ -82,7 +91,7 @@ object BinaryManifest {
         } else {
             ByteArray(0)
         }
-        val newStringsStart = poolHeaderSize + (stringCount + styleCount) * 4
+        val newStringsStart = poolHeaderSize + (strings.size + styleCount) * 4
         val newStylesStart = if (stylesData.isNotEmpty()) newStringsStart + encoded.size() else 0
         var newPoolSize = newStringsStart + encoded.size() + stylesData.size
         while (newPoolSize % 4 != 0) newPoolSize++ // defensive, encoded is already aligned
@@ -92,7 +101,7 @@ object BinaryManifest {
         ph.putShort(0, RES_STRING_POOL_TYPE.toShort())
         ph.putShort(2, poolHeaderSize.toShort())
         ph.putInt(4, newPoolSize)
-        ph.putInt(8, stringCount)
+        ph.putInt(8, strings.size)
         ph.putInt(12, styleCount)
         ph.putInt(16, flags)
         ph.putInt(20, newStringsStart)
@@ -125,7 +134,7 @@ object BinaryManifest {
         outHeader.putShort(2, header.getShort(2))
         outHeader.putInt(4, outSize)
         System.arraycopy(outPool.toByteArray(), 0, result, poolStart, newPoolSize)
-        System.arraycopy(manifest, restOffset, result, poolStart + newPoolSize, xmlSize - restOffset)
+        System.arraycopy(working, restOffset, result, poolStart + newPoolSize, xmlSize - restOffset)
         return result
     }
 
@@ -194,6 +203,59 @@ object BinaryManifest {
                 }
             }
             pos += chunkSize
+        }
+    }
+
+    /**
+     * Point the `<application android:label>` attribute at [newLabel] (adding a string pool
+     * entry when needed) instead of replacing every occurrence of "Rusty" in the pool.
+     */
+    private fun rewriteApplicationLabel(
+        manifest: ByteArray,
+        strings: MutableList<String>,
+        startOffset: Int,
+        newLabel: String,
+    ) {
+        val buf = ByteBuffer.wrap(manifest).order(ByteOrder.LITTLE_ENDIAN)
+        var labelIndex = strings.indexOf(newLabel)
+        if (labelIndex < 0) {
+            labelIndex = strings.size
+            strings.add(newLabel)
+        }
+        var found = false
+        var pos = startOffset
+        while (pos + 8 <= manifest.size) {
+            val type = buf.getShort(pos).toInt() and 0xffff
+            val headerSize = buf.getShort(pos + 2).toInt() and 0xffff
+            val chunkSize = buf.getInt(pos + 4)
+            if (chunkSize < 8 || pos + chunkSize > manifest.size) break
+            if (type == 0x0102 && headerSize >= 16 && pos + headerSize + 20 <= manifest.size) {
+                val ext = pos + headerSize
+                val elementName = strings.getOrNull(buf.getInt(ext + 4))
+                if (elementName == "application") {
+                    val attrStart = buf.getShort(ext + 8).toInt() and 0xffff
+                    val attrSize = buf.getShort(ext + 10).toInt() and 0xffff
+                    val attrCount = buf.getShort(ext + 12).toInt() and 0xffff
+                    if (attrSize >= 20) {
+                        for (i in 0 until attrCount) {
+                            val attr = ext + attrStart + i * attrSize
+                            if (attr + 20 > manifest.size) break
+                            val attrName = strings.getOrNull(buf.getInt(attr + 4))
+                            if (attrName != "label") continue
+                            buf.putInt(attr + 8, labelIndex)
+                            buf.putShort(attr + 12, 8)
+                            buf.put(attr + 14, 0)
+                            buf.put(attr + 15, 0x03)
+                            buf.putInt(attr + 16, labelIndex)
+                            found = true
+                        }
+                    }
+                }
+            }
+            pos += chunkSize
+        }
+        if (!found) {
+            throw IllegalArgumentException("Manifest application label attribute not found")
         }
     }
 

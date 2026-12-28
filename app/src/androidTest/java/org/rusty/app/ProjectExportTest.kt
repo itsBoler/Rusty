@@ -66,6 +66,10 @@ class ProjectExportTest {
         assertNotNull("PackageManager could not parse exported APK", info)
         assertEquals(packageName, info!!.packageName)
         assertEquals("org.rusty.app.RustyApp", info.applicationInfo?.className)
+        assertEquals(
+            project.name,
+            context.packageManager.getApplicationLabel(info.applicationInfo!!).toString(),
+        )
         val launcher = info.activities?.firstOrNull { it.name == "org.rusty.app.MainActivity" }
         assertNotNull("exported APK has no MainActivity", launcher)
         assertTrue(launcher!!.exported)

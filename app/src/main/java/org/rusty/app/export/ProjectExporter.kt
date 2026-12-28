@@ -96,7 +96,7 @@ object ProjectExporter {
         }
 
         onProgress("Packing APK…")
-        val unsigned = buildUnsignedApk(baseApk, oldPackage, newPackage, additions)
+        val unsigned = buildUnsignedApk(baseApk, oldPackage, newPackage, project.name, additions)
         onProgress("Signing APK…")
         val keys = ExportKeys.loadOrCreate(File(context.filesDir, "export-keys"))
         val signed = ApkSigning.signV2(unsigned, keys)
@@ -137,6 +137,7 @@ object ProjectExporter {
         baseApk: File,
         oldPackage: String,
         newPackage: String,
+        newLabel: String,
         additions: List<Pair<String, ByteArray>>,
     ): ByteArray {
         val writer = UnsignedZipWriter()
@@ -152,7 +153,7 @@ object ProjectExporter {
                 }
                 val raw = zip.getInputStream(entry).use { it.readBytes() }
                 val data = if (name == "AndroidManifest.xml") {
-                    BinaryManifest.renamePackage(raw, oldPackage, newPackage)
+                    BinaryManifest.renamePackage(raw, oldPackage, newPackage, newLabel = newLabel)
                 } else {
                     raw
                 }
