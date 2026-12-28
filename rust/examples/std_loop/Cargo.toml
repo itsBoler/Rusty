@@ -1,0 +1,9 @@
+[package]
+name = "std_loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standard NativeActivity fixture: runs until killed (Stop/Restart tests)."
+
+[lib]
+crate-type = ["cdylib"]

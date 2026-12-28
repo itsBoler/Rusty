@@ -22,6 +22,10 @@ members = [
     "examples/crash_loop",
     "examples/crash_abort",
     "examples/crash_stack",
+    "examples/std_probe",
+    "examples/std_loop",
+    "examples/std_panic",
+    "examples/std_crash",
 ]
 
 [workspace.package]

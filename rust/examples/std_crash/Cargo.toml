@@ -1,0 +1,9 @@
+[package]
+name = "std_crash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standard NativeActivity fixture: aborts (native crash reporting test)."
+
+[lib]
+crate-type = ["cdylib"]
