@@ -68,13 +68,14 @@ fn create_depth(device: &wgpu::Device, width: u32, height: u32, format: wgpu::Te
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
+// Column-major matrix (m[column][row]), depth 0..1 as wgpu expects.
 fn perspective(aspect: f32, fov_y: f32, znear: f32, zfar: f32) -> [[f32; 4]; 4] {
     let f = 1.0 / (fov_y / 2.0).tan();
     [
         [f / aspect, 0.0, 0.0, 0.0],
         [0.0, f, 0.0, 0.0],
-        [0.0, 0.0, (zfar + znear) / (znear - zfar), (2.0 * zfar * znear) / (znear - zfar)],
-        [0.0, 0.0, -1.0, 0.0],
+        [0.0, 0.0, zfar / (znear - zfar), -1.0],
+        [0.0, 0.0, (znear * zfar) / (znear - zfar), 0.0],
     ]
 }
 
@@ -322,3 +323,49 @@ fn main() {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn transform(m: [[f32; 4]; 4], v: [f32; 4]) -> [f32; 4] {
+        let mut out = [0.0f32; 4];
+        for r in 0..4 {
+            out[r] = (0..4).map(|c| m[c][r] * v[c]).sum();
+        }
+        out
+    }
+
+    #[test]
+    fn perspective_maps_near_and_far_to_wgpu_depth_range() {
+        let proj = perspective(16.0 / 9.0, 60.0f32.to_radians(), 0.1, 100.0);
+        let near = transform(proj, [0.0, 0.0, -0.1, 1.0]);
+        let far = transform(proj, [0.0, 0.0, -100.0, 1.0]);
+        let mid = transform(proj, [0.0, 0.0, -4.5, 1.0]);
+        assert!(near[3] > 0.0 && far[3] > 0.0 && mid[3] > 0.0);
+        assert!((near[2] / near[3]).abs() < 1e-5, "near={near:?}");
+        assert!((far[2] / far[3] - 1.0).abs() < 1e-4, "far={far:?}");
+        let mid_z = mid[2] / mid[3];
+        assert!(mid_z > 0.0 && mid_z < 1.0, "mid={mid:?}");
+    }
+
+    #[test]
+    fn cube_vertices_are_inside_clip_space_for_default_camera() {
+        let yaw = 0.6f32;
+        let pitch = 0.45f32;
+        let distance = 4.5f32;
+        let eye = [
+            distance * pitch.cos() * yaw.sin(),
+            distance * pitch.sin(),
+            distance * pitch.cos() * yaw.cos(),
+        ];
+        let view = look_at(eye, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let proj = perspective(16.0 / 9.0, 60.0f32.to_radians(), 0.1, 100.0);
+        let vp = mul(proj, view);
+        for vertex in CUBE {
+            let clip = transform(vp, [vertex[0], vertex[1], vertex[2], 1.0]);
+            assert!(clip[3] > 0.0, "vertex {vertex:?} clip {clip:?}");
+            assert!(clip[0].abs() <= clip[3] && clip[1].abs() <= clip[3], "vertex {vertex:?} clip {clip:?}");
+            assert!(clip[2] >= 0.0 && clip[2] <= clip[3], "vertex {vertex:?} clip {clip:?}");
+        }
+    }
+}

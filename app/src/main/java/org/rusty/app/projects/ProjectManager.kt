@@ -550,13 +550,14 @@ fn create_depth(device: &wgpu::Device, width: u32, height: u32, format: wgpu::Te
     texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
+// Column-major matrix (m[column][row]), depth 0..1 as wgpu expects.
 fn perspective(aspect: f32, fov_y: f32, znear: f32, zfar: f32) -> [[f32; 4]; 4] {
     let f = 1.0 / (fov_y / 2.0).tan();
     [
         [f / aspect, 0.0, 0.0, 0.0],
         [0.0, f, 0.0, 0.0],
-        [0.0, 0.0, (zfar + znear) / (znear - zfar), (2.0 * zfar * znear) / (znear - zfar)],
-        [0.0, 0.0, -1.0, 0.0],
+        [0.0, 0.0, zfar / (znear - zfar), -1.0],
+        [0.0, 0.0, (znear * zfar) / (znear - zfar), 0.0],
     ]
 }
 

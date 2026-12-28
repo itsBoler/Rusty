@@ -117,6 +117,10 @@ class ProjectManagerTest {
         assertTrue(main.contains("ctx.touches"))
         assertTrue(main.contains("look_at"))
         assertTrue(main.contains("perspective"))
+        // wgpu clip depth is 0..1, with near/far mapped correctly in column-major form.
+        assertTrue(main.contains("zfar / (znear - zfar), -1.0"))
+        assertTrue(main.contains("(znear * zfar) / (znear - zfar), 0.0"))
+        assertFalse(main.contains("(zfar + znear) / (znear - zfar)"))
     }
 
     @Test
