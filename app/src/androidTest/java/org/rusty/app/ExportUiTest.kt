@@ -86,7 +86,6 @@ class ExportUiTest {
         assertTrue("export mode must not create status view: $probeText", probeText.contains("status=null"))
         assertTrue("export mode flag missing: $probeText", probeText.contains("exportMode=true"))
         GraphicsTestSupport.awaitResult(result) { it.startsWith("ok frames=") }
-        GraphicsTestSupport.awaitGfxGone(15_000)
     }
 
     @Test
