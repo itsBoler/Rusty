@@ -450,16 +450,26 @@ class GraphicsViewportPixelTest {
             events += ObservedTouch(kind, id, x, y)
         }
         try {
-            sendTwoFingerTouch(bounds)
-            val deadline = System.currentTimeMillis() + 5_000
-            while (System.currentTimeMillis() < deadline) {
-                val downs = events.filter { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }
-                if (downs.map { it.pointerId }.distinct().size >= 2 &&
-                    events.any { it.kind == GraphicsHost.EVENT_TOUCH_MOVE }
-                ) {
-                    break
+            // Raw touch injection is dropped if the emulator has not focused the activity
+            // window yet (observed after long suites); retry once after waking/refocusing.
+            for (attempt in 0..1) {
+                sendTwoFingerTouch(bounds)
+                val deadline = System.currentTimeMillis() + 4_000
+                while (System.currentTimeMillis() < deadline) {
+                    val downs = events.filter { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }
+                    if (downs.map { it.pointerId }.distinct().size >= 2 &&
+                        events.any { it.kind == GraphicsHost.EVENT_TOUCH_MOVE }
+                    ) {
+                        break
+                    }
+                    Thread.sleep(50)
                 }
-                Thread.sleep(50)
+                if (events.any { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }) break
+                if (attempt == 0) {
+                    events.clear()
+                    ensureResumed()
+                    Thread.sleep(500)
+                }
             }
             val downs = events.filter { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }
             val pointerIds = downs.map { it.pointerId }.distinct()
