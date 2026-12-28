@@ -1,6 +1,7 @@
 package org.rusty.app
 
 import android.content.Context
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,6 +34,7 @@ import org.rusty.app.projects.StandardRunSession
 class WinitStandardViewportTest {
     private lateinit var context: Context
     private var projectDir: File? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     @Before
     fun setUp() {
@@ -42,12 +44,18 @@ class WinitStandardViewportTest {
         runCatching { automation.executeShellCommand("input keyevent KEYCODE_WAKEUP").close() }
         runCatching { automation.executeShellCommand("wm dismiss-keyguard").close() }
         runCatching { automation.executeShellCommand("settings put global hide_error_dialogs 1").close() }
+        @Suppress("DEPRECATION")
+        wakeLock = context.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "Rusty:StdViewport")
+            .apply { acquire(10 * 60 * 1000L) }
     }
 
     @After
     fun tearDown() {
         StandardProcess.killAndAwaitGone(context, 5_000)
         projectDir?.deleteRecursively()
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
     }
 
     private fun fixture(name: String): File {
@@ -181,6 +189,11 @@ class WinitStandardViewportTest {
             geometry,
         )
         val probeFile = session.viewportProbeFile
+        val callback = object : StandardRunRegistry.Callback {
+            override fun stop() = session.stop()
+            override fun restart() = session.restart()
+        }
+        StandardRunRegistry.register(callback)
         val job = async(Dispatchers.IO) { session.run() }
         try {
             val probe = waitProbe(probeFile, 20_000) { probe ->
@@ -233,7 +246,8 @@ class WinitStandardViewportTest {
                 p.getJSONObject("state").getString("mode") == "fullscreen" &&
                     !p.getBoolean("headerShown") &&
                     p.getInt("handleCount") == 0 &&
-                    p.getInt("borderCount") == 0
+                    p.getInt("borderCount") == 0 &&
+                    p.getJSONObject("actualWindow").getInt("width") >= dm.widthPixels - 4
             }
             assertTrue("fullscreen still needs the three-dot button", fullscreen.getBoolean("buttonShown"))
             assertTrue(
@@ -244,9 +258,13 @@ class WinitStandardViewportTest {
 
             openMenuAndTap(probeFile, "Floating window")
             waitProbe(probeFile, 8_000) { p ->
+                val actual = p.getJSONObject("actualWindow")
+                val intended = p.getJSONObject("intendedWindow")
                 p.getJSONObject("state").getString("mode") == "floating" &&
                     p.getBoolean("headerShown") &&
-                    p.getInt("handleCount") == 8
+                    p.getInt("handleCount") == 8 &&
+                    kotlin.math.abs(actual.getInt("width") - intended.getInt("width")) <= 4 &&
+                    kotlin.math.abs(actual.getInt("height") - intended.getInt("height")) <= 4
             }
             assertTrue("returning to floating should not kill :gfxna", StandardProcess.isAlive(context))
 
@@ -266,6 +284,7 @@ class WinitStandardViewportTest {
                 session.stop()
                 runCatching { withTimeout(5_000) { job.await() } }
             }
+            StandardRunRegistry.clear(callback)
         }
     }
 
@@ -289,6 +308,11 @@ class WinitStandardViewportTest {
             geometry,
         )
         val probeFile = session.viewportProbeFile
+        val callback = object : StandardRunRegistry.Callback {
+            override fun stop() = session.stop()
+            override fun restart() = session.restart()
+        }
+        StandardRunRegistry.register(callback)
         val job = async(Dispatchers.IO) { session.run() }
         try {
             val probe = waitProbe(probeFile, 20_000) { p ->
@@ -347,6 +371,7 @@ class WinitStandardViewportTest {
                 session.stop()
                 runCatching { withTimeout(5_000) { job.await() } }
             }
+            StandardRunRegistry.clear(callback)
         }
     }
 }

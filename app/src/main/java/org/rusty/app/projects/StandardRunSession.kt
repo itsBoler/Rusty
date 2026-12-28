@@ -10,8 +10,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.rusty.app.GraphicsExit
+import org.rusty.app.StandardEditorGeometry
 import org.rusty.app.StandardGraphicsActivity
 import org.rusty.app.StandardProcess
+import org.rusty.app.StandardViewportState
 
 /**
  * Launches one standard `winit` program in the dedicated `:gfxna` NativeActivity process,

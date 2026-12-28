@@ -1029,7 +1029,7 @@ internal class StandardViewportChrome(
                 val row = TextView(activity).apply {
                     text = label
                     textSize = 12f
-                    setTextColor(if (enabled) TEXT else MUTED.copy(alpha = 0.5f))
+                    setTextColor(if (enabled) TEXT else Color.argb(128, 165, 173, 186))
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(dpI(14f), 0, dpI(14f), 0)
                     isEnabled = enabled
