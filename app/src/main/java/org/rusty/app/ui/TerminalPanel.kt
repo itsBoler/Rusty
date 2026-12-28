@@ -190,16 +190,7 @@ fun TerminalExpandedPanel(
                     active = activeTab == "ai",
                     onClick = { onTabSelected("ai") },
                 )
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    Text(
-                        status,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TerminalMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp).testTag("terminal_status"),
-                    )
-                }
+                Box(Modifier.weight(1f))
                 IconButton(onClick = onCopy, modifier = Modifier.size(44.dp).testTag("terminal_copy")) {
                     Icon(RustyIcons.Copy, contentDescription = "Copy terminal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -213,6 +204,19 @@ fun TerminalExpandedPanel(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            if (status.isNotEmpty()) {
+                Text(
+                    status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TerminalMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 2.dp)
+                        .testTag("terminal_status"),
+                )
             }
             if (activeTab == "ai") {
                 AiLogContent(
