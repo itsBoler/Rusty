@@ -414,6 +414,10 @@ internal class StandardViewportChrome(
             lp.alpha = 1f
             lp.flags = (lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) and
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         } else {
             val w = currentRect.width.roundToInt().coerceAtLeast(1)
             val h = currentRect.height.roundToInt().coerceAtLeast(1)
@@ -425,6 +429,10 @@ internal class StandardViewportChrome(
             lp.alpha = 1f
             lp.flags = (lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) and
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+            }
         }
         window.setAttributes(lp)
         if (state.mode == "fullscreen") {
@@ -480,7 +488,8 @@ internal class StandardViewportChrome(
         touchable: Boolean,
     ): WindowManager.LayoutParams {
         var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         return WindowManager.LayoutParams(
             width,
@@ -528,6 +537,10 @@ internal class StandardViewportChrome(
             (geometry.originX + currentRect.left.roundToInt()) to
                 (geometry.originY + currentRect.top.roundToInt())
         }
+    }
+
+    private fun containerOrigin(): Pair<Int, Int> {
+        return if (state.mode == "fullscreen") 0 to 0 else geometry.originX to geometry.originY
     }
 
     private fun ensureHeader(show: Boolean) {
@@ -715,7 +728,8 @@ internal class StandardViewportChrome(
         val panel = headerPanel ?: return
         val width = currentRect.width.roundToInt().coerceAtLeast(1)
         val height = headerPx().roundToInt().coerceAtLeast(1)
-        updatePanel(panel, 0, 0, width, height)
+        val (parentX, parentY) = parentOrigin()
+        updatePanel(panel, parentX, parentY, width, height)
         updateHeaderContent()
     }
 
@@ -743,10 +757,11 @@ internal class StandardViewportChrome(
         val right = borderPanels[1]
         val top = borderPanels[2]
         val bottom = borderPanels[3]
-        updatePanel(left, 0, 0, thickness, h)
-        updatePanel(right, (w - thickness).coerceAtLeast(0), 0, thickness, h)
-        updatePanel(top, 0, 0, w, thickness)
-        updatePanel(bottom, 0, (h - thickness).coerceAtLeast(0), w, thickness)
+        val (parentX, parentY) = parentOrigin()
+        updatePanel(left, parentX, parentY, thickness, h)
+        updatePanel(right, parentX + (w - thickness).coerceAtLeast(0), parentY, thickness, h)
+        updatePanel(top, parentX, parentY, w, thickness)
+        updatePanel(bottom, parentX, parentY + (h - thickness).coerceAtLeast(0), w, thickness)
     }
 
     private fun ensureHandles(show: Boolean) {
@@ -828,14 +843,15 @@ internal class StandardViewportChrome(
         val midW = (w - 2 * cornerPx).coerceAtLeast(1)
         val midH = (h - 2 * cornerPx).coerceAtLeast(1)
 
-        handles[ResizeEdge.LEFT]?.let { updatePanel(it, 0, cornerPx, edgePx, midH) }
-        handles[ResizeEdge.RIGHT]?.let { updatePanel(it, (w - edgePx).coerceAtLeast(0), cornerPx, edgePx, midH) }
-        handles[ResizeEdge.TOP]?.let { updatePanel(it, cornerPx, 0, midW, edgePx) }
-        handles[ResizeEdge.BOTTOM]?.let { updatePanel(it, cornerPx, (h - edgePx).coerceAtLeast(0), midW, edgePx) }
-        handles[ResizeEdge.TOP_LEFT]?.let { updatePanel(it, 0, 0, cornerPx, cornerPx) }
-        handles[ResizeEdge.TOP_RIGHT]?.let { updatePanel(it, (w - cornerPx).coerceAtLeast(0), 0, cornerPx, cornerPx) }
-        handles[ResizeEdge.BOTTOM_LEFT]?.let { updatePanel(it, 0, (h - cornerPx).coerceAtLeast(0), cornerPx, cornerPx) }
-        handles[ResizeEdge.BOTTOM_RIGHT]?.let { updatePanel(it, (w - cornerPx).coerceAtLeast(0), (h - cornerPx).coerceAtLeast(0), cornerPx, cornerPx) }
+        val (parentX, parentY) = parentOrigin()
+        handles[ResizeEdge.LEFT]?.let { updatePanel(it, parentX, parentY + cornerPx, edgePx, midH) }
+        handles[ResizeEdge.RIGHT]?.let { updatePanel(it, parentX + (w - edgePx).coerceAtLeast(0), parentY + cornerPx, edgePx, midH) }
+        handles[ResizeEdge.TOP]?.let { updatePanel(it, parentX + cornerPx, parentY, midW, edgePx) }
+        handles[ResizeEdge.BOTTOM]?.let { updatePanel(it, parentX + cornerPx, parentY + (h - edgePx).coerceAtLeast(0), midW, edgePx) }
+        handles[ResizeEdge.TOP_LEFT]?.let { updatePanel(it, parentX, parentY, cornerPx, cornerPx) }
+        handles[ResizeEdge.TOP_RIGHT]?.let { updatePanel(it, parentX + (w - cornerPx).coerceAtLeast(0), parentY, cornerPx, cornerPx) }
+        handles[ResizeEdge.BOTTOM_LEFT]?.let { updatePanel(it, parentX, parentY + (h - cornerPx).coerceAtLeast(0), cornerPx, cornerPx) }
+        handles[ResizeEdge.BOTTOM_RIGHT]?.let { updatePanel(it, parentX + (w - cornerPx).coerceAtLeast(0), parentY + (h - cornerPx).coerceAtLeast(0), cornerPx, cornerPx) }
     }
 
     private fun ensureButton() {
@@ -897,12 +913,11 @@ internal class StandardViewportChrome(
                         val ny = (startPxY + totalDy).coerceIn(0f, (containerH - size).coerceAtLeast(0f))
                         val panel = buttonPanel
                         if (panel != null) {
-                            val offsetX = if (state.mode == "fullscreen") 0f else currentRect.left
-                            val offsetY = if (state.mode == "fullscreen") 0f else currentRect.top
+                            val (containerX, containerY) = containerOrigin()
                             updatePanel(
                                 panel,
-                                (nx - offsetX).roundToInt(),
-                                (ny - offsetY).roundToInt(),
+                                containerX + nx.roundToInt(),
+                                containerY + ny.roundToInt(),
                                 dpI(44f),
                                 dpI(44f),
                             )
@@ -962,12 +977,11 @@ internal class StandardViewportChrome(
         )
         lastButtonContainerX = bx
         lastButtonContainerY = by
-        val offsetX = if (state.mode == "fullscreen") 0f else currentRect.left
-        val offsetY = if (state.mode == "fullscreen") 0f else currentRect.top
+        val (containerX, containerY) = containerOrigin()
         updatePanel(
             panel,
-            (bx - offsetX).roundToInt(),
-            (by - offsetY).roundToInt(),
+            containerX + bx.roundToInt(),
+            containerY + by.roundToInt(),
             sizePx.roundToInt().coerceAtLeast(1),
             sizePx.roundToInt().coerceAtLeast(1),
         )
@@ -1008,8 +1022,7 @@ internal class StandardViewportChrome(
             scrimPanel = null
             return
         }
-        val offsetX = if (state.mode == "fullscreen") 0f else currentRect.left
-        val offsetY = if (state.mode == "fullscreen") 0f else currentRect.top
+        val (containerX, containerY) = containerOrigin()
         if (scrimPanel == null) {
             val scrim = View(activity).apply {
                 setBackgroundColor(Color.TRANSPARENT)
@@ -1020,8 +1033,8 @@ internal class StandardViewportChrome(
             val params = panelParams(
                 containerW.roundToInt().coerceAtLeast(1),
                 containerH.roundToInt().coerceAtLeast(1),
-                -offsetX.roundToInt(),
-                -offsetY.roundToInt(),
+                containerX,
+                containerY,
                 touchable = true,
             )
             scrimPanel = addPanel(scrim, params)
@@ -1087,13 +1100,12 @@ internal class StandardViewportChrome(
     private fun positionMenuPanel() {
         val menu = menuPanel ?: return
         val scrim = scrimPanel
-        val offsetX = if (state.mode == "fullscreen") 0f else currentRect.left
-        val offsetY = if (state.mode == "fullscreen") 0f else currentRect.top
+        val (containerX, containerY) = containerOrigin()
         if (scrim != null) {
             updatePanel(
                 scrim,
-                -offsetX.roundToInt(),
-                -offsetY.roundToInt(),
+                containerX,
+                containerY,
                 containerW.roundToInt().coerceAtLeast(1),
                 containerH.roundToInt().coerceAtLeast(1),
             )
@@ -1115,8 +1127,8 @@ internal class StandardViewportChrome(
         }
         updatePanel(
             menu,
-            (menuX - offsetX).roundToInt(),
-            (menuY - offsetY).roundToInt(),
+            containerX + menuX.roundToInt(),
+            containerY + menuY.roundToInt(),
             menu.params.width,
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
@@ -1186,11 +1198,12 @@ internal class StandardViewportChrome(
             fpsView = tv
         }
         val panel = fpsPanel ?: return
+        val (parentX, parentY) = parentOrigin()
         val y = if (state.mode == "fullscreen") dpI(10f) else headerPx().roundToInt()
         updatePanel(
             panel,
-            dpI(10f),
-            y,
+            parentX + dpI(10f),
+            parentY + y,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
         )
@@ -1257,9 +1270,10 @@ internal class StandardViewportChrome(
         }
         noticeView?.text = text
         val panel = noticePanel ?: return
+        val (parentX, parentY) = parentOrigin()
         val width = (currentRect.width - 2 * dp(10f)).roundToInt().coerceAtLeast(1)
         val y = if (state.mode == "fullscreen") dpI(10f) else headerPx().roundToInt()
-        updatePanel(panel, dpI(10f), y, width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        updatePanel(panel, parentX + dpI(10f), parentY + y, width, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun takeScreenshot() {
