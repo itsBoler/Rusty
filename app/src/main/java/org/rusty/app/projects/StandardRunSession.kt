@@ -115,6 +115,7 @@ class StandardRunSession(
                     finalOutcome = "Failed: could not stop old :gfxna process"
                     break
                 }
+                StandardProcess.awaitStandardActivityGone(context, 1_500)
                 resultFile.delete()
                 outputFile.parentFile?.mkdirs()
                 outputFile.delete()
@@ -210,7 +211,7 @@ class StandardRunSession(
     private suspend fun launchActivity() {
         val geometry = editorGeometry
         val intent = Intent(context, StandardGraphicsActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(StandardGraphicsActivity.EXTRA_PROGRAM, program.absolutePath)
             .putExtra(StandardGraphicsActivity.EXTRA_PROJECT_DIR, project.dir.absolutePath)
             .putExtra(StandardGraphicsActivity.EXTRA_OUTPUT_PATH, outputFile.absolutePath)

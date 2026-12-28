@@ -84,6 +84,27 @@ object StandardProcess {
         }
     }
 
+    /** True while a StandardGraphicsActivity record is still the top activity of one of our tasks. */
+    fun standardActivityOnTop(context: Context): Boolean {
+        val am = context.getSystemService(ActivityManager::class.java) ?: return false
+        return runCatching {
+            am.appTasks.any { task ->
+                val info = task.taskInfo ?: return@any false
+                info.topActivity?.className == StandardGraphicsActivity::class.java.name
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Wait for the previous crashed/finished activity record to leave the task stack. */
+    fun awaitStandardActivityGone(context: Context, timeoutMs: Long = 1_500): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (!standardActivityOnTop(context)) return true
+            Thread.sleep(50)
+        }
+        return !standardActivityOnTop(context)
+    }
+
     /** Native crash/signal/system-kill reason for the most recent `:gfxna` exit, if any. */
     fun exitReason(context: Context, sinceMs: Long): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
