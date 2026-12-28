@@ -107,17 +107,43 @@ class TerminalSelectionTest {
     private fun ensureResumed() {
         wakeAndUnlock()
         if (!composeRule.activity.hasWindowFocus()) {
-            // A hidden system ANR/crash dialog from early boot can retain input focus while
-            // the activity looks resumed. Back dismisses that dialog; then wake again.
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            runCatching { automation.executeShellCommand("input keyevent KEYCODE_BACK").close() }
-            Thread.sleep(150)
-            wakeAndUnlock()
+            // Give the activity window a moment to receive focus after launch/resume.
+            val deadline = System.currentTimeMillis() + 3_000
+            while (!composeRule.activity.hasWindowFocus() && System.currentTimeMillis() < deadline) {
+                runCatching { composeRule.waitForIdle() }
+                Thread.sleep(50)
+            }
         }
-        if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (!composeRule.activity.hasWindowFocus() &&
+            !composeRule.activity.isFinishing && !composeRule.activity.isDestroyed
+        ) {
+            // A hidden/foreign system dialog from early boot can retain input focus while
+            // the activity looks resumed. Only send Back when another window owns focus,
+            // so Back can never close our own activity.
+            val focus = focusedWindowLine()
+            if (focus.isNotEmpty() && !focus.contains("org.rusty.app/")) {
+                val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+                runCatching { automation.executeShellCommand("input keyevent KEYCODE_BACK").close() }
+                Thread.sleep(150)
+                wakeAndUnlock()
+            }
+        }
+        if (!composeRule.activity.isDestroyed &&
+            !composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        ) {
             composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         }
         runCatching { composeRule.waitForIdle() }
+    }
+
+    private fun focusedWindowLine(): String {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        return runCatching {
+            val pfd = automation.executeShellCommand("dumpsys window windows")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { reader ->
+                reader.readLines().firstOrNull { it.contains("mCurrentFocus") }.orEmpty()
+            }
+        }.getOrDefault("")
     }
 
     private fun waitFor(message: String, timeoutMs: Long = 20_000, condition: () -> Boolean) {
