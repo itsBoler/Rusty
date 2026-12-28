@@ -21,7 +21,11 @@ on-device with only standard JDK/Android crypto APIs:
 1. Read the installed APK (`applicationInfo.sourceDir`) via `ZipFile`.
 2. Rewrite the binary `AndroidManifest.xml` string pool to change the `package` attribute
    (all activity/application names were changed to absolute `org.rusty.app.*` names so they
-   keep resolving under the new package).
+   keep resolving under the new package). Package-scoped manifest entries added by
+   AndroidX manifest merging — provider `authorities` and permission `name`s such as
+   `org.rusty.app.androidx-startup` and
+   `org.rusty.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` — are rewritten as well so the
+   exported app can install next to Rusty; class names are left unchanged.
 3. Add the compiled project cdylib as `lib/<abi>/libproject.so`, a marker asset
    `assets/rusty-export.json`, and project `assets/**` under `assets/rusty-project/`.
 4. Strip old `META-INF` signature files (and the old APK Signing Block, by writing a fresh

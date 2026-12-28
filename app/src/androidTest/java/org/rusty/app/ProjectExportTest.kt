@@ -60,7 +60,8 @@ class ProjectExportTest {
 
         val info = context.packageManager.getPackageArchiveInfo(
             apk.absolutePath,
-            PackageManager.GET_ACTIVITIES or PackageManager.GET_SIGNING_CERTIFICATES,
+            PackageManager.GET_ACTIVITIES or PackageManager.GET_SIGNING_CERTIFICATES or
+                PackageManager.GET_PERMISSIONS or PackageManager.GET_PROVIDERS,
         )
         assertNotNull("PackageManager could not parse exported APK", info)
         assertEquals(packageName, info!!.packageName)
@@ -72,6 +73,16 @@ class ProjectExportTest {
         if (signing != null) {
             assertTrue(signing.hasMultipleSigners() || signing.apkContentsSigners.isNotEmpty())
         }
+        val oldPackage = context.packageName
+        val leakedPermissions = (info.permissions ?: emptyArray())
+            .map { it.name }
+            .filter { it == oldPackage || it.startsWith("$oldPackage.") }
+        assertTrue("old-package permission leaked: $leakedPermissions", leakedPermissions.isEmpty())
+        val leakedAuthorities = (info.providers ?: emptyArray())
+            .mapNotNull { it.authority }
+            .flatMap { it.split(';') }
+            .filter { it == oldPackage || it.startsWith("$oldPackage.") }
+        assertTrue("old-package provider authority leaked: $leakedAuthorities", leakedAuthorities.isEmpty())
     }
 
     private fun projectManagerSanitized(name: String): String = ProjectManager.sanitize(name)

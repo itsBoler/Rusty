@@ -66,6 +66,7 @@ object BinaryManifest {
         if (!replaced) {
             throw IllegalArgumentException("Manifest package $oldPackage not found")
         }
+        rewritePackageScopedAttributes(manifest, strings, poolStart + poolSize, oldPackage, newPackage)
 
         val encoded = ByteArrayOutputStream()
         val newOffsets = IntArray(stringCount)
@@ -126,6 +127,107 @@ object BinaryManifest {
         System.arraycopy(outPool.toByteArray(), 0, result, poolStart, newPoolSize)
         System.arraycopy(manifest, restOffset, result, poolStart + newPoolSize, xmlSize - restOffset)
         return result
+    }
+
+    /**
+     * Rewrite manifest entries that AndroidX's manifest merger derives from the package
+     * name (provider authorities and package-scoped permissions), without touching class
+     * names such as `org.rusty.app.MainActivity`.
+     */
+    private fun rewritePackageScopedAttributes(
+        manifest: ByteArray,
+        strings: MutableList<String>,
+        startOffset: Int,
+        oldPackage: String,
+        newPackage: String,
+    ) {
+        val buf = ByteBuffer.wrap(manifest).order(ByteOrder.LITTLE_ENDIAN)
+        val oldPrefix = "$oldPackage."
+        val newPrefix = "$newPackage."
+        val permissionElements = setOf(
+            "permission",
+            "permission-group",
+            "permission-tree",
+            "uses-permission",
+            "uses-permission-sdk-23",
+        )
+        val permissionAttrs = setOf("permission", "readPermission", "writePermission")
+        var pos = startOffset
+        while (pos + 8 <= manifest.size) {
+            val type = buf.getShort(pos).toInt() and 0xffff
+            val headerSize = buf.getShort(pos + 2).toInt() and 0xffff
+            val chunkSize = buf.getInt(pos + 4)
+            if (chunkSize < 8 || pos + chunkSize > manifest.size) break
+            if (type == 0x0102 && headerSize >= 16 && pos + headerSize + 20 <= manifest.size) {
+                val ext = pos + headerSize
+                val elementName = strings.getOrNull(buf.getInt(ext + 4))
+                val attrStart = buf.getShort(ext + 8).toInt() and 0xffff
+                val attrSize = buf.getShort(ext + 10).toInt() and 0xffff
+                val attrCount = buf.getShort(ext + 12).toInt() and 0xffff
+                if (attrSize >= 20) {
+                    for (i in 0 until attrCount) {
+                        val attr = ext + attrStart + i * attrSize
+                        if (attr + 20 > manifest.size) break
+                        val attrName = strings.getOrNull(buf.getInt(attr + 4))
+                        val rawIdx = buf.getInt(attr + 8)
+                        val dataType = buf.get(attr + 15).toInt() and 0xff
+                        val data = buf.getInt(attr + 16)
+                        val indices = LinkedHashSet<Int>()
+                        if (rawIdx >= 0 && rawIdx < strings.size) indices.add(rawIdx)
+                        if (dataType == 0x03 && data >= 0 && data < strings.size) indices.add(data)
+                        for (idx in indices) {
+                            val current = strings[idx]
+                            val rewritten = when {
+                                elementName == "provider" && attrName == "authorities" ->
+                                    rewriteAuthorities(current, oldPackage, newPackage, oldPrefix, newPrefix)
+                                attrName == "name" && elementName in permissionElements ->
+                                    rewritePackageScoped(current, oldPackage, newPackage, oldPrefix, newPrefix)
+                                attrName in permissionAttrs ->
+                                    rewritePackageScoped(current, oldPackage, newPackage, oldPrefix, newPrefix)
+                                else -> null
+                            }
+                            if (rewritten != null && rewritten != current) {
+                                strings[idx] = rewritten
+                            }
+                        }
+                    }
+                }
+            }
+            pos += chunkSize
+        }
+    }
+
+    private fun rewritePackageScoped(
+        value: String,
+        oldPackage: String,
+        newPackage: String,
+        oldPrefix: String,
+        newPrefix: String,
+    ): String? = when {
+        value == oldPackage -> newPackage
+        value.startsWith(oldPrefix) -> newPrefix + value.removePrefix(oldPrefix)
+        else -> null
+    }
+
+    private fun rewriteAuthorities(
+        value: String,
+        oldPackage: String,
+        newPackage: String,
+        oldPrefix: String,
+        newPrefix: String,
+    ): String? {
+        val parts = value.split(';')
+        var changed = false
+        val rewritten = parts.map { part ->
+            val next = rewritePackageScoped(part, oldPackage, newPackage, oldPrefix, newPrefix)
+            if (next != null && next != part) {
+                changed = true
+                next
+            } else {
+                part
+            }
+        }.joinToString(";")
+        return if (changed) rewritten else null
     }
 
     private fun decodeUtf8(data: ByteArray, start: Int): Pair<String, Int> {

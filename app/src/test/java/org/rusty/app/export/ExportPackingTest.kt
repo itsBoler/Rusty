@@ -49,6 +49,36 @@ class ExportPackingTest {
     }
 
     @Test
+    fun renamePackageRewritesRealMergedManifestAuthoritiesAndPermissions() {
+        val manifest = javaClass.getResourceAsStream("/export/merged-AndroidManifest.xml")
+            ?.use { it.readBytes() }
+            ?: error("missing real merged manifest fixture")
+        val newPackage = "org.rusty.export.real.h01234567"
+        val renamed = BinaryManifest.renamePackage(manifest, "org.rusty.app", newPackage)
+        val strings = readStrings(renamed)
+        assertTrue(newPackage in strings)
+        assertTrue("$newPackage.androidx-startup" in strings)
+        assertTrue("$newPackage.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" in strings)
+        assertFalse(strings.any { it == "org.rusty.app" })
+        assertFalse(strings.any { it == "org.rusty.app.androidx-startup" })
+        assertFalse(strings.any { it == "org.rusty.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" })
+        // App class names must keep resolving under the original package.
+        for (suffix in listOf(
+            "MainActivity",
+            "RustyApp",
+            "BuildService",
+            "GraphicsActivity",
+            "HeadlessGraphicsService",
+            "graphics.GraphicsSessionService",
+            "mcp.McpService",
+        )) {
+            assertTrue("missing class org.rusty.app.$suffix", "org.rusty.app.$suffix" in strings)
+        }
+        val buf = ByteBuffer.wrap(renamed).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(renamed.size, buf.getInt(4))
+    }
+
+    @Test
     fun renamePackageSupportsUtf16StringPools() {
         val manifest = buildManifest(listOf("org.rusty.app", "Main"), utf8 = false)
         val renamed = BinaryManifest.renamePackage(manifest, "org.rusty.app", "org.rusty.export.x.habcdef01")
