@@ -511,9 +511,9 @@ int AAudioStream_close(Stream *s) { (void)s; g_closed = 1; return 0; }
         let clip = AudioClip::tone(440.0, 10);
         let frames = clip.samples.len() as i32;
         aaudio::write_and_close(&api, stream, clip, Arc::new(AtomicBool::new(false)));
-        api.close_library();
 
-        // Query the fake library through its own handle.
+        // Query the fake library through a second handle before unloading it (dlclose
+        // would reset the fake library's static counters).
         extern "C" {
             fn dlopen(filename: *const c_char, flags: i32) -> *mut c_void;
             fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -538,6 +538,7 @@ int AAudioStream_close(Stream *s) { (void)s; g_closed = 1; return 0; }
             assert_eq!(fake_get(10), 100_000_000, "write timeout");
             dlclose(handle);
         }
+        api.close_library();
         let _ = std::fs::remove_dir_all(&dir);
 
         // Missing library must be reported, not panic.
