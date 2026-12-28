@@ -126,6 +126,15 @@ class StandardRunSession(
                     if (alive) {
                         seenAlive = true
                     } else {
+                        // Normal exit writes the result file just before the Activity kills
+                        // itself; re-read it after observing process death so that self-kill
+                        // (SIGKILL) is not misreported as a crash.
+                        val lateResult = readResult()
+                        if (lateResult != null) {
+                            readOutputInto()
+                            finalOutcome = classify(lateResult, text.toString(), null)
+                            break
+                        }
                         val exitReason = StandardProcess.exitReason(context, launchAt)
                         if (exitReason != null) {
                             readOutputInto()

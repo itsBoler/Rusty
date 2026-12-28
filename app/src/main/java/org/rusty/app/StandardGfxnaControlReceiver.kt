@@ -9,7 +9,10 @@ import android.os.Process
 class StandardGfxnaControlReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (intent?.action == StandardProcess.ACTION_KILL) {
-            Process.killProcess(Process.myPid())
+            val target = intent.getIntExtra(StandardProcess.EXTRA_TARGET_PID, -1)
+            if (target == -1 || target == Process.myPid()) {
+                Process.killProcess(Process.myPid())
+            }
         }
     }
 }

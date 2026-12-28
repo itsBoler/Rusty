@@ -14,21 +14,41 @@ import androidx.annotation.RequiresApi
 object StandardProcess {
     const val ACTION_KILL = "org.rusty.app.action.STANDARD_GFXNA_KILL"
 
+    const val EXTRA_TARGET_PID = "targetPid"
+
     fun processName(context: Context): String = "${context.packageName}:gfxna"
 
-    fun isAlive(context: Context): Boolean {
-        val am = context.getSystemService(ActivityManager::class.java) ?: return false
+    fun currentPid(context: Context): Int? {
+        val am = context.getSystemService(ActivityManager::class.java) ?: return null
         return runCatching {
-            am.runningAppProcesses?.any { it.processName == processName(context) } == true
-        }.getOrDefault(false)
+            am.runningAppProcesses?.firstOrNull { it.processName == processName(context) }?.pid
+        }.getOrNull()
     }
 
-    /** Ask the `:gfxna` receiver to exit itself, with ActivityManager as a backup. */
-    fun kill(context: Context) {
-        if (!isAlive(context)) return
+    fun isAlive(context: Context): Boolean = currentPid(context) != null
+
+    @Volatile
+    private var lastKillPid = -1
+
+    @Volatile
+    private var lastKillAt = 0L
+
+    /**
+     * Ask the `:gfxna` receiver to exit itself, with ActivityManager as a backup.
+     * The broadcast carries the target PID so a stale/queued kill can never hit a freshly
+     * launched process, and repeat requests for the same PID in a short window are deduped.
+     */
+    @Synchronized
+    private fun requestKill(context: Context, pid: Int) {
+        val now = System.currentTimeMillis()
+        if (pid == lastKillPid && now - lastKillAt < 1_500) return
+        lastKillPid = pid
+        lastKillAt = now
         runCatching {
             context.sendBroadcast(
-                Intent(context, StandardGfxnaControlReceiver::class.java).setAction(ACTION_KILL),
+                Intent(context, StandardGfxnaControlReceiver::class.java)
+                    .setAction(ACTION_KILL)
+                    .putExtra(EXTRA_TARGET_PID, pid),
             )
         }
         runCatching {
@@ -36,12 +56,19 @@ object StandardProcess {
         }
     }
 
+    fun kill(context: Context) {
+        val pid = currentPid(context) ?: return
+        requestKill(context, pid)
+    }
+
     /** Kill the old process and wait until it is gone (or [timeoutMs] elapses). */
     fun killAndAwaitGone(context: Context, timeoutMs: Long = 5_000): Boolean {
+        val targetPid = currentPid(context) ?: return true
         val deadline = System.currentTimeMillis() + timeoutMs
         while (true) {
-            kill(context)
-            if (!isAlive(context)) return true
+            val current = currentPid(context)
+            if (current != targetPid) return true
+            requestKill(context, targetPid)
             if (System.currentTimeMillis() >= deadline) return false
             Thread.sleep(75)
         }

@@ -118,6 +118,9 @@ class StandardRunTest {
             while (session.output.value.split("std_loop: running").size < 3) delay(50)
         }
         assertTrue("restart marker missing", session.output.value.contains("--- restart ---"))
+        withTimeout(5_000) {
+            while (!StandardProcess.isAlive(context)) delay(50)
+        }
         assertTrue("restarted loop should be alive", StandardProcess.isAlive(context))
         session.stop()
         val outcome = withTimeout(15_000) { job.await() }
