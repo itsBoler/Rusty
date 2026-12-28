@@ -122,8 +122,11 @@ class ProjectRunnerController(
      * runner only refreshes the generated wrapper before a build.
      */
     fun prepare(project: ProjectManager.Project) {
-        // Keep the generated wrapper current (adds panic catching to older projects).
-        ProjectManager.ensureWrapper(project)
+        // Keep the generated wrapper current (adds panic catching to older projects), but
+        // never touch a standard project's own src/lib.rs.
+        if (project.kind != ProjectManager.Kind.Standard) {
+            ProjectManager.ensureWrapper(project)
+        }
     }
 
     fun run(project: ProjectManager.Project) {
@@ -172,6 +175,13 @@ class ProjectRunnerController(
                 val so = result.sharedLibrary
                 if (so == null) {
                     setStatus("No library produced")
+                    return@launch
+                }
+                if (project.kind == ProjectManager.Kind.Standard) {
+                    // Phase 1 wires standard projects into the build path; launching the
+                    // winit NativeActivity is added in Phase 2.
+                    _output.value = result.output
+                    setStatus("Built ${so.name} (compile ${compileMs}ms)")
                     return@launch
                 }
 

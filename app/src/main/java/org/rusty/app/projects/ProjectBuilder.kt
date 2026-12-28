@@ -6,6 +6,9 @@ import java.security.MessageDigest
 import org.rusty.app.compilation.BuildEnvironment
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.compilation.BuildResult
+import org.rusty.app.compilation.Diagnostic
+import org.rusty.app.compilation.ProcessRunner
+import org.rusty.app.compilation.SystemProcessRunner
 import org.rusty.app.compilation.Builder
 import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.toolchain.SdkAssets
@@ -280,6 +283,40 @@ object ProjectBuilder {
         return if (!dir.exists()) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
+    /**
+     * Pure standard-project build path (unit-testable without Android): validate that the
+     * project has a cdylib and android_main, then run `cargo build --lib --target <triple>`.
+     * Never touches the project's Cargo.toml, src/lib.rs, or Cargo.lock itself.
+     */
+    fun buildStandard(
+        project: ProjectManager.Project,
+        env: BuildEnvironment,
+        runner: ProcessRunner = SystemProcessRunner,
+        onCompiling: ((Int) -> Unit)? = null,
+        onLine: ((String, String) -> Unit)? = null,
+    ): BuildResult {
+        val problems = ProjectImportRules.standardProjectProblems(project.dir)
+        if (problems.isNotEmpty()) {
+            val diagnostics = problems.map {
+                Diagnostic(level = "error", message = it.message, file = it.file)
+            }
+            return BuildResult(
+                success = false,
+                sharedLibrary = null,
+                diagnostics = diagnostics,
+                output = diagnostics.joinToString("\n") { it.render() },
+                exitCode = null,
+            )
+        }
+        return Builder(env, runner).compile(
+            crateDir = project.dir,
+            crateName = project.name.replace('-', '_'),
+            onCompiling = onCompiling,
+            onLine = onLine,
+            libOnly = true,
+        )
+    }
+
     fun build(
         context: Context,
         toolchain: ToolchainManager.Installed,
@@ -289,6 +326,7 @@ object ProjectBuilder {
         manageCache: Boolean = true,
         onLine: ((String, String) -> Unit)? = null,
     ): BuildResult {
+        val standard = project.kind == ProjectManager.Kind.Standard
         if (project.kind == ProjectManager.Kind.Graphics) {
             prepareGraphics(context, toolchain, project)
         }
@@ -316,12 +354,16 @@ object ProjectBuilder {
             cargoHome = File(context.filesDir, "rusty/cargo"),
             captureFingerprint = captureFingerprint,
         )
-        val result = Builder(env).compile(
-            project.dir,
-            project.name.replace('-', '_'),
-            onCompiling,
-            onLine,
-        )
+        val result = if (standard) {
+            buildStandard(project, env, onCompiling = onCompiling, onLine = onLine)
+        } else {
+            Builder(env).compile(
+                project.dir,
+                project.name.replace('-', '_'),
+                onCompiling,
+                onLine,
+            )
+        }
         if (project.kind == ProjectManager.Kind.Graphics) {
             // Lock the dependency set, re-stamp the key, and — only on success — record that
             // the warm-up is complete for this key.

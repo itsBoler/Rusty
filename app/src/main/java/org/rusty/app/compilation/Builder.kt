@@ -165,16 +165,34 @@ internal class ArtifactCounter {
     private val fresh = LinkedHashSet<String>()
     private val dirty = LinkedHashSet<String>()
     private val compiledVersions = HashMap<String, String>()
+    private val cdylibPaths = LinkedHashMap<String, String>()
+
+    /** Forget artifact filenames from a previous cargo invocation (keep compile counts). */
+    fun beginInvocation() {
+        cdylibPaths.clear()
+    }
 
     /** Parse one `compiler-artifact` JSON line (cargo's stdout). */
     fun addStdoutLine(line: String) {
         if (!line.contains("\"reason\":\"compiler-artifact\"")) return
         val obj = runCatching { JSONObject(line) }.getOrNull() ?: return
-        val raw = obj.optJSONObject("target")?.optString("name").orEmpty()
+        val target = obj.optJSONObject("target")
+        val raw = target?.optString("name").orEmpty()
         val name = normalizeCrate(raw) ?: return
         val version = packageVersion(obj.optString("package_id"))
         if (version.isNotEmpty()) compiledVersions.putIfAbsent(name, version)
         if (line.contains("\"fresh\":true")) fresh.add(name) else compiled.add(name)
+        // Cargo reports the exact cdylib filename in `filenames`; use it instead of guessing
+        // by crate name/directory timestamps.
+        val kinds = target?.optJSONArray("kind")
+        val isCdylib = kinds != null && (0 until kinds.length()).any { kinds.optString(it) == "cdylib" }
+        val filenames = obj.optJSONArray("filenames") ?: return
+        for (i in 0 until filenames.length()) {
+            val path = filenames.optString(i)
+            if (path.isNotEmpty() && path.endsWith(".so") && (isCdylib || path.contains(".so"))) {
+                cdylibPaths[name] = path
+            }
+        }
     }
 
     /** Parse a human cargo line (stderr): `Compiling <name> v…`. */
@@ -191,6 +209,9 @@ internal class ArtifactCounter {
             dirty.add(line.trim().take(400))
         }
     }
+
+    /** `(target name, absolute filename)` pairs reported by cargo's JSON artifacts. */
+    fun cdylibPaths(): List<Pair<String, String>> = cdylibPaths.toList()
 
     fun compiledCrates(): List<String> = compiled.toList()
     fun compiledCrateIds(): List<String> =
@@ -274,6 +295,7 @@ class Builder(
 
         fun beginInvocation() {
             invocationFailed = false
+            counter.beginInvocation()
         }
 
         fun onStdout(line: String) {
@@ -361,7 +383,7 @@ class Builder(
                 )
             }
             val offlineDiags = sink.diagnostics()
-            val offlineSo = findProducedLibrary(crateName, release)
+            val offlineSo = findProducedLibrary(crateName, release, sink.counter)
             val offlineFailed = offlineExit != 0 || sink.invocationFailed
             if (!offlineFailed && offlineSo != null) {
                 return buildResult(
@@ -411,7 +433,7 @@ class Builder(
 
         val diagnostics = sink.diagnostics()
         val failed = exit != 0 || sink.invocationFailed
-        val so = findProducedLibrary(crateName, release)
+        val so = findProducedLibrary(crateName, release, sink.counter)
         val note = if (hasLock) " (offline needs network)" else " (first build downloads crates)"
         return buildResult(
             success = !failed && so != null, so = so, diagnostics = diagnostics,
@@ -476,7 +498,19 @@ class Builder(
      * The produced `cdylib`. With a shared target dir, several projects' libraries
      * coexist, so match the expected crate name when known (falling back to the newest).
      */
-    private fun findProducedLibrary(crateName: String?, release: Boolean? = null): File? {
+    private fun findProducedLibrary(
+        crateName: String?,
+        release: Boolean? = null,
+        counter: ArtifactCounter? = null,
+    ): File? {
+        val reported = counter?.cdylibPaths().orEmpty()
+        val expected = crateName?.let { normalizeCrate(it) }
+        val chosen = reported.lastOrNull { expected != null && it.first == expected }
+            ?: reported.lastOrNull()
+        if (chosen != null) {
+            val artifact = File(chosen.second)
+            if (artifact.isFile) return artifact
+        }
         val profile = if (release ?: BuildOptions.releaseBuild) "release" else "debug"
         val libDir = File(env.targetDir, "${env.triple}/$profile")
         val libs = libDir.listFiles()

@@ -101,6 +101,38 @@ class BuilderTest {
     }
 
     @Test
+    fun usesArtifactFilenameFromCargoJsonOutput() {
+        val e = env()
+        val crateDir = tmp.newFolder("json-crate")
+        File(crateDir, "Cargo.lock").writeText("# lock\n")
+        val reported = File(tmp.root, "reported/libfromjson.so").apply {
+            parentFile?.mkdirs()
+            writeText("ELF")
+        }
+        val staleDir = File(e.targetDir, "x86_64-linux-android/debug").apply { mkdirs() }
+        File(staleDir, "libother.so").writeText("ELF")
+        var calledArgs: List<String>? = null
+        val runner = ProcessRunner { argv, _, _, sink ->
+            calledArgs = argv
+            sink.stdout(
+                """{"reason":"compiler-artifact","target":{"name":"app","kind":["cdylib"]},"filenames":["${reported.absolutePath}"],"fresh":false}""",
+            )
+            sink.stdout("""{"reason":"build-finished","success":true}""")
+            0
+        }
+
+        val result = Builder(e, runner).compile(crateDir, crateName = "app", libOnly = true)
+
+        assertTrue(result.success)
+        assertTrue(calledArgs!!.contains("--lib"))
+        assertEquals(
+            "x86_64-linux-android",
+            calledArgs!![calledArgs!!.indexOf("--target") + 1],
+        )
+        assertEquals("the JSON artifact filename must win over directory scanning", "libfromjson.so", result.sharedLibrary!!.name)
+    }
+
+    @Test
     fun successfulBuildFindsSharedLibrary() {
         val e = env()
         writeProducedLibrary(e)

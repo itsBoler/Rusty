@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.rusty.app.compilation.BuildEnvironment
+import org.rusty.app.compilation.ProcessRunner
 import org.rusty.app.toolchain.ToolchainManager
 
 class ProjectBuilderTest {
@@ -23,6 +25,102 @@ class ProjectBuilderTest {
             File(prefix, "sdk/$crate/src/lib.rs").writeText("// $crate\n")
         }
         return ToolchainManager.Installed(prefix, "x86_64", "1.100.1")
+    }
+
+    private fun standardEnv(): BuildEnvironment {
+        val toolchain = installed()
+        val native = File(tmp.root, "native").apply { mkdirs() }
+        return BuildEnvironment(
+            toolchain = toolchain,
+            nativeLibDir = native,
+            clangTarget = "x86_64-linux-android31",
+            triple = "x86_64-linux-android",
+            targetDir = File(tmp.root, "target"),
+            cargoHome = File(tmp.root, "cargo"),
+        )
+    }
+
+    private fun standardProject(
+        name: String,
+        manifest: String,
+        lib: String,
+        lock: String? = "version = 4\n",
+    ): ProjectManager.Project {
+        val dir = File(tmp.root, name).apply { mkdirs() }
+        File(dir, "src").mkdirs()
+        File(dir, "Cargo.toml").writeText(manifest)
+        File(dir, "src/main.rs").writeText("fn main() {}\n")
+        File(dir, "src/lib.rs").writeText(lib)
+        if (lock != null) File(dir, "Cargo.lock").writeText(lock)
+        return ProjectManager.Project(name, dir)
+    }
+
+    private fun snapshot(dir: File): Map<String, String> =
+        dir.walkTopDown()
+            .filter { it.isFile }
+            .associate { it.relativeTo(dir).path to it.readText() }
+
+    @Test
+    fun standardBuildUsesLibOnlyJsonArtifactAndLeavesProjectFilesUnchanged() {
+        val manifest = "[package]\nname = \"app\"\n\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n" +
+            "[dependencies]\nwinit = \"0.30\"\n"
+        val lib = "pub fn run() {}\n#[no_mangle]\npub extern \"C\" fn android_main() {}\n"
+        val project = standardProject("app", manifest, lib)
+        val before = snapshot(project.dir)
+        val env = standardEnv()
+        val artifact = File(env.targetDir, "x86_64-linux-android/debug/libapp.so").apply {
+            parentFile?.mkdirs()
+            writeText("ELF")
+        }
+        var seenArgv: List<String>? = null
+        val runner = ProcessRunner { argv, _, _, sink ->
+            seenArgv = argv
+            sink.stdout(
+                """{"reason":"compiler-artifact","target":{"name":"app","kind":["cdylib"]},"filenames":["${artifact.absolutePath}"],"fresh":false}""",
+            )
+            sink.stdout("""{"reason":"build-finished","success":true}""")
+            0
+        }
+
+        val result = ProjectBuilder.buildStandard(project, env, runner)
+
+        assertTrue(result.success)
+        assertEquals("libapp.so", result.sharedLibrary!!.name)
+        assertTrue(seenArgv!!.contains("--lib"))
+        assertEquals("x86_64-linux-android", seenArgv!![seenArgv!!.indexOf("--target") + 1])
+        assertEquals("Rusty must not rewrite standard project files", before, snapshot(project.dir))
+    }
+
+    @Test
+    fun standardBuildNamesMissingCdylibAndAndroidMain() {
+        val bothMissing = standardProject(
+            "missing-both",
+            "[package]\nname = \"missing_both\"\n[dependencies]\nwinit = \"0.30\"\n",
+            "pub fn other() {}\n",
+        )
+        val result = ProjectBuilder.buildStandard(
+            bothMissing,
+            standardEnv(),
+            ProcessRunner { _, _, _, _ -> error("cargo must not run for an invalid standard project") },
+        )
+        assertFalse(result.success)
+        assertTrue(result.diagnostics.any { it.message.contains("cdylib") })
+        assertTrue(result.diagnostics.any { it.message.contains("android_main") })
+
+        val onlyMissingMain = standardProject(
+            "missing-main",
+            "[package]\nname = \"missing_main\"\n[lib]\ncrate-type = [\"cdylib\"]\n" +
+                "[dependencies]\nwinit = \"0.30\"\n",
+            "pub fn other() {}\n",
+        )
+        val noMain = ProjectBuilder.buildStandard(
+            onlyMissingMain,
+            standardEnv(),
+            ProcessRunner { _, _, _, _ -> error("cargo must not run for missing android_main") },
+        )
+        assertFalse(noMain.success)
+        assertTrue(noMain.diagnostics.any { it.message.contains("android_main") })
+        assertFalse(noMain.diagnostics.any { it.message.contains("cdylib") })
     }
 
     @Test
