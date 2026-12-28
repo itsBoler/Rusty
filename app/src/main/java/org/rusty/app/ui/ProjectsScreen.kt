@@ -581,7 +581,9 @@ private fun ProjectCard(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val graphics = remember(project) { project.kind == ProjectManager.Kind.Graphics }
+    val kind = remember(project) { project.kind }
+    val graphics = kind == ProjectManager.Kind.Graphics
+    val standard = kind == ProjectManager.Kind.Standard
     RustyCard {
         Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -594,8 +596,12 @@ private fun ProjectCard(
                     )
                     Spacer(Modifier.height(3.dp))
                     RustyBadge(
-                        text = if (graphics) "wgpu graphics" else "terminal",
-                        color = if (graphics) RustyPalette.Mint else RustyPalette.Amber,
+                        text = when {
+                            graphics -> "wgpu graphics"
+                            standard -> "standard winit"
+                            else -> "terminal"
+                        },
+                        color = if (graphics || standard) RustyPalette.Mint else RustyPalette.Amber,
                     )
                 }
                 TextButton(

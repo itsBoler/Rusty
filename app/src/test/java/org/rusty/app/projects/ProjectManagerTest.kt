@@ -160,6 +160,35 @@ class ProjectManagerTest {
         assertEquals("// my own custom wrapper\n", project.libRs.readText())
     }
 
+    @Test
+    fun standardProjectKindIsDetectedFromCargoTomlWithoutAMarker() {
+        val dir = File(tmp.root, "standard").apply { mkdirs() }
+        File(dir, "src").mkdirs()
+        File(dir, "Cargo.toml").writeText(
+            "[package]\nname = \"standard\"\n[dependencies]\nwinit = \"0.30\"\n",
+        )
+        File(dir, "src/main.rs").writeText("fn main() {}\n")
+        File(dir, "src/lib.rs").writeText("pub extern \"C\" fn android_main() {}\n")
+        val project = ProjectManager.Project("standard", dir)
+
+        assertEquals(ProjectManager.Kind.Standard, project.kind)
+        assertFalse(File(dir, ProjectManager.KIND_FILE).exists())
+    }
+
+    @Test
+    fun ensureWrapperLeavesAStandardProjectLibAlone() {
+        val dir = File(tmp.root, "standard-lib").apply { mkdirs() }
+        File(dir, "src").mkdirs()
+        File(dir, "Cargo.toml").writeText(
+            "[package]\nname = \"standard_lib\"\n[dependencies]\nwinit = \"0.30\"\n",
+        )
+        val lib = "pub extern \"C\" fn android_main() {}\n"
+        File(dir, "src/lib.rs").writeText(lib)
+        val project = ProjectManager.Project("standard_lib", dir)
+        ProjectManager.ensureWrapper(project)
+        assertEquals(lib, project.libRs.readText())
+    }
+
     // --- 2.4 file operations -----------------------------------------------------------
 
     @Test

@@ -226,27 +226,29 @@ object ProjectImporter {
                 }
             }
 
-            File(dir, "Cargo.toml").writeText(ensureRustyLayout(cargoText))
-            val libFile = File(dir, "src/lib.rs")
-            val hasRustyLib = libFile.isFile && runCatching {
-                val text = libFile.readText()
-                text.contains("rusty_entry") || text.contains("rusty_graphics_program")
-            }.getOrDefault(false)
-            if (!hasRustyLib) {
-                if (libFile.isFile) {
-                    warnings.add("Replaced src/lib.rs with the Rusty wrapper (src/main.rs is the entry).")
+            if (kind != ProjectManager.Kind.Standard) {
+                File(dir, "Cargo.toml").writeText(ensureRustyLayout(cargoText))
+                val libFile = File(dir, "src/lib.rs")
+                val hasRustyLib = libFile.isFile && runCatching {
+                    val text = libFile.readText()
+                    text.contains("rusty_entry") || text.contains("rusty_graphics_program")
+                }.getOrDefault(false)
+                if (!hasRustyLib) {
+                    if (libFile.isFile) {
+                        warnings.add("Replaced src/lib.rs with the Rusty wrapper (src/main.rs is the entry).")
+                    }
+                    libFile.writeText(
+                        if (kind == ProjectManager.Kind.Graphics) {
+                            ProjectManager.GRAPHICS_WRAPPER
+                        } else {
+                            ProjectManager.WRAPPER
+                        },
+                    )
                 }
-                libFile.writeText(
-                    if (kind == ProjectManager.Kind.Graphics) {
-                        ProjectManager.GRAPHICS_WRAPPER
-                    } else {
-                        ProjectManager.WRAPPER
-                    },
+                File(dir, ProjectManager.KIND_FILE).writeText(
+                    if (kind == ProjectManager.Kind.Graphics) "graphics" else "terminal",
                 )
             }
-            File(dir, ProjectManager.KIND_FILE).writeText(
-                if (kind == ProjectManager.Kind.Graphics) "graphics" else "terminal",
-            )
             return ImportResult(ProjectManager.Project(name, dir), warnings.distinct())
         } catch (e: Exception) {
             dir.deleteRecursively()

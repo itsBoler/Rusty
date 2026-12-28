@@ -26,7 +26,7 @@ class ProjectManager(baseDir: File) {
         base = dir
     }
 
-    enum class Kind { Terminal, Graphics }
+    enum class Kind { Terminal, Graphics, Standard }
 
     /** Initial project contents offered when creating a project. */
     enum class Template(val label: String, val graphics: Boolean) {
@@ -43,11 +43,20 @@ class ProjectManager(baseDir: File) {
 
         val kind: Kind
             get() {
+                // Standard projects are identified from Cargo.toml (winit, not rusty), so an
+                // imported project needs no marker file.
+                if (cargoToml.isFile) {
+                    val detected = runCatching {
+                        ProjectImportRules.detectKind(cargoToml.readText())
+                    }.getOrDefault(Kind.Terminal)
+                    if (detected == Kind.Standard) return Kind.Standard
+                }
                 val marker = File(dir, KIND_FILE)
-                return if (marker.isFile && marker.readText().trim() == "graphics") {
-                    Kind.Graphics
-                } else {
-                    Kind.Terminal
+                val markerKind = if (marker.isFile) marker.readText().trim() else ""
+                return when (markerKind) {
+                    "standard" -> Kind.Standard
+                    "graphics" -> Kind.Graphics
+                    else -> Kind.Terminal
                 }
             }
     }
@@ -864,6 +873,7 @@ fn main() {
          * recreating them. Hand-edited wrappers are left untouched.
          */
         fun ensureWrapper(project: Project) {
+            if (project.kind == Kind.Standard) return
             val libRs = project.libRs
             if (!libRs.isFile) return
             val expected = if (project.kind == Kind.Graphics) GRAPHICS_WRAPPER else WRAPPER
