@@ -139,9 +139,10 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (BuildConfig.DEBUG) {
             intent.getStringExtra(EXTRA_TEST_PROBE_PATH)?.takeIf { it.isNotEmpty() }?.let { path ->
                 val background = surfaceView.background?.javaClass?.name ?: "null"
+                val statusView = status?.javaClass?.name ?: "null"
                 runCatching {
                     File(path).writeText(
-                        "surfaceBackground=$background\nstatus=${status != null}\nexportMode=$exportMode\n",
+                        "surfaceBackground=$background\nstatus=$statusView\nexportMode=$exportMode\n",
                     )
                 }
             }
