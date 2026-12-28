@@ -46,6 +46,57 @@ object ProjectBuilder {
     fun targetDir(context: Context): File = targetDir(context.filesDir)
     fun targetDir(filesDir: File): File = File(filesDir, "rusty/target")
 
+    /** Per-project target directory keyed by the project path. */
+    fun projectTargetDir(filesDir: File, projectDir: File): File {
+        val canonical = runCatching { projectDir.canonicalFile.path }.getOrDefault(projectDir.absolutePath)
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(canonical.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(32)
+        return File(filesDir, "rusty/project-target/$digest")
+    }
+
+    private fun packageName(projectDir: File): String? {
+        val manifest = File(projectDir, "Cargo.toml")
+        if (!manifest.isFile) return null
+        val text = runCatching { manifest.readText() }.getOrNull() ?: return null
+        var inPackage = false
+        for (raw in text.lines()) {
+            val line = raw.trim()
+            if (line.startsWith("[") && line.endsWith("]")) {
+                inPackage = line == "[package]"
+                continue
+            }
+            if (!inPackage) continue
+            val match = Regex("^name\\s*=\\s*\"([^\"]+)\"").find(line) ?: continue
+            return match.groupValues[1]
+        }
+        return null
+    }
+
+    /**
+     * Standard projects and imported SDK projects whose package name differs from their
+     * unique project folder name get a target directory keyed by project path, so two
+     * projects with the same crate name can never reuse each other's compiled library.
+     */
+    fun targetDirFor(context: Context, project: ProjectManager.Project): File =
+        targetDirFor(context.filesDir, project)
+
+    fun targetDirFor(filesDir: File, project: ProjectManager.Project): File =
+        targetDirFor(filesDir, project.name, project.dir, project.kind == ProjectManager.Kind.Standard)
+
+    fun targetDirFor(
+        filesDir: File,
+        projectName: String,
+        projectDir: File,
+        standard: Boolean,
+    ): File {
+        if (standard) return projectTargetDir(filesDir, projectDir)
+        val pkg = packageName(projectDir)
+        if (pkg != null && pkg != projectName) return projectTargetDir(filesDir, projectDir)
+        return targetDir(filesDir)
+    }
+
     /** Canonical dependency set shared by every graphics project (seeded/promoted). */
     fun graphicsLock(context: Context): File = graphicsLock(context.filesDir)
     fun graphicsLock(filesDir: File): File = File(filesDir, "rusty/graphics.lock")
@@ -330,7 +381,16 @@ object ProjectBuilder {
         if (project.kind == ProjectManager.Kind.Graphics) {
             prepareGraphics(context, toolchain, project)
         }
-        val cache = if (manageCache) {
+        val cache = if (standard) {
+            val stored = storedKey(context)
+            CacheKeyResult(
+                cleared = false,
+                changed = false,
+                key = stored ?: "standard",
+                oldKey = stored,
+                summary = "kept",
+            )
+        } else if (manageCache) {
             ensureCacheKey(context, toolchain)
         } else {
             // Terminal builds must not clear/rewrite the shared cache while a warm-up may
@@ -350,7 +410,7 @@ object ProjectBuilder {
             wrapperDir = WrapperBin.ensure(context),
             clangTarget = "${toolchain.triple}31",
             triple = toolchain.triple,
-            targetDir = targetDir(context),
+            targetDir = targetDirFor(context.filesDir, project),
             cargoHome = File(context.filesDir, "rusty/cargo"),
             captureFingerprint = captureFingerprint,
         )

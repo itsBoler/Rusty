@@ -61,6 +61,50 @@ class ProjectBuilderTest {
             .associate { it.relativeTo(dir).path to it.readText() }
 
     @Test
+    fun sameNamedStandardProjectsGetDistinctTargetDirectories() {
+        val filesDir = tmp.newFolder("target-files")
+        val manifest = "[package]\nname = \"app\"\n[dependencies]\nwinit = \"0.30\"\n"
+        val p1 = standardProject("first_app", manifest, "pub extern \"C\" fn android_main() {}\n")
+        val p2 = standardProject("second_app", manifest, "pub extern \"C\" fn android_main() {}\n")
+        val d1 = ProjectBuilder.targetDirFor(filesDir, p1)
+        val d2 = ProjectBuilder.targetDirFor(filesDir, p2)
+        assertNotEquals("two standard projects named app must not share target dir", d1, d2)
+        assertEquals("target dir must be stable for the same path", d1, ProjectBuilder.targetDirFor(filesDir, p1))
+        assertNotEquals(ProjectBuilder.targetDir(filesDir), d1)
+        assertNotEquals(ProjectBuilder.targetDir(filesDir), d2)
+    }
+
+    @Test
+    fun sdkProjectsWithCollidingImportedPackageNamesGetPrivateTargets() {
+        val filesDir = tmp.newFolder("sdk-target-files")
+        val imported = standardProject(
+            "imported_one",
+            "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn rusty_entry() -> i32 { 0 }\n",
+        )
+        val imported2 = standardProject(
+            "imported_two",
+            "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn rusty_entry() -> i32 { 0 }\n",
+        )
+        val d1 = ProjectBuilder.targetDirFor(filesDir, imported)
+        val d2 = ProjectBuilder.targetDirFor(filesDir, imported2)
+        assertNotEquals("same internal crate name must not share a target dir", d1, d2)
+        assertNotEquals(ProjectBuilder.targetDir(filesDir), d1)
+
+        val created = standardProject(
+            "unique_created",
+            "[package]\nname = \"unique_created\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn rusty_entry() -> i32 { 0 }\n",
+        )
+        assertEquals(
+            "created SDK projects whose package matches their unique folder keep the shared cache",
+            ProjectBuilder.targetDir(filesDir),
+            ProjectBuilder.targetDirFor(filesDir, created),
+        )
+    }
+
+    @Test
     fun standardBuildUsesLibOnlyJsonArtifactAndLeavesProjectFilesUnchanged() {
         val manifest = "[package]\nname = \"app\"\n\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n" +
             "[dependencies]\nwinit = \"0.30\"\n"

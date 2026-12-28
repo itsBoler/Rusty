@@ -35,6 +35,7 @@ class RustyTerminalSession private constructor(
     val projectName: String,
     val projectDir: File,
     toolchain: ToolchainManager.Installed?,
+    private val standard: Boolean,
 ) : TerminalSessionClient, TerminalViewClient {
     private val viewRef = AtomicReference<TerminalView?>(null)
     private val ctrlDown = AtomicBoolean(false)
@@ -53,7 +54,7 @@ class RustyTerminalSession private constructor(
         SHELL,
         projectDir.absolutePath,
         arrayOf("sh", "-i"),
-        buildEnv(context, projectName, toolchain),
+        buildEnv(context, projectName, projectDir, standard, toolchain),
         TRANSCRIPT_ROWS,
         this,
     )
@@ -353,11 +354,19 @@ class RustyTerminalSession private constructor(
             context: Context,
             project: ProjectManager.Project,
             toolchain: ToolchainManager.Installed?,
-        ): RustyTerminalSession = RustyTerminalSession(context.applicationContext, project.name, project.dir, toolchain)
+        ): RustyTerminalSession = RustyTerminalSession(
+            context.applicationContext,
+            project.name,
+            project.dir,
+            toolchain,
+            project.kind == ProjectManager.Kind.Standard,
+        )
 
         private fun buildEnv(
             context: Context,
             projectName: String,
+            projectDir: File,
+            standard: Boolean,
             toolchain: ToolchainManager.Installed?,
         ): Array<String> {
             val prefix = toolchain?.prefix?.absolutePath
@@ -395,7 +404,9 @@ class RustyTerminalSession private constructor(
                 System.getenv(key)?.let { env[key] = it }
             }
             if (toolchain != null && prefix != null) {
-                val targetDir = ProjectBuilder.targetDir(context).absolutePath
+                val targetDir = ProjectBuilder.targetDirFor(
+                    context.filesDir, projectName, projectDir, standard,
+                ).absolutePath
                 val cargoHome = File(context.filesDir, "rusty/cargo").absolutePath
                 env["RUSTY_TOOLCHAIN_PREFIX"] = prefix
                 env["LD_LIBRARY_PATH"] = "$prefix/lib"

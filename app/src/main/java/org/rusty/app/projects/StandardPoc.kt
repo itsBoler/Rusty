@@ -51,7 +51,7 @@ object StandardPoc {
             wrapperDir = WrapperBin.ensure(context),
             clangTarget = "${toolchain.triple}31",
             triple = toolchain.triple,
-            targetDir = ProjectBuilder.targetDir(context),
+            targetDir = ProjectBuilder.projectTargetDir(context.filesDir, project),
             cargoHome = File(context.filesDir, "rusty/cargo"),
         )
         onProgress("Building standard winit template…")
