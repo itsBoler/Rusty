@@ -2,19 +2,13 @@ package org.rusty.app
 
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
-import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import java.io.File
@@ -131,65 +125,17 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
             true
         }
 
-        if (exportMode) {
-            // Exported graphics apps show only the program's surface: no status text or
-            // Stop/Restart controls (those belong to Run inside Rusty's editor).
-            setContentView(surfaceView)
-        } else {
-            val statusView = TextView(this).apply {
-                setTextColor(Color.parseColor("#C9CFD9"))
-                setTypeface(Typeface.MONOSPACE)
-                textSize = 13f
-                setPadding(dp(16), dp(10), dp(16), dp(4))
-                text = "Idle"
-            }
-            status = statusView
-            val stop = controlButton("Stop", primary = false).apply { setOnClickListener { stopProgram() } }
-            val restart = controlButton("Restart", primary = true).apply { setOnClickListener { restart() } }
-            val controls = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(6), dp(12), dp(16))
-                addView(stop, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
-                addView(restart, LinearLayout.LayoutParams(0, dp(48), 1f))
-            }
-            val root = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#0B0D10"))
-                addView(
-                    surfaceView,
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
-                )
-                addView(statusView)
-                addView(controls)
-            }
-            setContentView(root)
-        }
+        val built = GraphicsViewportViews.build(
+            context = this,
+            surfaceView = surfaceView,
+            exportMode = exportMode,
+            onStop = { stopProgram() },
+            onRestart = { restart() },
+        )
+        status = built.status
+        setContentView(built.root)
         handler.post(poll)
     }
-
-    private fun controlButton(text: String, primary: Boolean): Button =
-        Button(this).apply {
-            this.text = text
-            isAllCaps = false
-            textSize = 15f
-            setTextColor(if (primary) Color.parseColor("#1B0F09") else Color.parseColor("#ECEEF2"))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                if (primary) {
-                    setColor(Color.parseColor("#E58A5E"))
-                } else {
-                    setColor(Color.parseColor("#1E232A"))
-                    setStroke(2, Color.parseColor("#303744"))
-                }
-            }
-            stateListAnimator = null
-            minHeight = 0
-            minimumHeight = 0
-            setPadding(dp(10), 0, dp(10), 0)
-        }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun readOutcome(): String? {
         if (resultPath.isEmpty()) return null

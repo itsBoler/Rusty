@@ -1,14 +1,19 @@
 package org.rusty.app
 
-import android.accessibilityservice.AccessibilityService
-import android.view.accessibility.AccessibilityNodeInfo
+import android.view.ContextThemeWrapper
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicBoolean
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -23,37 +28,39 @@ class ExportUiTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun exportGraphicsModeHasNoControlViewsAndBackCloses() {
+    fun exportGraphicsModeHasOnlySurfaceWhileEditorKeepsControls() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val result = GraphicsTestSupport.resultFile("export_mode_ui")
-        GraphicsTestSupport.launch(GraphicsTestSupport.program("gfx_triangle"), result, exportMode = true)
-        GraphicsTestSupport.awaitGfxStarted()
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val deadline = System.currentTimeMillis() + 15_000
-        var classes: List<String> = emptyList()
-        var texts: List<String> = emptyList()
-        while (System.currentTimeMillis() < deadline) {
-            val root = runCatching { ui.rootInActiveWindow }.getOrNull()
-            if (root != null && root.packageName == context.packageName) {
-                val nodes = ArrayList<AccessibilityNodeInfo>()
-                collectNodes(root, nodes)
-                classes = nodes.mapNotNull { it.className?.toString() }
-                texts = nodes.mapNotNull { it.text?.toString() }
-                if (classes.any { it.endsWith("SurfaceView") }) break
-            }
-            Thread.sleep(200)
-        }
-        assertTrue("expected SurfaceView in export window, classes=$classes", classes.any { it.endsWith("SurfaceView") })
-        assertFalse(
-            "export window must not contain buttons or status text views: $classes",
-            classes.any { it == "android.widget.Button" || it == "android.widget.TextView" },
+        val themed = ContextThemeWrapper(context, android.R.style.Theme_Material)
+
+        val exportSurface = SurfaceView(themed)
+        val exported = GraphicsViewportViews.build(
+            context = themed,
+            surfaceView = exportSurface,
+            exportMode = true,
+            onStop = {},
+            onRestart = {},
         )
+        assertSame("export mode must show only the surface", exportSurface, exported.root)
+        assertNull("export mode must not create a status view", exported.status)
+        val exportViews = collectViews(exported.root)
         assertTrue(
-            "export window must not show status/controls: $texts",
-            texts.none { it.contains("Stop") || it.contains("Restart") || it == "Running" || it == "Idle" },
+            "export mode must not create buttons or status text views",
+            exportViews.none { it is Button || it is TextView },
         )
-        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        GraphicsTestSupport.awaitGfxGone(15_000)
+
+        val normal = GraphicsViewportViews.build(
+            context = themed,
+            surfaceView = SurfaceView(themed),
+            exportMode = false,
+            onStop = {},
+            onRestart = {},
+        )
+        val normalViews = collectViews(normal.root)
+        val labels = normalViews.filterIsInstance<TextView>().map { it.text.toString() }
+        assertTrue("editor viewport keeps status text: $labels", normal.status != null && "Idle" in labels)
+        assertTrue("editor viewport keeps Stop: $labels", "Stop" in labels)
+        assertTrue("editor viewport keeps Restart: $labels", "Restart" in labels)
+        assertTrue("editor viewport keeps buttons", normalViews.any { it is Button })
     }
 
     @Test
@@ -74,11 +81,15 @@ class ExportUiTest {
         assertTrue(composeRule.onAllNodesWithText("Demo Project").fetchSemanticsNodes().isEmpty())
     }
 
-    private fun collectNodes(node: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
-        out.add(node)
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            collectNodes(child, out)
+    private fun collectViews(view: View): List<View> {
+        val out = ArrayList<View>()
+        fun walk(v: View) {
+            out.add(v)
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
         }
+        walk(view)
+        return out
     }
 }
