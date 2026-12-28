@@ -3,6 +3,7 @@ package org.rusty.app
 import android.content.Context
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -103,8 +104,12 @@ class WinitStandardViewportTest {
     private fun tap(x: Int, y: Int) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat(), 0)
-        val up = MotionEvent.obtain(downTime, downTime + 80, MotionEvent.ACTION_UP, x.toFloat(), y.toFloat(), 0)
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat(), 0).apply {
+            source = InputDevice.SOURCE_TOUCHSCREEN
+        }
+        val up = MotionEvent.obtain(downTime, downTime + 80, MotionEvent.ACTION_UP, x.toFloat(), y.toFloat(), 0).apply {
+            source = InputDevice.SOURCE_TOUCHSCREEN
+        }
         assertTrue("touch down injection failed at $x,$y", automation.injectInputEvent(down, true))
         SystemClock.sleep(80)
         assertTrue("touch up injection failed at $x,$y", automation.injectInputEvent(up, true))
@@ -116,7 +121,9 @@ class WinitStandardViewportTest {
     private fun drag(fromX: Int, fromY: Int, toX: Int, toY: Int, steps: Int = 8) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, fromX.toFloat(), fromY.toFloat(), 0)
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, fromX.toFloat(), fromY.toFloat(), 0).apply {
+            source = InputDevice.SOURCE_TOUCHSCREEN
+        }
         assertTrue("drag down injection failed", automation.injectInputEvent(down, true))
         down.recycle()
         for (i in 1..steps) {
@@ -130,7 +137,7 @@ class WinitStandardViewportTest {
                 x,
                 y,
                 0,
-            )
+            ).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
             assertTrue("drag move injection failed", automation.injectInputEvent(move, true))
             move.recycle()
             SystemClock.sleep(25)
@@ -142,7 +149,7 @@ class WinitStandardViewportTest {
             toX.toFloat(),
             toY.toFloat(),
             0,
-        )
+        ).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
         assertTrue("drag up injection failed", automation.injectInputEvent(up, true))
         up.recycle()
         SystemClock.sleep(350)
