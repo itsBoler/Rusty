@@ -24,7 +24,13 @@ object GraphicsTestSupport {
         File(context.applicationInfo.nativeLibraryDir, "lib$name.so")
 
     /** Launch the viewport for [program], optionally auto-stopping after [autoStopMs]. */
-    fun launch(program: File, result: File, autoStopMs: Long = 0, exportMode: Boolean = false) {
+    fun launch(
+        program: File,
+        result: File,
+        autoStopMs: Long = 0,
+        exportMode: Boolean = false,
+        probePath: File? = null,
+    ) {
         runCatching { awaitGfxGone(30_000) }
         result.delete()
         File("${result.absolutePath}.hb").delete()
@@ -34,6 +40,7 @@ object GraphicsTestSupport {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (autoStopMs > 0) intent.putExtra(GraphicsActivity.EXTRA_AUTO_STOP_MS, autoStopMs)
         if (exportMode) intent.putExtra(GraphicsActivity.EXTRA_EXPORT_MODE, true)
+        if (probePath != null) intent.putExtra(GraphicsActivity.EXTRA_TEST_PROBE_PATH, probePath.absolutePath)
         context.startActivity(intent)
     }
 

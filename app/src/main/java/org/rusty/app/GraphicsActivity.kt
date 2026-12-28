@@ -2,6 +2,7 @@ package org.rusty.app
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -105,6 +106,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
 
         if (exportMode) {
             StandaloneExport.enableImmersive(this)
+            window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
             onBackPressedDispatcher.addCallback(
                 this,
                 object : OnBackPressedCallback(true) {
@@ -115,7 +117,6 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
             )
         }
         surfaceView = SurfaceView(this)
-        if (exportMode) surfaceView.setBackgroundColor(Color.BLACK)
         surfaceView.holder.addCallback(this)
         surfaceView.setOnTouchListener { view, event ->
             if (GraphicsHost.started && !GraphicsHost.exited()) {
@@ -135,6 +136,16 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         )
         status = built.status
         setContentView(built.root)
+        if (BuildConfig.DEBUG) {
+            intent.getStringExtra(EXTRA_TEST_PROBE_PATH)?.takeIf { it.isNotEmpty() }?.let { path ->
+                val background = surfaceView.background?.javaClass?.name ?: "null"
+                runCatching {
+                    File(path).writeText(
+                        "surfaceBackground=$background\nstatus=${status != null}\nexportMode=$exportMode\n",
+                    )
+                }
+            }
+        }
         handler.post(poll)
     }
 
@@ -298,5 +309,7 @@ class GraphicsActivity : ComponentActivity(), SurfaceHolder.Callback {
         const val EXTRA_AUTO_STOP_MS = "autoStopMs"
         /** Exported-app mode: surface only, immersive, no status/Stop/Restart controls. */
         const val EXTRA_EXPORT_MODE = "exportMode"
+        /** Test-only: write export view state to this path so instrumentation can assert it. */
+        const val EXTRA_TEST_PROBE_PATH = "testProbePath"
     }
 }

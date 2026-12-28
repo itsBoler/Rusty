@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -61,6 +62,31 @@ class ExportUiTest {
         assertTrue("editor viewport keeps Stop: $labels", "Stop" in labels)
         assertTrue("editor viewport keeps Restart: $labels", "Restart" in labels)
         assertTrue("editor viewport keeps buttons", normalViews.any { it is Button })
+    }
+
+    @Test
+    fun exportGraphicsActivityHasNoSurfaceBackgroundOrControls() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val probe = File(context.filesDir, "validation/gfx/export_activity_probe.txt").apply {
+            parentFile?.mkdirs()
+            delete()
+        }
+        val result = GraphicsTestSupport.resultFile("export_activity")
+        GraphicsTestSupport.launch(
+            GraphicsTestSupport.program("gfx_probe"),
+            result,
+            exportMode = true,
+            probePath = probe,
+        )
+        val deadline = System.currentTimeMillis() + 15_000
+        while (!probe.isFile && System.currentTimeMillis() < deadline) Thread.sleep(100)
+        assertTrue("GraphicsActivity export probe not written", probe.isFile)
+        val probeText = probe.readText()
+        assertTrue("SurfaceView background must stay null (window backdrop only): $probeText", probeText.contains("surfaceBackground=null"))
+        assertTrue("export mode must not create status view: $probeText", probeText.contains("status=null"))
+        assertTrue("export mode flag missing: $probeText", probeText.contains("exportMode=true"))
+        GraphicsTestSupport.awaitResult(result) { it.startsWith("ok frames=") }
+        GraphicsTestSupport.awaitGfxGone(15_000)
     }
 
     @Test
