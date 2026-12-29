@@ -184,7 +184,10 @@ class WinitStandardViewportTest {
         val button = p.getJSONObject("button")
         tap(button.getInt("left") + button.getInt("width") / 2, button.getInt("top") + button.getInt("height") / 2)
         val menuProbe = runBlocking {
-            waitProbe(probeFile, 5_000) { it.optBoolean("menuOpen") && it.optBoolean("overlaysReady") }
+            waitProbe(probeFile, 5_000) { p ->
+                p.optBoolean("menuOpen") &&
+                    p.optJSONObject("menu")?.optBoolean("laidOut") == true
+            }
         }
         val (x, y) = rowCenter(menuProbe, label)
         tap(x, y)
