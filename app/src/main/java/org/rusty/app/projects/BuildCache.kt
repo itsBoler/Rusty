@@ -2,7 +2,6 @@ package org.rusty.app.projects
 
 import android.content.Context
 import android.system.Os
-import android.system.StructStat
 import java.io.File
 import org.rusty.app.RustyApp
 import org.rusty.app.storage.StorageAccess
@@ -56,7 +55,6 @@ object BuildCache {
     /** Allocates each physical inode to the first category that references it. */
     private class PhysicalSampler {
         private val seen = HashSet<Inode>()
-        private var stat: StructStat? = null
 
         fun tree(dir: File): Long {
             if (!dir.exists()) return 0L
@@ -74,8 +72,7 @@ object BuildCache {
 
         private fun fileBytes(file: File): Long {
             return try {
-                val st = stat ?: StructStat().also { stat = it }
-                Os.lstat(file.absolutePath, st)
+                val st = Os.lstat(file.absolutePath)
                 val dev = st.st_dev
                 val ino = st.st_ino
                 if (ino != 0L && dev != 0L) {
