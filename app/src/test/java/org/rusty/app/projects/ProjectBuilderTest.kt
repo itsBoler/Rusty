@@ -4,6 +4,8 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -401,5 +403,175 @@ class ProjectBuilderTest {
         val p = projectDir("o4", extraDeps = true, lockText = withExtra)
         ProjectBuilder.promoteGraphicsLock(filesDir, p)
         assertEquals("extra deps must not change graphics.lock", canonical, ProjectBuilder.graphicsLock(filesDir).readText())
+    }
+
+    @Test
+    fun standardLibTargetNameReadsLibOrPackageName() {
+        val project = standardProject(
+            "folder_name",
+            "[package]\nname = \"my-app\"\n[lib]\nname = \"custom_lib\"\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn android_main() {}\n",
+        )
+        assertEquals("custom_lib", ProjectBuilder.standardLibTargetName(project.dir, project.name))
+        val noLibName = standardProject(
+            "folder_two",
+            "[package]\nname = \"my-app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn android_main() {}\n",
+        )
+        assertEquals("my_app", ProjectBuilder.standardLibTargetName(noLibName.dir, noLibName.name))
+        assertEquals("my-app", ProjectBuilder.cargoPackageName(noLibName.dir))
+    }
+
+    @Test
+    fun seedingCopiesWarmDepsExcludesIncrementalAndCleansRootPackage() {
+        val filesDir = tmp.newFolder("seed-files")
+        val warm = ProjectBuilder.standardWarmDir(filesDir)
+        val warmDep = File(warm, "x86_64-linux-android/debug/deps/libdep.rlib").apply {
+            parentFile?.mkdirs()
+            writeText("DEP")
+        }
+        File(warm, "x86_64-linux-android/debug/incremental/session/obj").apply {
+            parentFile?.mkdirs()
+            writeText("INCREMENTAL")
+        }
+        File(warm, ProjectBuilder.STANDARD_WARM_MARKER).writeText("warm-key")
+        val project = standardProject(
+            "seed_project",
+            "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn android_main() {}\n",
+        )
+        val target = File(tmp.root, "seed-target")
+        val env = standardEnv().copy(targetDir = target)
+        val calls = mutableListOf<Triple<List<String>, Map<String, String>, File>>()
+        val runner = ProcessRunner { argv, envMap, cwd, _ ->
+            calls += Triple(argv, envMap, cwd)
+            0
+        }
+
+        val seeded = ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "warm-key", runner)
+        assertNotNull(seeded)
+        assertTrue(File(target, "x86_64-linux-android/debug/deps/libdep.rlib").isFile)
+        assertEquals("DEP", File(target, "x86_64-linux-android/debug/deps/libdep.rlib").readText())
+        assertFalse(
+            "incremental state must not be copied into another project",
+            File(target, "x86_64-linux-android/debug/incremental").exists(),
+        )
+        assertFalse("warm marker must not be copied", File(target, ProjectBuilder.STANDARD_WARM_MARKER).exists())
+        assertTrue(File(target, ProjectBuilder.STANDARD_SEED_MARKER).isFile)
+        assertEquals(1, calls.size)
+        val (argv, envMap, cwd) = calls.single()
+        assertTrue(argv.containsAll(listOf("clean", "-p", "app", "--target", "x86_64-linux-android")))
+        assertEquals(target.absolutePath, envMap["CARGO_TARGET_DIR"])
+        assertEquals(project.dir, cwd)
+        assertTrue(seeded!!.line.contains("seeded"))
+        assertTrue(seeded.line.contains("cargo clean -p app"))
+        assertEquals(1, seeded.files)
+        assertEquals(warmDep.length(), seeded.bytes)
+
+        assertNull(
+            "an existing seeded target must not be overwritten on later builds",
+            ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "warm-key", runner),
+        )
+        assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun seedIsSkippedWhenWarmCacheKeyOrMarkerDoesNotMatch() {
+        val filesDir = tmp.newFolder("seed-miss")
+        val warm = ProjectBuilder.standardWarmDir(filesDir).apply { mkdirs() }
+        File(warm, "x86_64-linux-android/debug/deps/libdep.rlib").apply {
+            parentFile?.mkdirs()
+            writeText("DEP")
+        }
+        val project = standardProject(
+            "seed_miss",
+            "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn android_main() {}\n",
+        )
+        val target = File(tmp.root, "seed-miss-target")
+        val env = standardEnv().copy(targetDir = target)
+        val runner = ProcessRunner { _, _, _, _ -> error("cargo clean must not run without a valid warm cache") }
+        assertNull(ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "key", runner))
+        assertFalse(target.exists())
+        File(warm, ProjectBuilder.STANDARD_WARM_MARKER).writeText("stale-key")
+        assertNull(ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "key", runner))
+    }
+
+    @Test
+    fun warmSnapshotCleansRootPackageAndExcludesIncremental() {
+        val filesDir = tmp.newFolder("warm-files")
+        val project = standardProject(
+            "warm_project",
+            "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn android_main() {}\n",
+        )
+        val target = File(tmp.root, "warm-project-target")
+        val dep = File(target, "x86_64-linux-android/debug/deps/libdep.rlib").apply {
+            parentFile?.mkdirs()
+            writeText("DEP")
+        }
+        val rootLib = File(target, "x86_64-linux-android/debug/libapp.so").apply {
+            parentFile?.mkdirs()
+            writeText("ROOT")
+        }
+        File(target, "x86_64-linux-android/debug/incremental/session/obj").apply {
+            parentFile?.mkdirs()
+            writeText("INCREMENTAL")
+        }
+        File(target, ProjectBuilder.STANDARD_SEED_MARKER).writeText("seed")
+        val env = standardEnv().copy(targetDir = target)
+        val warm = ProjectBuilder.standardWarmDir(filesDir)
+        val calls = mutableListOf<List<String>>()
+        val runner = ProcessRunner { argv, envMap, _, _ ->
+            calls += argv
+            val cleanTarget = File(envMap.getValue("CARGO_TARGET_DIR"))
+            File(cleanTarget, "x86_64-linux-android/debug/libapp.so").delete()
+            0
+        }
+
+        val saved = ProjectBuilder.ensureStandardWarmCache(project, env, warm, "warm-key", runner)
+        assertNotNull(saved)
+        assertTrue(File(warm, "x86_64-linux-android/debug/deps/libdep.rlib").isFile)
+        assertFalse("root package must be cleaned from warm cache", File(warm, "x86_64-linux-android/debug/libapp.so").exists())
+        assertFalse(File(warm, "x86_64-linux-android/debug/incremental").exists())
+        assertFalse(File(warm, ProjectBuilder.STANDARD_SEED_MARKER).exists())
+        assertTrue(rootLib.isFile, "project target must stay intact")
+        assertTrue(dep.isFile)
+        assertEquals("warm-key", File(warm, ProjectBuilder.STANDARD_WARM_MARKER).readText().trim())
+        assertEquals(1, calls.size)
+        assertTrue(calls.single().containsAll(listOf("clean", "-p", "app", "--target", "x86_64-linux-android")))
+        assertTrue(saved!!.line.contains("saved"))
+        assertTrue(saved.line.contains("cleaned package app"))
+        assertEquals(2, saved.files)
+        assertEquals(rootLib.length() + dep.length(), saved.bytes)
+
+        assertNull(
+            "matching warm cache must not be re-snapshotted",
+            ProjectBuilder.ensureStandardWarmCache(project, env, warm, "warm-key", runner),
+        )
+        assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun failedWarmSnapshotCleanIsNotPublished() {
+        val filesDir = tmp.newFolder("warm-fail")
+        val project = standardProject(
+            "warm_fail",
+            "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn android_main() {}\n",
+        )
+        val target = File(tmp.root, "warm-fail-target")
+        File(target, "x86_64-linux-android/debug/deps/libdep.rlib").apply {
+            parentFile?.mkdirs()
+            writeText("DEP")
+        }
+        val env = standardEnv().copy(targetDir = target)
+        val warm = ProjectBuilder.standardWarmDir(filesDir)
+        val runner = ProcessRunner { _, _, _, _ -> 1 }
+        val result = ProjectBuilder.ensureStandardWarmCache(project, env, warm, "key", runner)
+        assertNotNull(result)
+        assertTrue(result!!.line.contains("warm snapshot failed"))
+        assertFalse("failed snapshot must not be published", File(warm, ProjectBuilder.STANDARD_WARM_MARKER).exists())
+        assertFalse(File(filesDir, "rusty/standard-warm.tmp").exists())
     }
 }

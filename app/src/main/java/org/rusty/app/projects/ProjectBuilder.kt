@@ -3,6 +3,7 @@ package org.rusty.app.projects
 import android.content.Context
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 import org.rusty.app.compilation.BuildEnvironment
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.compilation.BuildResult
@@ -42,6 +43,8 @@ object ProjectBuilder {
     private val SDK_CRATES = listOf("rusty-abi", "rusty-wrapper", "rusty")
     private const val KEY_FILE = ".rusty-cache-key"
     private const val WARM_MARKER = ".rusty-warm-key"
+    const val STANDARD_SEED_MARKER = ".rusty-standard-seed"
+    const val STANDARD_WARM_MARKER = ".rusty-standard-warm"
 
     fun targetDir(context: Context): File = targetDir(context.filesDir)
     fun targetDir(filesDir: File): File = File(filesDir, "rusty/target")
@@ -56,23 +59,35 @@ object ProjectBuilder {
         return File(filesDir, "rusty/project-target/$digest")
     }
 
-    private fun packageName(projectDir: File): String? {
+    private fun manifestSectionValue(projectDir: File, section: String, key: String): String? {
         val manifest = File(projectDir, "Cargo.toml")
         if (!manifest.isFile) return null
         val text = runCatching { manifest.readText() }.getOrNull() ?: return null
-        var inPackage = false
+        var inSection = false
         for (raw in text.lines()) {
             val line = raw.trim()
             if (line.startsWith("[") && line.endsWith("]")) {
-                inPackage = line == "[package]"
+                inSection = line == "[$section]"
                 continue
             }
-            if (!inPackage) continue
-            val match = Regex("^name\\s*=\\s*\"([^\"]+)\"").find(line) ?: continue
+            if (!inSection) continue
+            val match = Regex("^$key\\s*=\\s*\"([^\"]+)\"").find(line) ?: continue
             return match.groupValues[1]
         }
         return null
     }
+
+    /** The `[package] name` from the project's Cargo.toml (used by cargo clean/seeding). */
+    fun cargoPackageName(projectDir: File): String? =
+        manifestSectionValue(projectDir, "package", "name")
+
+    /** The cdylib crate target name: `[lib] name`, else the package name, else the folder name. */
+    fun standardLibTargetName(projectDir: File, fallback: String): String =
+        manifestSectionValue(projectDir, "lib", "name")
+            ?: cargoPackageName(projectDir)
+            ?: fallback.replace('-', '_')
+
+    private fun packageName(projectDir: File): String? = cargoPackageName(projectDir)
 
     /**
      * Standard projects and imported SDK projects whose package name differs from their
@@ -361,11 +376,223 @@ object ProjectBuilder {
         }
         return Builder(env, runner).compile(
             crateDir = project.dir,
-            crateName = project.name.replace('-', '_'),
+            crateName = standardLibTargetName(project.dir, project.name),
             onCompiling = onCompiling,
             onLine = onLine,
             libOnly = true,
         )
+    }
+
+    // Standard projects keep their own target dirs (so two projects both named `app`
+    // cannot reuse each other's library), but copying the whole dependency graph for every
+    // project is slow. The first successful standard build snapshots its compiled
+    // dependencies into a shared warm target (with the root package cleaned). Every new
+    // standard project seeds its private target from that snapshot and runs
+    // `cargo clean -p <package>` before building, so only the user's crate is recompiled.
+
+    data class CopyStats(val files: Int, val bytes: Long)
+
+    data class StandardSeedResult(
+        val files: Int,
+        val bytes: Long,
+        val copyMs: Long,
+        val cleanMs: Long,
+        val cleanExit: Int?,
+        val line: String,
+    )
+
+    data class StandardWarmResult(
+        val files: Int,
+        val bytes: Long,
+        val copyMs: Long,
+        val cleanMs: Long,
+        val cleanExit: Int?,
+        val line: String,
+    )
+
+    fun standardWarmDir(filesDir: File): File = File(filesDir, "rusty/standard-warm")
+
+    fun standardWarmKey(
+        rustcVersion: String,
+        triple: String,
+        profileDir: String,
+        wrapperFingerprint: String,
+    ): String = "rustc=$rustcVersion;triple=$triple;profile=$profileDir;wrap=${wrapperFingerprint.take(16)}"
+
+    private fun mb(bytes: Long): String =
+        String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+
+    internal fun copyTargetTree(
+        src: File,
+        dst: File,
+        skipNames: Set<String> = emptySet(),
+    ): CopyStats {
+        require(src.isDirectory) { "source target dir missing: $src" }
+        dst.mkdirs()
+        var files = 0
+        var bytes = 0L
+        fun copyDir(dir: File) {
+            val children = dir.listFiles() ?: return
+            for (child in children) {
+                if (child.isDirectory) {
+                    // Incremental compilation state is per-project and can be very large;
+                    // it is useless (and potentially stale) in another project's target.
+                    if (child.name == "incremental") continue
+                    copyDir(child)
+                } else if (child.isFile) {
+                    if (child.name in skipNames) continue
+                    val rel = child.relativeTo(src)
+                    val out = File(dst, rel.path)
+                    out.parentFile?.mkdirs()
+                    child.copyTo(out, overwrite = true)
+                    val modified = child.lastModified()
+                    if (modified > 0) out.setLastModified(modified)
+                    if (child.canExecute()) runCatching { out.setExecutable(true, false) }
+                    files++
+                    bytes += child.length()
+                }
+            }
+        }
+        copyDir(src)
+        return CopyStats(files, bytes)
+    }
+
+    private fun cargoCleanArgv(env: BuildEnvironment, packageName: String): List<String> = buildList {
+        add("/system/bin/linker64")
+        add(File(env.toolchain.prefix, "bin/cargo").absolutePath)
+        add("clean")
+        add("-p")
+        add(packageName)
+        add("--target")
+        add(env.triple)
+        if (BuildOptions.releaseBuild) add("--release")
+    }
+
+    private fun cleanCargoPackage(
+        projectDir: File,
+        env: BuildEnvironment,
+        packageName: String,
+        runner: ProcessRunner,
+    ): Pair<Int, Long> {
+        val sink = object : OutputSink {
+            override fun stdout(line: String) = Unit
+            override fun stderr(line: String) = Unit
+        }
+        val started = System.currentTimeMillis()
+        val exit = runner.run(
+            cargoCleanArgv(env, packageName),
+            CargoCommand.environment(env),
+            projectDir,
+            sink,
+        )
+        return exit to (System.currentTimeMillis() - started)
+    }
+
+    /**
+     * Seed a brand-new standard project's private target dir from the warm dependency
+     * snapshot and clean the project's own package so it is always rebuilt from the
+     * current source. Existing project target dirs are left untouched.
+     */
+    @Synchronized
+    fun seedStandardTargetIfNeeded(
+        project: ProjectManager.Project,
+        env: BuildEnvironment,
+        warmDir: File,
+        warmKey: String,
+        runner: ProcessRunner = SystemProcessRunner,
+    ): StandardSeedResult? {
+        val targetDir = env.targetDir
+        val seedMarker = File(targetDir, STANDARD_SEED_MARKER)
+        if (targetDir.isDirectory && (seedMarker.isFile || File(targetDir, env.triple).exists())) {
+            return null
+        }
+        val warmMarker = File(warmDir, STANDARD_WARM_MARKER)
+        if (!warmMarker.isFile || warmMarker.readText().trim() != warmKey) return null
+        if (targetDir.exists()) targetDir.deleteRecursively()
+        targetDir.mkdirs()
+        val copyStarted = System.currentTimeMillis()
+        val stats = try {
+            copyTargetTree(
+                warmDir,
+                targetDir,
+                skipNames = setOf(STANDARD_WARM_MARKER, STANDARD_SEED_MARKER),
+            )
+        } catch (t: Throwable) {
+            targetDir.deleteRecursively()
+            throw t
+        }
+        val copyMs = System.currentTimeMillis() - copyStarted
+        seedMarker.writeText(warmKey)
+        val pkg = cargoPackageName(project.dir) ?: project.name.replace('-', '_')
+        val (cleanExit, cleanMs) = cleanCargoPackage(project.dir, env, pkg, runner)
+        val line = "standard cache: seeded ${mb(stats.bytes)} (${stats.files} files) from warm deps " +
+            "in $copyMs ms; cargo clean -p $pkg in $cleanMs ms (exit=$cleanExit)"
+        return StandardSeedResult(stats.files, stats.bytes, copyMs, cleanMs, cleanExit, line)
+    }
+
+    /**
+     * After the first successful standard build, snapshot its private target into the
+     * shared warm dependency cache. The snapshot's root package is cleaned using cargo
+     * with CARGO_TARGET_DIR pointing at the snapshot, so only dependencies remain.
+     */
+    @Synchronized
+    fun ensureStandardWarmCache(
+        project: ProjectManager.Project,
+        env: BuildEnvironment,
+        warmDir: File,
+        warmKey: String,
+        runner: ProcessRunner = SystemProcessRunner,
+    ): StandardWarmResult? {
+        val warmMarker = File(warmDir, STANDARD_WARM_MARKER)
+        if (warmDir.isDirectory && warmMarker.isFile && warmMarker.readText().trim() == warmKey) {
+            return null
+        }
+        val src = env.targetDir
+        if (!src.isDirectory || !File(src, env.triple).isDirectory) return null
+        val parent = warmDir.parentFile ?: return null
+        parent.mkdirs()
+        val tmp = File(parent, "${warmDir.name}.tmp")
+        try {
+            if (tmp.exists()) tmp.deleteRecursively()
+            tmp.mkdirs()
+            val copyStarted = System.currentTimeMillis()
+            val stats = copyTargetTree(
+                src,
+                tmp,
+                skipNames = setOf(STANDARD_SEED_MARKER, STANDARD_WARM_MARKER),
+            )
+            val copyMs = System.currentTimeMillis() - copyStarted
+            val pkg = cargoPackageName(project.dir) ?: project.name.replace('-', '_')
+            val (cleanExit, cleanMs) = cleanCargoPackage(
+                project.dir,
+                env.copy(targetDir = tmp),
+                pkg,
+                runner,
+            )
+            if (cleanExit != 0) {
+                tmp.deleteRecursively()
+                return StandardWarmResult(
+                    stats.files,
+                    stats.bytes,
+                    copyMs,
+                    cleanMs,
+                    cleanExit,
+                    "standard cache: warm snapshot failed (cargo clean -p $pkg exit=$cleanExit)",
+                )
+            }
+            File(tmp, STANDARD_WARM_MARKER).writeText(warmKey)
+            if (warmDir.exists()) warmDir.deleteRecursively()
+            if (!tmp.renameTo(warmDir)) {
+                tmp.deleteRecursively()
+                return null
+            }
+            val line = "standard cache: saved ${mb(stats.bytes)} (${stats.files} files) of warm deps " +
+                "in $copyMs ms; cleaned package $pkg in $cleanMs ms"
+            return StandardWarmResult(stats.files, stats.bytes, copyMs, cleanMs, cleanExit, line)
+        } catch (t: Throwable) {
+            runCatching { tmp.deleteRecursively() }
+            throw t
+        }
     }
 
     fun build(
@@ -376,6 +603,7 @@ object ProjectBuilder {
         captureFingerprint: Boolean = false,
         manageCache: Boolean = true,
         onLine: ((String, String) -> Unit)? = null,
+        runner: ProcessRunner = SystemProcessRunner,
     ): BuildResult {
         val standard = project.kind == ProjectManager.Kind.Standard
         if (project.kind == ProjectManager.Kind.Graphics) {
@@ -414,8 +642,29 @@ object ProjectBuilder {
             cargoHome = File(context.filesDir, "rusty/cargo"),
             captureFingerprint = captureFingerprint,
         )
-        val result = if (standard) {
-            buildStandard(project, env, onCompiling = onCompiling, onLine = onLine)
+        val warmKey = if (standard) {
+            standardWarmKey(
+                toolchain.rustVersion,
+                env.triple,
+                BuildOptions.profileDir(),
+                WrapperBin.fingerprint(context),
+            )
+        } else {
+            ""
+        }
+        val warmDir = standardWarmDir(context.filesDir)
+        val standardLines = mutableListOf<String>()
+        if (standard) {
+            runCatching {
+                seedStandardTargetIfNeeded(project, env, warmDir, warmKey, runner)
+            }.onSuccess { seed ->
+                if (seed != null) standardLines += seed.line
+            }.onFailure { t ->
+                standardLines += "standard cache: seed failed (${t.message ?: "unknown error"})"
+            }
+        }
+        val built = if (standard) {
+            buildStandard(project, env, runner = runner, onCompiling = onCompiling, onLine = onLine)
         } else {
             Builder(env).compile(
                 project.dir,
@@ -424,6 +673,18 @@ object ProjectBuilder {
                 onLine,
             )
         }
+        if (standard && built.success) {
+            runCatching {
+                ensureStandardWarmCache(project, env, warmDir, warmKey, runner)
+            }.onSuccess { warm ->
+                if (warm != null) standardLines += warm.line
+            }.onFailure { t ->
+                standardLines += "standard cache: warm snapshot failed (${t.message ?: "unknown error"})"
+            }
+        }
+        val result = if (standardLines.isEmpty()) built else built.copy(
+            output = standardLines.joinToString("\n") + "\n" + built.output,
+        )
         if (project.kind == ProjectManager.Kind.Graphics) {
             // Lock the dependency set, re-stamp the key, and — only on success — record that
             // the warm-up is complete for this key.
