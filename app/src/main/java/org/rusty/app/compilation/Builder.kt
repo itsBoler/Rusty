@@ -91,16 +91,11 @@ internal fun cleanCargoStdoutLine(line: String): String? {
 /** Builds the exact `cargo` invocation and environment used on-device. */
 object CargoCommand {
     /** `cargo` runs via the system linker because it lives in `filesDir`. */
-    fun argv(
-        env: BuildEnvironment,
-        libOnly: Boolean = false,
-        release: Boolean? = null,
-    ): List<String> = buildList {
+    fun argv(env: BuildEnvironment): List<String> = buildList {
         add("/system/bin/linker64")
         add(File(env.toolchain.prefix, "bin/cargo").absolutePath)
         add("build")
-        if (release ?: BuildOptions.releaseBuild) add("--release")
-        if (libOnly) add("--lib")
+        if (BuildOptions.releaseBuild) add("--release")
         add("--message-format=json")
         add("--target")
         add(env.triple)
@@ -140,9 +135,6 @@ object CargoCommand {
                     "RUSTY_CLANG_RESOURCE_DIR" to (clangRes?.absolutePath ?: ""),
                     // Cargo -> rustc and rustc -> linker both go through our wrappers.
                     "RUSTC" to File(env.wrapperDir, "librusty_rustc.so").absolutePath,
-                    // Cargo overwrites CARGO for rustc children with its own (not directly
-                    // executable) path; the rustc wrapper redirects it to this cargo alias.
-                    "CARGO" to File(env.wrapperDir, "cargo").absolutePath,
                     targetLinkerVar(env.triple) to File(env.wrapperDir, "librusty_linker.so").absolutePath,
                     "LD_LIBRARY_PATH" to File(env.toolchain.prefix, "lib").absolutePath,
                     "CARGO_HOME" to env.cargoHome.absolutePath,
@@ -168,34 +160,16 @@ internal class ArtifactCounter {
     private val fresh = LinkedHashSet<String>()
     private val dirty = LinkedHashSet<String>()
     private val compiledVersions = HashMap<String, String>()
-    private val cdylibPaths = LinkedHashMap<String, String>()
-
-    /** Forget artifact filenames from a previous cargo invocation (keep compile counts). */
-    fun beginInvocation() {
-        cdylibPaths.clear()
-    }
 
     /** Parse one `compiler-artifact` JSON line (cargo's stdout). */
     fun addStdoutLine(line: String) {
         if (!line.contains("\"reason\":\"compiler-artifact\"")) return
         val obj = runCatching { JSONObject(line) }.getOrNull() ?: return
-        val target = obj.optJSONObject("target")
-        val raw = target?.optString("name").orEmpty()
+        val raw = obj.optJSONObject("target")?.optString("name").orEmpty()
         val name = normalizeCrate(raw) ?: return
         val version = packageVersion(obj.optString("package_id"))
         if (version.isNotEmpty()) compiledVersions.putIfAbsent(name, version)
         if (line.contains("\"fresh\":true")) fresh.add(name) else compiled.add(name)
-        // Cargo reports the exact cdylib filename in `filenames`; use it instead of guessing
-        // by crate name/directory timestamps.
-        val kinds = target?.optJSONArray("kind")
-        val isCdylib = kinds != null && (0 until kinds.length()).any { kinds.optString(it) == "cdylib" }
-        val filenames = obj.optJSONArray("filenames") ?: return
-        for (i in 0 until filenames.length()) {
-            val path = filenames.optString(i)
-            if (path.isNotEmpty() && path.endsWith(".so") && (isCdylib || path.contains(".so"))) {
-                cdylibPaths[name] = path
-            }
-        }
     }
 
     /** Parse a human cargo line (stderr): `Compiling <name> v…`. */
@@ -212,9 +186,6 @@ internal class ArtifactCounter {
             dirty.add(line.trim().take(400))
         }
     }
-
-    /** `(target name, absolute filename)` pairs reported by cargo's JSON artifacts. */
-    fun cdylibPaths(): List<Pair<String, String>> = cdylibPaths.toList()
 
     fun compiledCrates(): List<String> = compiled.toList()
     fun compiledCrateIds(): List<String> =
@@ -298,7 +269,6 @@ class Builder(
 
         fun beginInvocation() {
             invocationFailed = false
-            counter.beginInvocation()
         }
 
         fun onStdout(line: String) {
@@ -357,8 +327,6 @@ class Builder(
         crateName: String? = null,
         onCompiling: ((Int) -> Unit)? = null,
         onLine: ((String, String) -> Unit)? = null,
-        libOnly: Boolean = false,
-        release: Boolean? = null,
     ): BuildResult {
         val hasLock = File(crateDir, "Cargo.lock").isFile
         val sink = BuildSink(onLine)
@@ -376,7 +344,7 @@ class Builder(
         //    the registry cache. No network is touched.
         if (hasLock) {
             val offlineStart = System.currentTimeMillis()
-            val offlineExit = runCargo(crateDir, offline = true, outputSink, sink, libOnly, release)
+            val offlineExit = runCargo(crateDir, offline = true, outputSink, sink)
             val offlineMs = System.currentTimeMillis() - offlineStart
             cargoMs += offlineMs
             if (Thread.currentThread().isInterrupted) {
@@ -386,7 +354,7 @@ class Builder(
                 )
             }
             val offlineDiags = sink.diagnostics()
-            val offlineSo = findProducedLibrary(crateName, release, sink.counter)
+            val offlineSo = findProducedLibrary(crateName)
             val offlineFailed = offlineExit != 0 || sink.invocationFailed
             if (!offlineFailed && offlineSo != null) {
                 return buildResult(
@@ -424,7 +392,7 @@ class Builder(
         }
 
         val buildStart = System.currentTimeMillis()
-        val exit = runCargo(crateDir, offline = false, outputSink, sink, libOnly, release)
+        val exit = runCargo(crateDir, offline = false, outputSink, sink)
         val buildMs = System.currentTimeMillis() - buildStart
         cargoMs += buildMs
         if (Thread.currentThread().isInterrupted) {
@@ -436,7 +404,7 @@ class Builder(
 
         val diagnostics = sink.diagnostics()
         val failed = exit != 0 || sink.invocationFailed
-        val so = findProducedLibrary(crateName, release, sink.counter)
+        val so = findProducedLibrary(crateName)
         val note = if (hasLock) " (offline needs network)" else " (first build downloads crates)"
         return buildResult(
             success = !failed && so != null, so = so, diagnostics = diagnostics,
@@ -450,10 +418,8 @@ class Builder(
         offline: Boolean,
         outputSink: OutputSink,
         sink: BuildSink,
-        libOnly: Boolean = false,
-        release: Boolean? = null,
     ): Int {
-        val argv = CargoCommand.argv(env, libOnly, release) + if (offline) listOf("--offline") else emptyList()
+        val argv = CargoCommand.argv(env) + if (offline) listOf("--offline") else emptyList()
         sink.beginInvocation()
         return runner.run(argv, CargoCommand.environment(env), crateDir, outputSink)
     }
@@ -501,21 +467,8 @@ class Builder(
      * The produced `cdylib`. With a shared target dir, several projects' libraries
      * coexist, so match the expected crate name when known (falling back to the newest).
      */
-    private fun findProducedLibrary(
-        crateName: String?,
-        release: Boolean? = null,
-        counter: ArtifactCounter? = null,
-    ): File? {
-        val reported = counter?.cdylibPaths().orEmpty()
-        val expected = crateName?.let { normalizeCrate(it) }
-        val chosen = reported.lastOrNull { expected != null && it.first == expected }
-            ?: reported.lastOrNull()
-        if (chosen != null) {
-            val artifact = File(chosen.second)
-            if (artifact.isFile) return artifact
-        }
-        val profile = if (release ?: BuildOptions.releaseBuild) "release" else "debug"
-        val libDir = File(env.targetDir, "${env.triple}/$profile")
+    private fun findProducedLibrary(crateName: String?): File? {
+        val libDir = File(env.targetDir, "${env.triple}/${BuildOptions.profileDir()}")
         val libs = libDir.listFiles()
             ?.filter { it.isFile && it.name.startsWith("lib") && it.name.endsWith(".so") }
             ?: return null

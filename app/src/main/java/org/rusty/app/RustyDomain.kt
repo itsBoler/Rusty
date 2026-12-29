@@ -49,7 +49,7 @@ class RustyDomain(context: Context) {
         val granted = StorageAccess.hasPermission(appContext)
         val externalRoot = StorageAccess.externalRoot()
         val useExternal = granted && StorageAccess.canWrite(externalRoot)
-        projects = ProjectManager(if (useExternal) externalRoot else internalProjectsDir, appContext.filesDir)
+        projects = ProjectManager(if (useExternal) externalRoot else internalProjectsDir)
         if (useExternal) {
             val result = StorageMigration.migrateAll(internalProjectsDir, externalRoot)
             _storage.value = StorageState(

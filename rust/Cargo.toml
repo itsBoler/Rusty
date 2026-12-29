@@ -1,6 +1,5 @@
 [workspace]
 resolver = "2"
-exclude = ["templates"]
 members = [
     "crates/rusty-abi",
     "crates/rusty-runtime",
@@ -9,7 +8,6 @@ members = [
     "crates/rusty",
     "crates/rusty-graphics-host",
     "crates/rusty-graphics",
-    "crates/rusty-native-trampoline",
     "examples/hello",
     "examples/spin",
     "examples/gfx_probe",
@@ -22,10 +20,6 @@ members = [
     "examples/crash_loop",
     "examples/crash_abort",
     "examples/crash_stack",
-    "examples/std_probe",
-    "examples/std_loop",
-    "examples/std_panic",
-    "examples/std_crash",
 ]
 
 [workspace.package]

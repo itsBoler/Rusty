@@ -103,42 +103,10 @@ class GraphicsViewportPixelTest {
 
     private fun ensureResumed() {
         wakeAndUnlock()
-        if (!composeRule.activity.hasWindowFocus()) {
-            val deadline = System.currentTimeMillis() + 3_000
-            while (!composeRule.activity.hasWindowFocus() && System.currentTimeMillis() < deadline) {
-                runCatching { composeRule.waitForIdle() }
-                Thread.sleep(50)
-            }
-        }
-        if (!composeRule.activity.hasWindowFocus() &&
-            !composeRule.activity.isFinishing && !composeRule.activity.isDestroyed
-        ) {
-            // A hidden/foreign system dialog from early boot can retain input focus while
-            // the activity looks resumed. Only send Back when another window owns focus.
-            val focus = focusedWindowLine()
-            if (focus.isNotEmpty() && !focus.contains("org.rusty.app/")) {
-                val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-                runCatching { automation.executeShellCommand("input keyevent KEYCODE_BACK").close() }
-                Thread.sleep(150)
-                wakeAndUnlock()
-            }
-        }
-        if (!composeRule.activity.isDestroyed &&
-            !composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        ) {
+        if (!composeRule.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         }
         runCatching { composeRule.waitForIdle() }
-    }
-
-    private fun focusedWindowLine(): String {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        return runCatching {
-            val pfd = automation.executeShellCommand("dumpsys window windows")
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { reader ->
-                reader.readLines().firstOrNull { it.contains("mCurrentFocus") }.orEmpty()
-            }
-        }.getOrDefault("")
     }
 
     private fun waitFor(message: String, timeout: Long = 20_000, condition: () -> Boolean) {
@@ -482,26 +450,16 @@ class GraphicsViewportPixelTest {
             events += ObservedTouch(kind, id, x, y)
         }
         try {
-            // Raw touch injection is dropped if the emulator has not focused the activity
-            // window yet (observed after long suites); retry once after waking/refocusing.
-            for (attempt in 0..1) {
-                sendTwoFingerTouch(bounds)
-                val deadline = System.currentTimeMillis() + 4_000
-                while (System.currentTimeMillis() < deadline) {
-                    val downs = events.filter { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }
-                    if (downs.map { it.pointerId }.distinct().size >= 2 &&
-                        events.any { it.kind == GraphicsHost.EVENT_TOUCH_MOVE }
-                    ) {
-                        break
-                    }
-                    Thread.sleep(50)
+            sendTwoFingerTouch(bounds)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline) {
+                val downs = events.filter { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }
+                if (downs.map { it.pointerId }.distinct().size >= 2 &&
+                    events.any { it.kind == GraphicsHost.EVENT_TOUCH_MOVE }
+                ) {
+                    break
                 }
-                if (events.any { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }) break
-                if (attempt == 0) {
-                    events.clear()
-                    ensureResumed()
-                    Thread.sleep(500)
-                }
+                Thread.sleep(50)
             }
             val downs = events.filter { it.kind == GraphicsHost.EVENT_TOUCH_DOWN }
             val pointerIds = downs.map { it.pointerId }.distinct()

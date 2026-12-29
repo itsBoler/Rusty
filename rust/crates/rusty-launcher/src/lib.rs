@@ -109,18 +109,6 @@ pub fn build_exec_argv(cfg: &LaunchConfig, mode: Mode, args: &[String]) -> Vec<S
     argv
 }
 
-/// Path of the sibling `cargo` alias next to this wrapper. Child processes such as
-/// `proc-macro-crate` spawn `$CARGO` directly; cargo sets that variable to the toolchain
-/// binary (not directly executable on Android), so the rustc wrapper points it at this
-/// launcher copy instead.
-pub fn cargo_wrapper_path(program: &str) -> Option<PathBuf> {
-    let parent = std::path::Path::new(program).parent()?;
-    if parent.as_os_str().is_empty() {
-        return None;
-    }
-    Some(parent.join("cargo"))
-}
-
 pub fn library_path(cfg: &LaunchConfig) -> String {
     format!(
         "{prefix}/lib:{sysroot}/usr/lib:{sysroot}/usr/lib/{triple}",
@@ -180,15 +168,6 @@ mod tests {
         assert!(!argv.iter().any(|a| a.starts_with("--sysroot=")));
         assert_eq!(&argv[2..], &["metadata".to_string(), "--format-version".to_string(), "1".to_string()]);
         assert_eq!(mode_from_program("/data/rusty/bin/cargo"), Mode::Cargo);
-    }
-
-    #[test]
-    fn rustc_wrapper_exposes_sibling_cargo_alias() {
-        assert_eq!(
-            cargo_wrapper_path("/data/app/bin/librusty_rustc.so"),
-            Some(PathBuf::from("/data/app/bin/cargo")),
-        );
-        assert_eq!(cargo_wrapper_path("librusty_rustc.so"), None);
     }
 
     #[test]

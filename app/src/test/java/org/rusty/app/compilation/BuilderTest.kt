@@ -53,7 +53,6 @@ class BuilderTest {
     fun environmentWiresWrappersAndLinker() {
         val vars = CargoCommand.environment(env())
         assertTrue(vars["RUSTC"]!!.endsWith("librusty_rustc.so"))
-        assertTrue(vars["CARGO"]!!.endsWith("/cargo"))
         assertTrue(vars["CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"]!!.endsWith("librusty_linker.so"))
         assertTrue(vars["RUSTY_LLD_PATH"]!!.endsWith("librusty_lld.so"))
         assertTrue(vars["LD_LIBRARY_PATH"]!!.endsWith("/lib"))
@@ -66,71 +65,6 @@ class BuilderTest {
         assertTrue(argv[1].endsWith("/bin/cargo"))
         assertTrue(argv.contains("--message-format=json"))
         assertEquals("x86_64-linux-android", argv[argv.indexOf("--target") + 1])
-    }
-
-    @Test
-    fun argvSupportsLibOnlyAndReleaseOverride() {
-        val argv = CargoCommand.argv(env(), libOnly = true, release = true)
-        assertTrue(argv.contains("--lib"))
-        assertTrue(argv.contains("--release"))
-        val normal = CargoCommand.argv(env(), libOnly = false, release = false)
-        assertFalse(normal.contains("--lib"))
-        assertFalse(normal.contains("--release"))
-    }
-
-    @Test
-    fun libOnlyReleaseBuildFindsReleaseLibrary() {
-        val e = env()
-        val libDir = File(e.targetDir, "x86_64-linux-android/release").apply { mkdirs() }
-        File(libDir, "libapp.so").writeText("ELF")
-        var calledArgs: List<String>? = null
-        val runner = ProcessRunner { argv, _, _, sink ->
-            calledArgs = argv
-            sink.stdout("""{"reason":"build-finished","success":true}""")
-            0
-        }
-        val result = Builder(e, runner).compile(
-            tmp.root,
-            crateName = "app",
-            libOnly = true,
-            release = true,
-        )
-        assertTrue(result.success)
-        assertTrue(calledArgs!!.contains("--lib"))
-        assertTrue(calledArgs!!.contains("--release"))
-        assertEquals("libapp.so", result.sharedLibrary!!.name)
-    }
-
-    @Test
-    fun usesArtifactFilenameFromCargoJsonOutput() {
-        val e = env()
-        val crateDir = tmp.newFolder("json-crate")
-        File(crateDir, "Cargo.lock").writeText("# lock\n")
-        val reported = File(tmp.root, "reported/libfromjson.so").apply {
-            parentFile?.mkdirs()
-            writeText("ELF")
-        }
-        val staleDir = File(e.targetDir, "x86_64-linux-android/debug").apply { mkdirs() }
-        File(staleDir, "libother.so").writeText("ELF")
-        var calledArgs: List<String>? = null
-        val runner = ProcessRunner { argv, _, _, sink ->
-            calledArgs = argv
-            sink.stdout(
-                """{"reason":"compiler-artifact","target":{"name":"app","kind":["cdylib"]},"filenames":["${reported.absolutePath}"],"fresh":false}""",
-            )
-            sink.stdout("""{"reason":"build-finished","success":true}""")
-            0
-        }
-
-        val result = Builder(e, runner).compile(crateDir, crateName = "app", libOnly = true)
-
-        assertTrue(result.success)
-        assertTrue(calledArgs!!.contains("--lib"))
-        assertEquals(
-            "x86_64-linux-android",
-            calledArgs!![calledArgs!!.indexOf("--target") + 1],
-        )
-        assertEquals("the JSON artifact filename must win over directory scanning", "libfromjson.so", result.sharedLibrary!!.name)
     }
 
     @Test

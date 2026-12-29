@@ -12,11 +12,7 @@ import java.nio.file.Files
  * uses the graphics wrapper macro and its `Cargo.toml` depends on the Rusty SDK with
  * the `wgpu` feature. `autobins = false` stops cargo treating `src/main.rs` as a binary.
  */
-class ProjectManager(
-    baseDir: File,
-    /** When set, deleting/renaming a project also removes its private build target. */
-    private val cacheFilesDir: File? = null,
-) {
+class ProjectManager(baseDir: File) {
 
     @Volatile
     private var base: File = baseDir
@@ -30,7 +26,7 @@ class ProjectManager(
         base = dir
     }
 
-    enum class Kind { Terminal, Graphics, Standard }
+    enum class Kind { Terminal, Graphics }
 
     /** Initial project contents offered when creating a project. */
     enum class Template(val label: String, val graphics: Boolean) {
@@ -47,20 +43,11 @@ class ProjectManager(
 
         val kind: Kind
             get() {
-                // Standard projects are identified from Cargo.toml (winit, not rusty), so an
-                // imported project needs no marker file.
-                if (cargoToml.isFile) {
-                    val detected = runCatching {
-                        ProjectImportRules.detectKind(cargoToml.readText())
-                    }.getOrDefault(Kind.Terminal)
-                    if (detected == Kind.Standard) return Kind.Standard
-                }
                 val marker = File(dir, KIND_FILE)
-                val markerKind = if (marker.isFile) marker.readText().trim() else ""
-                return when (markerKind) {
-                    "standard" -> Kind.Standard
-                    "graphics" -> Kind.Graphics
-                    else -> Kind.Terminal
+                return if (marker.isFile && marker.readText().trim() == "graphics") {
+                    Kind.Graphics
+                } else {
+                    Kind.Terminal
                 }
             }
     }
@@ -107,10 +94,6 @@ class ProjectManager(
     }
 
     fun delete(project: Project) {
-        cacheFilesDir?.let { filesDir ->
-            runCatching { BuildCache.deleteProjectTarget(filesDir, project) }
-            runCatching { BuildCache.deleteProjectWorkDir(filesDir, project) }
-        }
         project.dir.deleteRecursively()
         forget(project.name)
     }
@@ -169,13 +152,7 @@ class ProjectManager(
         val sanitized = sanitize(newName)
         val dir = File(base, sanitized)
         require(!dir.exists()) { "Project \"$sanitized\" already exists" }
-        val oldPrivateTarget = cacheFilesDir?.let { ProjectBuilder.privateTargetDir(it, project) }
-        val oldStandardWork = cacheFilesDir?.let { BuildCache.standardWorkDir(it, project) }
         require(project.dir.renameTo(dir)) { "Rename failed" }
-        // Private target keys include the canonical project path, and standard output
-        // dirs include the project name; remove the old entries so they do not linger.
-        oldPrivateTarget?.let { runCatching { it.deleteRecursively() } }
-        oldStandardWork?.let { runCatching { it.deleteRecursively() } }
         val map = readRecent()
         val at = map.remove(project.name)
         if (at != null) {
@@ -887,7 +864,6 @@ fn main() {
          * recreating them. Hand-edited wrappers are left untouched.
          */
         fun ensureWrapper(project: Project) {
-            if (project.kind == Kind.Standard) return
             val libRs = project.libRs
             if (!libRs.isFile) return
             val expected = if (project.kind == Kind.Graphics) GRAPHICS_WRAPPER else WRAPPER
