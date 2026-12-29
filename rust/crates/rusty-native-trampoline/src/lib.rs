@@ -174,6 +174,10 @@ mod android {
 
     fn fail(activity: *mut ANativeActivity, message: &str) {
         log(ANDROID_LOG_ERROR, message);
+        // After redirect_output this reaches the captured output log too, so a failed
+        // launch is visible in Rusty's terminal without needing logcat.
+        eprintln!("[rusty] failed: {message}");
+        let _ = std::io::Write::flush(&mut std::io::stderr());
         write_result(&format!("Failed: {}", message));
         if !activity.is_null() {
             unsafe { ANativeActivity_finish(activity) };
@@ -197,6 +201,16 @@ mod android {
             return;
         }
         install_signal_handlers();
+        let launch_id = env_value("RUSTY_LAUNCH_ID").unwrap_or_else(|| "-".to_string());
+        let load_line = format!(
+            "[rusty] launch={} pid={} dlopen {}",
+            launch_id,
+            std::process::id(),
+            lib_path
+        );
+        log(ANDROID_LOG_INFO, &load_line);
+        eprintln!("{load_line}");
+        let _ = std::io::Write::flush(&mut std::io::stderr());
         let c_path = match CString::new(lib_path.as_str()) {
             Ok(value) => value,
             Err(_) => {

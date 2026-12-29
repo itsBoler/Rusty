@@ -5,6 +5,8 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.system.Os
+import android.system.OsConstants
 import androidx.annotation.RequiresApi
 
 /**
@@ -54,6 +56,10 @@ object StandardProcess {
         runCatching {
             context.getSystemService(ActivityManager::class.java)?.killBackgroundProcesses(processName(context))
         }
+        // The editor and :gfxna run under the same app UID, so a direct SIGKILL is a
+        // reliable fallback when broadcast delivery is delayed or blocked. Without this,
+        // a surviving :gfxna process could recreate the Activity with stale state.
+        runCatching { Os.kill(pid, OsConstants.SIGKILL) }
     }
 
     fun kill(context: Context) {

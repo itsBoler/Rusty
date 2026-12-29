@@ -46,23 +46,22 @@ class StandardGraphicsActivity : NativeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val program = intent.getStringExtra(EXTRA_PROGRAM).orEmpty()
+        resultPath = intent.getStringExtra(EXTRA_RESULT_PATH).orEmpty()
         if (program.isEmpty()) {
             Log.e(LOG_TAG, "missing EXTRA_PROGRAM for StandardGraphicsActivity")
             writeResultIfAbsent("Failed: missing program")
             finish()
             return
         }
-        resultPath = intent.getStringExtra(EXTRA_RESULT_PATH).orEmpty()
-        Os.setenv("RUSTY_USER_LIB", program, false)
-        intent.getStringExtra(EXTRA_PROJECT_DIR)
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { Os.setenv("RUSTY_PROJECT_DIR", it, false) }
-        intent.getStringExtra(EXTRA_OUTPUT_PATH)
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { Os.setenv("RUSTY_OUTPUT_PATH", it, false) }
-        intent.getStringExtra(EXTRA_RESULT_PATH)
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { Os.setenv("RUSTY_RESULT_PATH", it, false) }
+        val launchId = intent.getStringExtra(EXTRA_LAUNCH_ID).orEmpty()
+        // Always overwrite stale RUSTY_* values. If Android ever recreates this Activity
+        // in the same process (or an old process was not fully gone), setenv(..., false)
+        // would keep the previous project's library path and silently run the wrong .so.
+        setEnv("RUSTY_USER_LIB", program)
+        setEnv("RUSTY_PROJECT_DIR", intent.getStringExtra(EXTRA_PROJECT_DIR))
+        setEnv("RUSTY_OUTPUT_PATH", intent.getStringExtra(EXTRA_OUTPUT_PATH))
+        setEnv("RUSTY_RESULT_PATH", intent.getStringExtra(EXTRA_RESULT_PATH))
+        setEnv("RUSTY_LAUNCH_ID", launchId)
 
         val projectName = intent.getStringExtra(EXTRA_PROJECT_NAME)
             ?.takeIf { it.isNotEmpty() }
@@ -81,7 +80,10 @@ class StandardGraphicsActivity : NativeActivity() {
         val probePath = intent.getStringExtra(EXTRA_VIEWPORT_PROBE_PATH).orEmpty()
 
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        Log.i(LOG_TAG, "starting standard winit program: $program")
+        Log.i(
+            LOG_TAG,
+            "starting standard winit program: $program launch=${launchId.ifEmpty { "-" }} pid=${Process.myPid()}",
+        )
         super.onCreate(savedInstanceState)
 
         val controller = StandardViewportChrome(
@@ -101,6 +103,17 @@ class StandardGraphicsActivity : NativeActivity() {
             geometryReceiverRegistered = true
         }.onFailure { Log.w(LOG_TAG, "could not register viewport geometry receiver", it) }
         window.decorView.post { controller.attachIfReady() }
+    }
+
+    private fun setEnv(key: String, value: String?) {
+        runCatching {
+            val clean = value?.takeIf { it.isNotEmpty() }
+            if (clean != null) {
+                Os.setenv(key, clean, true)
+            } else {
+                Os.unsetenv(key)
+            }
+        }.onFailure { Log.w(LOG_TAG, "could not update $key", it) }
     }
 
     private fun sendRunCommand(action: String) {
@@ -151,6 +164,7 @@ class StandardGraphicsActivity : NativeActivity() {
     companion object {
         private const val LOG_TAG = "RustyStandard"
         const val EXTRA_PROGRAM = "program"
+        const val EXTRA_LAUNCH_ID = "launchId"
         const val EXTRA_PROJECT_DIR = "projectDir"
         const val EXTRA_OUTPUT_PATH = "outputPath"
         const val EXTRA_RESULT_PATH = "resultPath"

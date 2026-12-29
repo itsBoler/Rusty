@@ -67,6 +67,10 @@ class WinitStandardRunTest {
         assertTrue("stderr missing: $text", text.contains("std_probe: stderr"))
         assertTrue("working dir not project dir: $text", text.contains(project.dir.absolutePath))
         assertTrue("marker not read from project cwd: $text", text.contains("marker=cwd-ok"))
+        assertTrue(
+            "terminal must show the exact .so dlopen path: $text",
+            text.contains("[rusty]") && text.contains(fixture("std_probe").absolutePath),
+        )
         assertFalse(":gfxna should exit after normal finish", StandardProcess.isAlive(context))
     }
 
@@ -126,6 +130,33 @@ class WinitStandardRunTest {
         val outcome = withTimeout(15_000) { job.await() }
         assertEquals("stopped by user", outcome)
         assertFalse(StandardProcess.isAlive(context))
+    }
+
+    @Test
+    fun runningProjectBWhileAIsOpenLoadsBLibraryInFreshProcess() = runBlocking {
+        val projectA = project("std_loop_open_a")
+        val sessionA = StandardRunSession(context, projectA, fixture("std_loop"), "")
+        val jobA = async(Dispatchers.IO) { sessionA.run() }
+        withTimeout(15_000) {
+            while (!sessionA.output.value.contains("std_loop: running")) delay(50)
+        }
+        assertTrue("project A should be alive before B starts", StandardProcess.isAlive(context))
+
+        val projectB = project("std_probe_open_b", marker = "project-b")
+        val sessionB = StandardRunSession(context, projectB, fixture("std_probe"), "")
+        val outcomeB = withTimeout(20_000) { sessionB.run() }
+        assertEquals("project B should finish normally: $outcomeB", "Finished", outcomeB)
+        val outputB = sessionB.output.value
+        assertTrue("B output missing its own stdout: $outputB", outputB.contains("std_probe: stdout"))
+        assertTrue("B did not read its own marker: $outputB", outputB.contains("marker=project-b"))
+        assertTrue(
+            "B terminal must show B's .so path: $outputB",
+            outputB.contains(fixture("std_probe").absolutePath),
+        )
+        assertFalse("B must not show project A output", outputB.contains("std_loop: running"))
+        val outcomeA = withTimeout(10_000) { jobA.await() }
+        assertEquals("stopped by user", outcomeA)
+        assertFalse(":gfxna should be gone after B finishes", StandardProcess.isAlive(context))
     }
 
     @Test
