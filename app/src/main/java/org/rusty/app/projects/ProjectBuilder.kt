@@ -7,10 +7,12 @@ import java.util.Locale
 import org.rusty.app.compilation.BuildEnvironment
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.compilation.BuildResult
+import org.rusty.app.compilation.Builder
+import org.rusty.app.compilation.CargoCommand
 import org.rusty.app.compilation.Diagnostic
+import org.rusty.app.compilation.OutputSink
 import org.rusty.app.compilation.ProcessRunner
 import org.rusty.app.compilation.SystemProcessRunner
-import org.rusty.app.compilation.Builder
 import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.toolchain.SdkAssets
 import org.rusty.app.toolchain.ToolchainManager
