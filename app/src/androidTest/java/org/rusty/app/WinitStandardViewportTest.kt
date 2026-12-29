@@ -239,6 +239,8 @@ class WinitStandardViewportTest {
                 val intended = p.getJSONObject("intendedWindow")
                 val header = p.optJSONObject("header")
                 p.optBoolean("overlaysReady") &&
+                    kotlin.math.abs(actual.getInt("left") - intended.getInt("left")) <= 3 &&
+                    kotlin.math.abs(actual.getInt("top") - intended.getInt("top")) <= 3 &&
                     kotlin.math.abs(actual.getInt("width") - intended.getInt("width")) <= 4 &&
                     kotlin.math.abs(actual.getInt("height") - intended.getInt("height")) <= 4 &&
                     header != null &&
@@ -258,20 +260,36 @@ class WinitStandardViewportTest {
             val headerX = header.getInt("left") + (header.getInt("width") * 0.35f).roundToInt()
             drag(headerX, headerY, headerX - 90, headerY + 80)
             val moved = waitProbe(probeFile, 5_000) { p ->
-                val v = p.getJSONObject("viewportLocal")
-                v.getInt("left") != intended0.getInt("left") ||
-                    v.getInt("top") != intended0.getInt("top")
+                val intended = p.getJSONObject("intendedWindow")
+                val actual = p.getJSONObject("actualWindow")
+                (intended.getInt("left") != intended0.getInt("left") ||
+                    intended.getInt("top") != intended0.getInt("top")) &&
+                    kotlin.math.abs(actual.getInt("left") - intended.getInt("left")) <= 3 &&
+                    kotlin.math.abs(actual.getInt("top") - intended.getInt("top")) <= 3
             }
             val movedRect = moved.getJSONObject("actualWindow")
             val cornerX = movedRect.getInt("left") + movedRect.getInt("width") - 8
             val cornerY = movedRect.getInt("top") + movedRect.getInt("height") - 8
             val beforeResize = moved.getJSONObject("viewportLocal")
             drag(cornerX, cornerY, cornerX - 70, cornerY - 60)
-            waitProbe(probeFile, 5_000) { p ->
+            val resized = waitProbe(probeFile, 5_000) { p ->
                 val v = p.getJSONObject("viewportLocal")
-                v.getInt("width") < beforeResize.getInt("width") ||
-                    v.getInt("height") < beforeResize.getInt("height")
+                val actual = p.getJSONObject("actualWindow")
+                val intended = p.getJSONObject("intendedWindow")
+                (v.getInt("width") < beforeResize.getInt("width") ||
+                    v.getInt("height") < beforeResize.getInt("height")) &&
+                    kotlin.math.abs(actual.getInt("left") - intended.getInt("left")) <= 3 &&
+                    kotlin.math.abs(actual.getInt("top") - intended.getInt("top")) <= 3 &&
+                    kotlin.math.abs(actual.getInt("width") - intended.getInt("width")) <= 4 &&
+                    kotlin.math.abs(actual.getInt("height") - intended.getInt("height")) <= 4
             }
+            val resizedActual = resized.getJSONObject("actualWindow")
+            val resizedIntended = resized.getJSONObject("intendedWindow")
+            assertEquals(
+                "resized frame drifted from the viewport",
+                resizedIntended.getInt("width"),
+                resizedActual.getInt("width"),
+            )
 
             // Spot-check the three-dot menu exists and switches to fullscreen while alive.
             openMenuAndTap(probeFile, "Fullscreen")
@@ -301,6 +319,8 @@ class WinitStandardViewportTest {
                     p.getInt("handleCount") == 8 &&
                     p.optBoolean("overlaysReady") &&
                     header != null &&
+                    kotlin.math.abs(actual.getInt("left") - intended.getInt("left")) <= 3 &&
+                    kotlin.math.abs(actual.getInt("top") - intended.getInt("top")) <= 3 &&
                     kotlin.math.abs(header.getInt("left") - actual.getInt("left")) <= 2 &&
                     kotlin.math.abs(header.getInt("top") - actual.getInt("top")) <= 2 &&
                     kotlin.math.abs(actual.getInt("width") - intended.getInt("width")) <= 4 &&

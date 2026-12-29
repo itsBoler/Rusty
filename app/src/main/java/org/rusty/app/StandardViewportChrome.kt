@@ -85,8 +85,8 @@ internal class StandardViewportChrome(
     private var lastFullscreenBars: Boolean? = null
     private var lastRequestedOrientation: Int? = null
 
-    private var windowOffsetX = 0
-    private var windowOffsetY = 0
+    private var systemOffsetX = 0
+    private var systemOffsetY = 0
     private var calibrationAttempts = 0
 
     private val handler = Handler(Looper.getMainLooper())
@@ -138,22 +138,34 @@ internal class StandardViewportChrome(
     private val calibrateRunnable = object : Runnable {
         override fun run() {
             if (destroyed || state.mode == "fullscreen" || !attached) return
-            if (calibrationAttempts >= 4) return
+            val decor = activity.window.decorView
+            if (!decor.isAttachedToWindow || decor.width <= 0 || decor.height <= 0) {
+                if (calibrationAttempts < MAX_CALIBRATION_ATTEMPTS) {
+                    handler.postDelayed(this, CALIBRATION_RETRY_MS)
+                }
+                return
+            }
+            if (calibrationAttempts >= MAX_CALIBRATION_ATTEMPTS) return
             val loc = IntArray(2)
-            activity.window.decorView.getLocationOnScreen(loc)
-            val desiredX = (geometry.originX + currentRect.left.roundToInt())
-            val desiredY = (geometry.originY + currentRect.top.roundToInt())
+            decor.getLocationOnScreen(loc)
+            // The Activity window and the chrome panels both use the same screen-space
+            // target. Only compensate for a stable WindowManager translation (never fold
+            // the viewport's own left/top or the editor origin into an accumulated offset).
+            val desiredX = geometry.originX + currentRect.left.roundToInt()
+            val desiredY = geometry.originY + currentRect.top.roundToInt()
             val dx = desiredX - loc[0]
             val dy = desiredY - loc[1]
-            if (abs(dx) > 1 || abs(dy) > 1) {
-                calibrationAttempts++
-                windowOffsetX += dx
-                windowOffsetY += dy
-                val lp = activity.window.attributes
-                lp.x += dx
-                lp.y += dy
-                activity.window.setAttributes(lp)
-                updateOverlays()
+            if (abs(dx) <= 1 && abs(dy) <= 1) return
+            calibrationAttempts++
+            systemOffsetX += dx
+            systemOffsetY += dy
+            applyWindowAttributes()
+            writeProbe()
+            // Wait for WindowManager to settle the new frame, then verify instead of
+            // trusting an immediate (possibly stale) getLocationOnScreen read.
+            if (calibrationAttempts < MAX_CALIBRATION_ATTEMPTS) {
+                handler.removeCallbacks(this)
+                handler.postDelayed(this, CALIBRATION_RETRY_MS)
             }
         }
     }
@@ -434,8 +446,8 @@ internal class StandardViewportChrome(
             lp.width = w
             lp.height = h
             lp.gravity = Gravity.TOP or Gravity.START
-            lp.x = currentRect.left.roundToInt() + windowOffsetX
-            lp.y = currentRect.top.roundToInt() + windowOffsetY
+            lp.x = geometry.originX + currentRect.left.roundToInt() + systemOffsetX
+            lp.y = geometry.originY + currentRect.top.roundToInt() + systemOffsetY
             lp.alpha = 1f
             lp.flags = (lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) and
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -455,7 +467,8 @@ internal class StandardViewportChrome(
         if (!attached || state.mode == "fullscreen" || destroyed) return
         calibrationAttempts = 0
         handler.removeCallbacks(calibrateRunnable)
-        handler.post(calibrateRunnable)
+        // Give WindowManager a frame to apply the new attributes before measuring.
+        handler.postDelayed(calibrateRunnable, CALIBRATION_RETRY_MS)
     }
 
     private fun overlaysLaidOut(): Boolean {
@@ -1506,6 +1519,9 @@ internal class StandardViewportChrome(
                 .put("width", currentRect.width.roundToInt())
                 .put("height", currentRect.height.roundToInt())
             root.put("intendedWindow", intendedWindow)
+            root.put("systemOffsetX", systemOffsetX)
+            root.put("systemOffsetY", systemOffsetY)
+            root.put("calibrationAttempts", calibrationAttempts)
             root.put("viewportLocal", JSONObject()
                 .put("left", currentRect.left.roundToInt())
                 .put("top", currentRect.top.roundToInt())
@@ -1579,6 +1595,8 @@ internal class StandardViewportChrome(
 
     companion object {
         private const val TAG = "RustyStandard"
+        private const val CALIBRATION_RETRY_MS = 80L
+        private const val MAX_CALIBRATION_ATTEMPTS = 8
 
         private val PRIMARY = Color.parseColor("#E58A5E")
         private val SURFACE = Color.parseColor("#171A1F")
