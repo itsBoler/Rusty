@@ -2,6 +2,7 @@ package org.rusty.app.projects
 
 import android.content.Context
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Locale
 import org.rusty.app.compilation.BuildEnvironment
@@ -47,6 +48,7 @@ object ProjectBuilder {
     private const val WARM_MARKER = ".rusty-warm-key"
     const val STANDARD_SEED_MARKER = ".rusty-standard-seed"
     const val STANDARD_WARM_MARKER = ".rusty-standard-warm"
+    const val STANDARD_WARM_LOCK_MARKER = ".rusty-standard-warm-lock"
 
     fun targetDir(context: Context): File = targetDir(context.filesDir)
     fun targetDir(filesDir: File): File = File(filesDir, "rusty/target")
@@ -112,6 +114,12 @@ object ProjectBuilder {
         val pkg = packageName(projectDir)
         if (pkg != null && pkg != projectName) return projectTargetDir(filesDir, projectDir)
         return targetDir(filesDir)
+    }
+
+    /** The private target dir for [project], or null when it uses the shared graphics target. */
+    fun privateTargetDir(filesDir: File, project: ProjectManager.Project): File? {
+        val target = targetDirFor(filesDir, project)
+        return if (target == targetDir(filesDir)) null else target
     }
 
     /** Canonical dependency set shared by every graphics project (seeded/promoted). */
@@ -346,10 +354,7 @@ object ProjectBuilder {
         }
     }
 
-    fun cacheSizeBytes(context: Context): Long {
-        val dir = targetDir(context)
-        return if (!dir.exists()) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-    }
+    fun cacheSizeBytes(context: Context): Long = BuildCache.cacheSizeBytes(context)
 
     /**
      * Pure standard-project build path (unit-testable without Android): validate that the
@@ -386,11 +391,13 @@ object ProjectBuilder {
     }
 
     // Standard projects keep their own target dirs (so two projects both named `app`
-    // cannot reuse each other's library), but copying the whole dependency graph for every
-    // project is slow. The first successful standard build snapshots its compiled
-    // dependencies into a shared warm target (with the root package cleaned). Every new
-    // standard project seeds its private target from that snapshot and runs
-    // `cargo clean -p <package>` before building, so only the user's crate is recompiled.
+    // cannot reuse each other's library), but every seeded project used to duplicate the
+    // whole dependency graph. The first successful standard build snapshots its compiled
+    // dependencies into a shared warm target (root package cleaned) using hard links.
+    // New matching projects seed their private target with hard links to that snapshot,
+    // then run `cargo clean -p <package>`, so dependencies share disk blocks and only the
+    // user's crate is compiled. A target whose warm key/lock no longer matches is discarded
+    // before cargo runs so a dependency rebuild can never overwrite shared warm files.
 
     data class CopyStats(val files: Int, val bytes: Long)
 
@@ -412,6 +419,12 @@ object ProjectBuilder {
         val line: String,
     )
 
+    data class StandardSeedMarker(
+        val warmKey: String,
+        val lockFingerprint: String,
+        val hardlinked: Boolean,
+    )
+
     fun standardWarmDir(filesDir: File): File = File(filesDir, "rusty/standard-warm")
 
     fun standardWarmKey(
@@ -421,18 +434,87 @@ object ProjectBuilder {
         wrapperFingerprint: String,
     ): String = "rustc=$rustcVersion;triple=$triple;profile=$profileDir;wrap=${wrapperFingerprint.take(16)}"
 
+    fun standardLockFingerprint(project: ProjectManager.Project): String {
+        val lock = File(project.dir, "Cargo.lock")
+        if (!lock.isFile) return "none"
+        return runCatching { lockFingerprintOf(lock.readText()) }.getOrDefault("none")
+    }
+
     private fun mb(bytes: Long): String =
         String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+
+    private fun writeSeedMarker(
+        targetDir: File,
+        warmKey: String,
+        lockFingerprint: String,
+        hardlinked: Boolean,
+    ) {
+        File(targetDir, STANDARD_SEED_MARKER).writeText(
+            "v2\nkey=$warmKey\nlock=$lockFingerprint\nlink=${if (hardlinked) 1 else 0}\n",
+        )
+    }
+
+    private fun readSeedMarker(targetDir: File): StandardSeedMarker? {
+        val file = File(targetDir, STANDARD_SEED_MARKER)
+        if (!file.isFile) return null
+        val text = runCatching { file.readText() }.getOrNull()?.trim() ?: return null
+        if (text.isEmpty()) return null
+        if (!text.startsWith("v2\n")) {
+            // v0.3.28 marker contained only the warm key and pointed at a full copy.
+            return StandardSeedMarker(text, "", false)
+        }
+        val fields = text.lines().drop(1).mapNotNull { line ->
+            val i = line.indexOf('=')
+            if (i <= 0) null else line.substring(0, i) to line.substring(i + 1)
+        }.toMap()
+        val key = fields["key"] ?: return null
+        return StandardSeedMarker(
+            warmKey = key,
+            lockFingerprint = fields["lock"] ?: "",
+            hardlinked = fields["link"] == "1",
+        )
+    }
+
+    private fun warmMatches(
+        warmDir: File,
+        warmKey: String,
+        lockFingerprint: String,
+    ): Boolean {
+        if (!warmDir.isDirectory) return false
+        val marker = File(warmDir, STANDARD_WARM_MARKER)
+        val lock = File(warmDir, STANDARD_WARM_LOCK_MARKER)
+        if (!marker.isFile || marker.readText().trim() != warmKey) return false
+        if (!lock.isFile || lock.readText().trim() != lockFingerprint) return false
+        return true
+    }
 
     internal fun copyTargetTree(
         src: File,
         dst: File,
         skipNames: Set<String> = emptySet(),
+        hardlink: Boolean = false,
     ): CopyStats {
         require(src.isDirectory) { "source target dir missing: $src" }
         dst.mkdirs()
         var files = 0
         var bytes = 0L
+        fun place(source: File, out: File) {
+            out.parentFile?.mkdirs()
+            if (hardlink) {
+                val linked = runCatching {
+                    Files.deleteIfExists(out.toPath())
+                    Files.createLink(out.toPath(), source.toPath())
+                }.isSuccess
+                if (linked) {
+                    if (source.canExecute()) runCatching { out.setExecutable(true, false) }
+                    return
+                }
+            }
+            source.copyTo(out, overwrite = true)
+            val modified = source.lastModified()
+            if (modified > 0) out.setLastModified(modified)
+            if (source.canExecute()) runCatching { out.setExecutable(true, false) }
+        }
         fun copyDir(dir: File) {
             val children = dir.listFiles() ?: return
             for (child in children) {
@@ -445,11 +527,7 @@ object ProjectBuilder {
                     if (child.name in skipNames) continue
                     val rel = child.relativeTo(src)
                     val out = File(dst, rel.path)
-                    out.parentFile?.mkdirs()
-                    child.copyTo(out, overwrite = true)
-                    val modified = child.lastModified()
-                    if (modified > 0) out.setLastModified(modified)
-                    if (child.canExecute()) runCatching { out.setExecutable(true, false) }
+                    place(child, out)
                     files++
                     bytes += child.length()
                 }
@@ -491,9 +569,13 @@ object ProjectBuilder {
     }
 
     /**
-     * Seed a brand-new standard project's private target dir from the warm dependency
-     * snapshot and clean the project's own package so it is always rebuilt from the
-     * current source. Existing project target dirs are left untouched.
+     * Prepare a standard project's private target before building:
+     *  - matching hard-linked seed: reuse in place;
+     *  - legacy full-copy seed: migrate to hard links when the warm lock matches;
+     *  - hard-linked target whose warm key/lock changed: delete it first so cargo cannot
+     *    overwrite inodes still shared with the warm cache or another project;
+     *  - new project: seed hard links from the warm cache when the lock matches.
+     * Then clean the project's own package so it always rebuilds from current sources.
      */
     @Synchronized
     fun seedStandardTargetIfNeeded(
@@ -504,12 +586,30 @@ object ProjectBuilder {
         runner: ProcessRunner = SystemProcessRunner,
     ): StandardSeedResult? {
         val targetDir = env.targetDir
-        val seedMarker = File(targetDir, STANDARD_SEED_MARKER)
-        if (targetDir.isDirectory && (seedMarker.isFile || File(targetDir, env.triple).exists())) {
-            return null
+        val lockFp = standardLockFingerprint(project)
+        val seed = readSeedMarker(targetDir)
+        val warmOk = warmMatches(warmDir, warmKey, lockFp)
+        val hasArtifacts = File(targetDir, env.triple).exists()
+
+        if (seed != null && seed.hardlinked) {
+            if (seed.warmKey == warmKey && seed.lockFingerprint == lockFp && warmOk) {
+                // Fresh hard-linked target matching the current warm snapshot; keep it.
+                if (hasArtifacts) return null
+            } else {
+                // Shared inodes no longer match the current inputs: unlink this target
+                // before cargo can rebuild a dependency over shared warm files.
+                if (targetDir.exists()) targetDir.deleteRecursively()
+            }
+        } else if (targetDir.isDirectory && (seed != null || hasArtifacts)) {
+            if (warmOk && (seed == null || !seed.hardlinked)) {
+                // Migrate an older full-copy target (seeded or pre-seeding) to hard links.
+                targetDir.deleteRecursively()
+            } else {
+                return null
+            }
         }
-        val warmMarker = File(warmDir, STANDARD_WARM_MARKER)
-        if (!warmMarker.isFile || warmMarker.readText().trim() != warmKey) return null
+
+        if (!warmOk) return null
         if (targetDir.exists()) targetDir.deleteRecursively()
         targetDir.mkdirs()
         val copyStarted = System.currentTimeMillis()
@@ -517,25 +617,32 @@ object ProjectBuilder {
             copyTargetTree(
                 warmDir,
                 targetDir,
-                skipNames = setOf(STANDARD_WARM_MARKER, STANDARD_SEED_MARKER),
+                skipNames = setOf(
+                    STANDARD_WARM_MARKER,
+                    STANDARD_WARM_LOCK_MARKER,
+                    STANDARD_SEED_MARKER,
+                ),
+                hardlink = true,
             )
         } catch (t: Throwable) {
             targetDir.deleteRecursively()
             throw t
         }
         val copyMs = System.currentTimeMillis() - copyStarted
-        seedMarker.writeText(warmKey)
+        writeSeedMarker(targetDir, warmKey, lockFp, hardlinked = true)
         val pkg = cargoPackageName(project.dir) ?: project.name.replace('-', '_')
         val (cleanExit, cleanMs) = cleanCargoPackage(project.dir, env, pkg, runner)
-        val line = "standard cache: seeded ${mb(stats.bytes)} (${stats.files} files) from warm deps " +
-            "in $copyMs ms; cargo clean -p $pkg in $cleanMs ms (exit=$cleanExit)"
+        val line = "standard cache: seeded ${mb(stats.bytes)} (${stats.files} files, hardlinked) " +
+            "from warm deps in $copyMs ms; cargo clean -p $pkg in $cleanMs ms (exit=$cleanExit)"
         return StandardSeedResult(stats.files, stats.bytes, copyMs, cleanMs, cleanExit, line)
     }
 
     /**
      * After the first successful standard build, snapshot its private target into the
-     * shared warm dependency cache. The snapshot's root package is cleaned using cargo
-     * with CARGO_TARGET_DIR pointing at the snapshot, so only dependencies remain.
+     * shared warm dependency cache using hard links, then clean the root package in the
+     * snapshot with CARGO_TARGET_DIR pointed at the temporary snapshot. The project's
+     * target keeps its own root outputs and shares only dependency inodes with the warm
+     * cache. A warm cache built for a different dependency lock is left alone.
      */
     @Synchronized
     fun ensureStandardWarmCache(
@@ -545,8 +652,14 @@ object ProjectBuilder {
         warmKey: String,
         runner: ProcessRunner = SystemProcessRunner,
     ): StandardWarmResult? {
+        val lockFp = standardLockFingerprint(project)
         val warmMarker = File(warmDir, STANDARD_WARM_MARKER)
-        if (warmDir.isDirectory && warmMarker.isFile && warmMarker.readText().trim() == warmKey) {
+        val warmLockMarker = File(warmDir, STANDARD_WARM_LOCK_MARKER)
+        val existingKey = if (warmMarker.isFile) warmMarker.readText().trim() else null
+        val existingLock = if (warmLockMarker.isFile) warmLockMarker.readText().trim() else null
+        if (warmDir.isDirectory && existingKey == warmKey && existingLock != null) {
+            // Keep the first canonical lock's warm cache; projects with a different lock
+            // build in their own target dirs rather than invalidating this one.
             return null
         }
         val src = env.targetDir
@@ -561,7 +674,12 @@ object ProjectBuilder {
             val stats = copyTargetTree(
                 src,
                 tmp,
-                skipNames = setOf(STANDARD_SEED_MARKER, STANDARD_WARM_MARKER),
+                skipNames = setOf(
+                    STANDARD_SEED_MARKER,
+                    STANDARD_WARM_MARKER,
+                    STANDARD_WARM_LOCK_MARKER,
+                ),
+                hardlink = true,
             )
             val copyMs = System.currentTimeMillis() - copyStarted
             val pkg = cargoPackageName(project.dir) ?: project.name.replace('-', '_')
@@ -583,13 +701,18 @@ object ProjectBuilder {
                 )
             }
             File(tmp, STANDARD_WARM_MARKER).writeText(warmKey)
+            File(tmp, STANDARD_WARM_LOCK_MARKER).writeText(lockFp)
             if (warmDir.exists()) warmDir.deleteRecursively()
             if (!tmp.renameTo(warmDir)) {
                 tmp.deleteRecursively()
                 return null
             }
-            val line = "standard cache: saved ${mb(stats.bytes)} (${stats.files} files) of warm deps " +
-                "in $copyMs ms; cleaned package $pkg in $cleanMs ms"
+            // Dependencies in the project target are now hard-linked to the warm cache.
+            if (src.isDirectory) {
+                writeSeedMarker(src, warmKey, lockFp, hardlinked = true)
+            }
+            val line = "standard cache: saved ${mb(stats.bytes)} (${stats.files} files, hardlinked) " +
+                "of warm deps in $copyMs ms; cleaned package $pkg in $cleanMs ms"
             return StandardWarmResult(stats.files, stats.bytes, copyMs, cleanMs, cleanExit, line)
         } catch (t: Throwable) {
             runCatching { tmp.deleteRecursively() }

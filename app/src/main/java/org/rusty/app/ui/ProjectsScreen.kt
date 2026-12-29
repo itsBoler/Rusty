@@ -60,6 +60,7 @@ import org.rusty.app.StorageState
 import org.rusty.app.UiProbe
 import org.rusty.app.benchmark.ColdStartRecorder
 import org.rusty.app.compilation.BuildOptions
+import org.rusty.app.projects.BuildCache
 import org.rusty.app.projects.ProjectImporter
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.StandardPoc
@@ -769,7 +770,7 @@ private fun DeveloperCard(
                 Text("Build profile: ${if (releaseBuild) "release (--release)" else "debug"}")
             }
             TextButton(onClick = {
-                File(context.filesDir, "rusty/target").deleteRecursively()
+                BuildCache.clearAll(context.filesDir)
             }) { Text("Developer: clear build cache") }
             TextButton(onClick = onOpenValidation) { Text("Developer: Phase 2.5 validation") }
             TextButton(

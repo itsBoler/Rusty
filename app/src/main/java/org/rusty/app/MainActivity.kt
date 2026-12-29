@@ -133,11 +133,15 @@ class MainActivity : ComponentActivity() {
 
                             when (screen) {
                                 "validation" -> ValidationScreen(validation, onBack = { screen = "projects" })
-                                "diagnostics" -> DiagnosticsScreen(onBack = { screen = "projects" })
+                                "diagnostics" -> DiagnosticsScreen(
+                                    onBack = { screen = "projects" },
+                                    projects = projectManager,
+                                )
                                 "mcp" -> McpStatusScreen(onBack = { screen = "settings" })
                                 "settings" -> SettingsScreen(
                                     onBack = { screen = "projects" },
                                     onOpenMcp = { screen = "mcp" },
+                                    projects = projectManager,
                                 )
                                 "editor" -> {
                                     val project = editing

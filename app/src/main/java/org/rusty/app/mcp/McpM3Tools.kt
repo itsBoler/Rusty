@@ -65,7 +65,7 @@ class McpM3Tools(
         tool("get_last_exits", "Read previous process exits and uncaught exceptions.", emptyMap()),
         tool("get_toolchain_info", "Read installed toolchain/ABI/triple/size/presence.", emptyMap()),
         tool("get_settings", "Read-only app/MCP/build settings (never the token).", emptyMap()),
-        tool("clear_build_cache", "Start an asynchronous job that deletes the shared build cache.", emptyMap()),
+        tool("clear_build_cache", "Start an asynchronous job that deletes all build folders (shared, standard warm, project targets, analyzer/validation).", emptyMap()),
         tool(
             "warm_up",
             "Start an asynchronous shared graphics warm-up job (requires toolchain).",

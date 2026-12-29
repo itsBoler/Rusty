@@ -26,6 +26,7 @@ import org.rusty.app.benchmark.ColdStartRecorder
 import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.diagnostics.ResourceStats
 import org.rusty.app.graphics.GfxStatusStore
+import org.rusty.app.projects.BuildCache
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainManager
@@ -280,14 +281,11 @@ class McpBenchmarkRunner(
     }
 
     private suspend fun clearSharedCache(reason: String) {
-        val target = ProjectBuilder.targetDir(app)
-        val before = if (target.exists()) {
-            target.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        } else 0L
+        val before = BuildCache.breakdown(app).totalBytes
         val oldKey = ProjectBuilder.storedKey(app)
         val tc = toolchain()
         val derived = tc?.let { runCatching { ProjectBuilder.cacheKey(app, it) }.getOrNull() }
-        runInterruptible(Dispatchers.IO) { target.deleteRecursively() }
+        runInterruptible(Dispatchers.IO) { BuildCache.clearAll(app.filesDir) }
         DiagnosticsStore.appendCacheDecision(
             app,
             cleared = true,
@@ -295,7 +293,7 @@ class McpBenchmarkRunner(
             newKey = derived ?: oldKey ?: "none",
             reason = reason,
         )
-        appendInfo("Cleared shared build cache: $before bytes -> ${ProjectBuilder.cacheSizeBytes(app)} bytes")
+        appendInfo("Cleared all build folders: $before bytes -> ${BuildCache.cacheSizeBytes(app)} bytes")
         currentCoroutineContext().ensureActive()
     }
 

@@ -1,6 +1,7 @@
 package org.rusty.app.projects
 
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -434,12 +435,14 @@ class ProjectBuilderTest {
             parentFile?.mkdirs()
             writeText("INCREMENTAL")
         }
-        File(warm, ProjectBuilder.STANDARD_WARM_MARKER).writeText("warm-key")
         val project = standardProject(
             "seed_project",
             "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
             "pub extern \"C\" fn android_main() {}\n",
         )
+        File(warm, ProjectBuilder.STANDARD_WARM_MARKER).writeText("warm-key")
+        File(warm, ProjectBuilder.STANDARD_WARM_LOCK_MARKER)
+            .writeText(ProjectBuilder.standardLockFingerprint(project))
         val target = File(tmp.root, "seed-target")
         val env = standardEnv().copy(targetDir = target)
         val calls = mutableListOf<Triple<List<String>, Map<String, String>, File>>()
@@ -453,6 +456,13 @@ class ProjectBuilderTest {
         val seed = seeded!!
         assertTrue(File(target, "x86_64-linux-android/debug/deps/libdep.rlib").isFile)
         assertEquals("DEP", File(target, "x86_64-linux-android/debug/deps/libdep.rlib").readText())
+        assertTrue(
+            "seeded dependency should be a hard link to the warm cache file",
+            Files.isSameFile(
+                warmDep.toPath(),
+                File(target, "x86_64-linux-android/debug/deps/libdep.rlib").toPath(),
+            ),
+        )
         assertFalse(
             "incremental state must not be copied into another project",
             File(target, "x86_64-linux-android/debug/incremental").exists(),
@@ -494,7 +504,12 @@ class ProjectBuilderTest {
         val runner = ProcessRunner { _, _, _, _ -> error("cargo clean must not run without a valid warm cache") }
         assertNull(ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "key", runner))
         assertFalse(target.exists())
+        File(warm, ProjectBuilder.STANDARD_WARM_MARKER).writeText("key")
+        File(warm, ProjectBuilder.STANDARD_WARM_LOCK_MARKER).writeText("wrong-lock")
+        assertNull(ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "key", runner))
         File(warm, ProjectBuilder.STANDARD_WARM_MARKER).writeText("stale-key")
+        File(warm, ProjectBuilder.STANDARD_WARM_LOCK_MARKER)
+            .writeText(ProjectBuilder.standardLockFingerprint(project))
         assertNull(ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "key", runner))
     }
 
@@ -540,6 +555,17 @@ class ProjectBuilderTest {
         assertTrue("project target must stay intact", rootLib.isFile)
         assertTrue(dep.isFile)
         assertEquals("warm-key", File(warm, ProjectBuilder.STANDARD_WARM_MARKER).readText().trim())
+        assertEquals(
+            ProjectBuilder.standardLockFingerprint(project),
+            File(warm, ProjectBuilder.STANDARD_WARM_LOCK_MARKER).readText().trim(),
+        )
+        assertTrue(
+            "warm snapshot should hard-link dependencies to the project target",
+            Files.isSameFile(
+                dep.toPath(),
+                File(warm, "x86_64-linux-android/debug/deps/libdep.rlib").toPath(),
+            ),
+        )
         assertEquals(1, calls.size)
         assertTrue(calls.single().containsAll(listOf("clean", "-p", "app", "--target", "x86_64-linux-android")))
         assertTrue(warmResult.line.contains("saved"))
@@ -575,5 +601,84 @@ class ProjectBuilderTest {
         assertTrue(result!!.line.contains("warm snapshot failed"))
         assertFalse("failed snapshot must not be published", File(warm, ProjectBuilder.STANDARD_WARM_MARKER).exists())
         assertFalse(File(filesDir, "rusty/standard-warm.tmp").exists())
+    }
+
+    @Test
+    fun legacyFullCopySeedMigratesToHardLinkedWarmDeps() {
+        val filesDir = tmp.newFolder("legacy-seed")
+        val project = standardProject(
+            "legacy_project",
+            "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn android_main() {}\n",
+        )
+        val warm = ProjectBuilder.standardWarmDir(filesDir)
+        val warmDep = File(warm, "x86_64-linux-android/debug/deps/libdep.rlib").apply {
+            parentFile?.mkdirs()
+            writeText("DEP")
+        }
+        File(warm, ProjectBuilder.STANDARD_WARM_MARKER).writeText("warm-key")
+        File(warm, ProjectBuilder.STANDARD_WARM_LOCK_MARKER)
+            .writeText(ProjectBuilder.standardLockFingerprint(project))
+        val target = File(tmp.root, "legacy-target")
+        File(target, "x86_64-linux-android/debug/deps/libdep.rlib").apply {
+            parentFile?.mkdirs()
+            writeText("OLD-FULL-COPY")
+        }
+        File(target, "x86_64-linux-android/debug/old-extra.o").apply {
+            parentFile?.mkdirs()
+            writeText("OLD")
+        }
+        File(target, ProjectBuilder.STANDARD_SEED_MARKER).writeText("warm-key")
+        val env = standardEnv().copy(targetDir = target)
+        val runner = ProcessRunner { _, _, _, _ -> 0 }
+
+        val result = ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "warm-key", runner)
+        assertNotNull(result)
+        val seededDep = File(target, "x86_64-linux-android/debug/deps/libdep.rlib")
+        assertTrue(Files.isSameFile(warmDep.toPath(), seededDep.toPath()))
+        assertEquals("DEP", seededDep.readText())
+        assertFalse("old full-copy files must be removed by migration", File(target, "x86_64-linux-android/debug/old-extra.o").exists())
+        val marker = File(target, ProjectBuilder.STANDARD_SEED_MARKER).readText()
+        assertTrue(marker.contains("v2"))
+        assertTrue(marker.contains("link=1"))
+        assertTrue(result!!.line.contains("hardlinked"))
+    }
+
+    @Test
+    fun hardLinkedTargetIsDiscardedBeforeInputsChangeSoWarmCacheIsProtected() {
+        val filesDir = tmp.newFolder("protect-warm")
+        val project = standardProject(
+            "protect_project",
+            "[package]\nname = \"app\"\n[lib]\ncrate-type = [\"cdylib\"]\n",
+            "pub extern \"C\" fn android_main() {}\n",
+        )
+        val warm = ProjectBuilder.standardWarmDir(filesDir)
+        val warmDep = File(warm, "x86_64-linux-android/debug/deps/libdep.rlib").apply {
+            parentFile?.mkdirs()
+            writeText("WARM")
+        }
+        val oldLock = ProjectBuilder.standardLockFingerprint(project)
+        File(warm, ProjectBuilder.STANDARD_WARM_MARKER).writeText("warm-key")
+        File(warm, ProjectBuilder.STANDARD_WARM_LOCK_MARKER).writeText(oldLock)
+        val target = File(tmp.root, "protect-target")
+        val targetDep = File(target, "x86_64-linux-android/debug/deps/libdep.rlib")
+        targetDep.parentFile?.mkdirs()
+        Files.createLink(targetDep.toPath(), warmDep.toPath())
+        File(target, ProjectBuilder.STANDARD_SEED_MARKER).writeText(
+            "v2\nkey=warm-key\nlock=$oldLock\nlink=1\n",
+        )
+        // User changes the dependency lock: the hard-linked target no longer matches.
+        File(project.dir, "Cargo.lock").writeText(
+            "version = 4\n\n[[package]]\nname = \"extra\"\nversion = \"1.0.0\"\n" +
+                "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n" +
+                "checksum = \"deadbeef\"\n",
+        )
+        val env = standardEnv().copy(targetDir = target)
+        val runner = ProcessRunner { _, _, _, _ -> error("cargo clean must not run when warm cache is not reused") }
+
+        assertNull(ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "warm-key", runner))
+        assertFalse("stale shared target must be unlinked before cargo runs", target.exists())
+        assertTrue("warm cache file must survive", warmDep.isFile)
+        assertEquals("WARM", warmDep.readText())
     }
 }

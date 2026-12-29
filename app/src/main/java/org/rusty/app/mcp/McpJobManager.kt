@@ -24,6 +24,7 @@ import org.rusty.app.diagnostics.DiagnosticsStore
 import org.rusty.app.diagnostics.SlowBuild
 import org.rusty.app.exec.ExecutionController
 import org.rusty.app.exec.ExecutionState
+import org.rusty.app.projects.BuildCache
 import org.rusty.app.projects.CargoToml
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.projects.ProjectManager
@@ -840,14 +841,12 @@ class McpJobManager(
     }
 
     private suspend fun runClearCacheJob(jobId: String) {
-        val target = ProjectBuilder.targetDir(context)
-        val before = if (target.exists()) {
-            target.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        } else 0L
+        val beforeBreakdown = BuildCache.breakdown(context)
+        val before = beforeBreakdown.totalBytes
         val oldKey = ProjectBuilder.storedKey(context)
         val tc = toolchain()
         val derived = tc?.let { runCatching { ProjectBuilder.cacheKey(context, it) }.getOrNull() }
-        runInterruptible(Dispatchers.IO) { target.deleteRecursively() }
+        runInterruptible(Dispatchers.IO) { BuildCache.clearAll(context.filesDir) }
         DiagnosticsStore.appendCacheDecision(
             context,
             cleared = true,
@@ -855,8 +854,13 @@ class McpJobManager(
             newKey = derived ?: oldKey ?: "none",
             reason = "cleared by MCP",
         )
-        val after = ProjectBuilder.cacheSizeBytes(context)
-        appendJobLine(jobId, "info", "Cleared build cache: ${before} bytes -> ${after} bytes")
+        val after = BuildCache.cacheSizeBytes(context)
+        appendJobLine(
+            jobId,
+            "info",
+            "Cleared all build folders (shared, standard warm, project targets, analyzer/validation): " +
+                "$before bytes -> $after bytes",
+        )
         val extra = JSONObject()
             .put("clearedBytes", before)
             .put("storedKeyBefore", oldKey ?: JSONObject.NULL)

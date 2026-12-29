@@ -56,7 +56,8 @@ import org.rusty.app.diagnostics.ResourceStats
 import org.rusty.app.mcp.McpAuth
 import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.mcp.McpTokenStore
-import org.rusty.app.projects.ProjectBuilder
+import org.rusty.app.projects.BuildCache
+import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainManager
 import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUpState
@@ -67,7 +68,11 @@ import org.rusty.app.toolchain.WarmUpState
  * isolated to its own card so it never recomposes the whole screen.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenMcp: () -> Unit = {},
+    projects: ProjectManager? = null,
+) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -102,16 +107,22 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     val rustVersion = installedPair?.first?.rustVersion ?: "not installed"
     val stats by produceState<SettingsStats?>(null, refresh, installedPair?.first, state) {
         value = withContext(Dispatchers.IO) {
+            val projectList = projects?.list() ?: BuildCache.liveProjects(context)
+            if (!WarmUpState.running.value) {
+                runCatching { BuildCache.cleanOrphanProjectTargets(context.filesDir, projectList) }
+            }
+            val breakdown = BuildCache.breakdown(context.filesDir, projectList)
             SettingsStats(
                 toolchainBytes = installedPair?.second?.installedSizeBytes() ?: 0L,
-                cacheBytes = ProjectBuilder.cacheSizeBytes(context),
+                breakdown = breakdown,
                 freeBytes = StatFs(context.filesDir.absolutePath).availableBytes,
             )
         }
     }
     val sizesReady = stats != null
     val toolchainBytes = stats?.toolchainBytes ?: 0L
-    val cacheBytes = stats?.cacheBytes ?: 0L
+    val breakdown = stats?.breakdown
+    val cacheBytes = breakdown?.totalBytes ?: 0L
     val freeBytes = stats?.freeBytes ?: 0L
     val lowSpace = sizesReady && freeBytes < REQUIRED_FREE_BYTES
 
@@ -121,7 +132,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
 
     fun clearCache() {
         scope.launch {
-            withContext(Dispatchers.IO) { ProjectBuilder.targetDir(context).deleteRecursively() }
+            withContext(Dispatchers.IO) { BuildCache.clearAll(context.filesDir) }
             refreshAll()
         }
     }
@@ -145,7 +156,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
     confirm?.let { action ->
         val (title, body) = when (action) {
             "clear" -> "Clear build cache?" to
-                "Deletes the shared build cache (${humanBytes(cacheBytes)}). The next graphics build recompiles dependencies once."
+                "Deletes all build folders (${humanBytes(cacheBytes)}): shared graphics target, " +
+                "standard warm deps, private project targets, analyzer and validation targets. " +
+                "Cargo registries are kept for offline builds; the next build recompiles dependencies once."
             "remove" -> "Remove toolchain?" to
                 "Deletes the installed Rust toolchain (${humanBytes(toolchainBytes)}). You will need to download it again (~470 MB)."
             "rotate" -> "Rotate MCP token?" to
@@ -391,7 +404,31 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         )
                     }
                     RustyInfoRow("Toolchain size", if (sizesReady) humanBytes(toolchainBytes) else "calculating…")
-                    RustyInfoRow("Build cache", if (sizesReady) humanBytes(cacheBytes) else "calculating…")
+                    RustyInfoRow("Build cache (all folders)", if (sizesReady) humanBytes(cacheBytes) else "calculating…")
+                    if (breakdown != null) {
+                        RustyInfoRow("  Shared graphics target", humanBytes(breakdown.sharedBytes))
+                        RustyInfoRow("  Standard warm deps", humanBytes(breakdown.standardWarmBytes))
+                        val liveCount = breakdown.projectTargets.count { !it.orphan }
+                        val orphanCount = breakdown.projectTargets.count { it.orphan }
+                        val targetLabel = buildString {
+                            append("  Project targets ($liveCount live")
+                            if (orphanCount > 0) append(", $orphanCount orphan")
+                            append(")")
+                        }
+                        RustyInfoRow(targetLabel, humanBytes(breakdown.projectTargetsBytes))
+                        if (breakdown.analyzerBytes > 0) {
+                            RustyInfoRow("  Analyzer target", humanBytes(breakdown.analyzerBytes))
+                        }
+                        if (breakdown.validationTargetBytes > 0) {
+                            RustyInfoRow("  Validation target", humanBytes(breakdown.validationTargetBytes))
+                        }
+                        if (breakdown.cargoHomeBytes > 0) {
+                            RustyInfoRow("Cargo registry (kept offline)", humanBytes(breakdown.cargoHomeBytes))
+                        }
+                        if (breakdown.validationCargoBytes > 0) {
+                            RustyInfoRow("Validation cargo registry", humanBytes(breakdown.validationCargoBytes))
+                        }
+                    }
                     RustyInfoRow("Free space", if (sizesReady) humanBytes(freeBytes) else "calculating…")
                     if (lowSpace) {
                         Text(
@@ -444,7 +481,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                     }
                     Text(
                         "Import installs a .zip bundle offline (manifest/layout verified). Reinstall downloads the bundle. " +
-                            "Clearing the cache keeps the pinned dependency lock.",
+                            "Clearing all build folders keeps the pinned dependency lock and Cargo registry for offline rebuilds.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -496,7 +533,7 @@ private fun ResourceStatsCard(context: android.content.Context) {
 
 private data class SettingsStats(
     val toolchainBytes: Long,
-    val cacheBytes: Long,
+    val breakdown: BuildCache.Breakdown,
     val freeBytes: Long,
 )
 

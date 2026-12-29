@@ -9,6 +9,7 @@ import org.json.JSONObject
 import org.rusty.app.BuildConfig
 import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.mcp.McpRuntime
+import org.rusty.app.projects.BuildCache
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainManager
@@ -51,21 +52,58 @@ object AppDiagnostics {
         return "%.1f %s".format(v, units[i])
     }
 
-    private fun cacheValues(context: Context): JSONObject {
+    private fun breakdownJson(b: BuildCache.Breakdown): JSONObject {
+        val targets = JSONArray()
+        b.projectTargets.forEach { t ->
+            targets.put(
+                JSONObject()
+                    .put("id", t.id)
+                    .put("project", t.projectName ?: JSONObject.NULL)
+                    .put("path", t.projectPath ?: JSONObject.NULL)
+                    .put("orphan", t.orphan)
+                    .put("bytes", t.bytes)
+                    .put("sizeText", humanBytes(t.bytes)),
+            )
+        }
+        return JSONObject()
+            .put("totalBytes", b.totalBytes)
+            .put("totalText", humanBytes(b.totalBytes))
+            .put("sharedGraphicsBytes", b.sharedBytes)
+            .put("sharedGraphicsText", humanBytes(b.sharedBytes))
+            .put("standardWarmBytes", b.standardWarmBytes)
+            .put("standardWarmText", humanBytes(b.standardWarmBytes))
+            .put("projectTargetsBytes", b.projectTargetsBytes)
+            .put("projectTargetsText", humanBytes(b.projectTargetsBytes))
+            .put("analyzerTargetBytes", b.analyzerBytes)
+            .put("analyzerTargetText", humanBytes(b.analyzerBytes))
+            .put("validationTargetBytes", b.validationTargetBytes)
+            .put("validationTargetText", humanBytes(b.validationTargetBytes))
+            .put("cargoRegistryBytes", b.cargoHomeBytes)
+            .put("cargoRegistryText", humanBytes(b.cargoHomeBytes))
+            .put("validationCargoBytes", b.validationCargoBytes)
+            .put("validationCargoText", humanBytes(b.validationCargoBytes))
+            .put("projectTargets", targets)
+    }
+
+    private fun cacheValues(
+        context: Context,
+        breakdown: BuildCache.Breakdown = BuildCache.breakdown(context),
+    ): JSONObject {
         val installed = toolchainState(context).installed
         val out = JSONObject()
+        val size = breakdown.totalBytes
+        out.put("storageBreakdown", breakdownJson(breakdown))
         if (installed == null) {
             out.put("rustcVersion", "not installed")
             out.put("cacheKeyDerived", "n/a")
             out.put("cacheKeyStored", "(none)")
             out.put("warmUpPending", false)
-            out.put("cacheSizeBytes", 0L)
-            out.put("cacheSizeText", humanBytes(0L))
+            out.put("cacheSizeBytes", size)
+            out.put("cacheSizeText", humanBytes(size))
         } else {
             val derived = ProjectBuilder.cacheKey(context, installed)
             val stored = ProjectBuilder.storedKey(context) ?: "(none)"
             val pending = ProjectBuilder.needsWarmUp(context, installed)
-            val size = ProjectBuilder.cacheSizeBytes(context)
             out.put("rustcVersion", installed.rustVersion)
             out.put("cacheKeyDerived", derived)
             out.put("cacheKeyStored", stored)
@@ -154,7 +192,8 @@ object AppDiagnostics {
 
     fun diagnosticsScreen(context: Context): JSONObject {
         val tc = toolchainState(context)
-        val cache = cacheValues(context)
+        val breakdown = BuildCache.breakdown(context)
+        val cache = cacheValues(context, breakdown)
         return JSONObject()
             .put("appVersion", BuildConfig.VERSION_NAME)
             .put("androidAbi", tc.androidAbi ?: JSONObject.NULL)
@@ -165,7 +204,8 @@ object AppDiagnostics {
             .put("warmUpPending", cache.getBoolean("warmUpPending"))
             .put("cacheSizeBytes", cache.getLong("cacheSizeBytes"))
             .put("cacheSizeText", cache.getString("cacheSizeText"))
-            .put("cacheDirRelative", "rusty/target")
+            .put("storageBreakdown", breakdownJson(breakdown))
+            .put("cacheDirRelative", "rusty/target + rusty/standard-warm + rusty/project-target")
             .put("dependencyLockRelative", "rusty/graphics.lock")
             .put("cacheDecisions", cacheDecisionsJson(context))
             .put("lastWarmUp", lastWarmUpJson(context))
@@ -179,13 +219,15 @@ object AppDiagnostics {
     }
 
     fun cacheStatus(context: Context): JSONObject {
-        val cache = cacheValues(context)
+        val breakdown = BuildCache.breakdown(context)
+        val cache = cacheValues(context, breakdown)
         return JSONObject()
             .put("cacheKeyDerived", cache.getString("cacheKeyDerived"))
             .put("cacheKeyStored", cache.getString("cacheKeyStored"))
             .put("warmUpPending", cache.getBoolean("warmUpPending"))
             .put("cacheSizeBytes", cache.getLong("cacheSizeBytes"))
             .put("cacheSizeText", cache.getString("cacheSizeText"))
+            .put("storageBreakdown", breakdownJson(breakdown))
             .put("warmUpRunning", WarmUpState.running.value)
             .put("warmUpFailed", WarmUpState.failed.value)
             .put(
@@ -234,7 +276,8 @@ object AppDiagnostics {
         val freeBytes = runCatching {
             StatFs(context.filesDir.absolutePath).availableBytes
         }.getOrDefault(0L)
-        val cacheBytes = ProjectBuilder.cacheSizeBytes(context)
+        val breakdown = BuildCache.breakdown(context)
+        val cacheBytes = breakdown.totalBytes
         return JSONObject()
             .put("appVersion", BuildConfig.VERSION_NAME)
             .put("androidAbi", tc.androidAbi ?: JSONObject.NULL)
@@ -251,6 +294,7 @@ object AppDiagnostics {
             .put("rustVersion", tc.installed?.rustVersion ?: "not installed")
             .put("cacheSizeBytes", cacheBytes)
             .put("cacheSizeText", humanBytes(cacheBytes))
+            .put("storageBreakdown", breakdownJson(breakdown))
             .put("freeSpaceBytes", freeBytes)
             .put("freeSpaceText", humanBytes(freeBytes))
             .put("buildJobs", BuildOptions.jobs)
