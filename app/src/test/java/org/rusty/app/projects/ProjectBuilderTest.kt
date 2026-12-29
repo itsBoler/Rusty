@@ -450,6 +450,7 @@ class ProjectBuilderTest {
 
         val seeded = ProjectBuilder.seedStandardTargetIfNeeded(project, env, warm, "warm-key", runner)
         assertNotNull(seeded)
+        val seed = seeded!!
         assertTrue(File(target, "x86_64-linux-android/debug/deps/libdep.rlib").isFile)
         assertEquals("DEP", File(target, "x86_64-linux-android/debug/deps/libdep.rlib").readText())
         assertFalse(
@@ -463,10 +464,10 @@ class ProjectBuilderTest {
         assertTrue(argv.containsAll(listOf("clean", "-p", "app", "--target", "x86_64-linux-android")))
         assertEquals(target.absolutePath, envMap["CARGO_TARGET_DIR"])
         assertEquals(project.dir, cwd)
-        assertTrue(seeded!!.line.contains("seeded"))
-        assertTrue(seeded.line.contains("cargo clean -p app"))
-        assertEquals(1, seeded.files)
-        assertEquals(warmDep.length(), seeded.bytes)
+        assertTrue(seed.line.contains("seeded"))
+        assertTrue(seed.line.contains("cargo clean -p app"))
+        assertEquals(1, seed.files)
+        assertEquals(warmDep.length(), seed.bytes)
 
         assertNull(
             "an existing seeded target must not be overwritten on later builds",
@@ -531,6 +532,7 @@ class ProjectBuilderTest {
 
         val saved = ProjectBuilder.ensureStandardWarmCache(project, env, warm, "warm-key", runner)
         assertNotNull(saved)
+        val warmResult = saved!!
         assertTrue(File(warm, "x86_64-linux-android/debug/deps/libdep.rlib").isFile)
         assertFalse("root package must be cleaned from warm cache", File(warm, "x86_64-linux-android/debug/libapp.so").exists())
         assertFalse(File(warm, "x86_64-linux-android/debug/incremental").exists())
@@ -540,10 +542,10 @@ class ProjectBuilderTest {
         assertEquals("warm-key", File(warm, ProjectBuilder.STANDARD_WARM_MARKER).readText().trim())
         assertEquals(1, calls.size)
         assertTrue(calls.single().containsAll(listOf("clean", "-p", "app", "--target", "x86_64-linux-android")))
-        assertTrue(saved!!.line.contains("saved"))
-        assertTrue(saved.line.contains("cleaned package app"))
-        assertEquals(2, saved.files)
-        assertEquals(rootLib.length() + dep.length(), saved.bytes)
+        assertTrue(warmResult.line.contains("saved"))
+        assertTrue(warmResult.line.contains("cleaned package app"))
+        assertEquals(2, warmResult.files)
+        assertEquals(rootLib.length() + dep.length(), warmResult.bytes)
 
         assertNull(
             "matching warm cache must not be re-snapshotted",
