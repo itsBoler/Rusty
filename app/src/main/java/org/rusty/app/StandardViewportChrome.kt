@@ -1,12 +1,14 @@
 package org.rusty.app
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -61,7 +63,11 @@ internal class StandardViewportChrome(
     private val onStop: () -> Unit,
     private val onRestart: () -> Unit,
 ) {
-    private data class Panel(val view: View, val params: WindowManager.LayoutParams)
+    private data class Panel(
+        val view: View,
+        val params: WindowManager.LayoutParams,
+        val dialog: Dialog? = null,
+    )
 
     private var state: StandardViewportState = initialState.normalized()
     private var geometry: StandardEditorGeometry = initialGeometry
@@ -494,9 +500,10 @@ internal class StandardViewportChrome(
     private fun updateOverlays() {
         if (!attached || destroyed) return
         val fullscreen = state.mode == "fullscreen"
-        ensureBorders(!fullscreen)
-        ensureHeader(!fullscreen)
-        ensureHandles(!fullscreen && !state.maximized && !state.minimized)
+        val chrome = !menuOpen
+        ensureBorders(!fullscreen && chrome)
+        ensureHeader(!fullscreen && chrome)
+        ensureHandles(!fullscreen && !state.maximized && !state.minimized && chrome)
         ensureButton()
         positionBorders()
         positionHeader()
@@ -540,11 +547,62 @@ internal class StandardViewportChrome(
         return Panel(view, params).also { panels.add(it) }
     }
 
+    private fun dialogParams(
+        width: Int,
+        height: Int,
+        x: Int,
+        y: Int,
+        touchable: Boolean,
+    ): WindowManager.LayoutParams {
+        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        return WindowManager.LayoutParams(
+            width,
+            height,
+            WindowManager.LayoutParams.TYPE_APPLICATION,
+            flags,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+        }
+    }
+
+    private fun addDialogPanel(content: View, params: WindowManager.LayoutParams): Panel {
+        val dialog = Dialog(activity, R.style.Theme_Rusty_OverlayDialog)
+        val win = dialog.window
+            ?: return addPanel(content, panelParams(params.width, params.height, params.x, params.y, true))
+        win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        win.addFlags(
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        )
+        runCatching { WindowCompat.setDecorFitsSystemWindows(win, false) }
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.setContentView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        runCatching { win.setAttributes(params) }
+        dialog.show()
+        runCatching { win.setAttributes(params) }
+        runCatching { win.windowManager.updateViewLayout(win.decorView, params) }
+        content.post { writeProbe() }
+        return Panel(content, params, dialog).also { panels.add(it) }
+    }
+
     private fun removePanel(panel: Panel?) {
         if (panel == null) return
         panels.remove(panel)
         handles.values.remove(panel)
-        runCatching { windowManager?.removeViewImmediate(panel.view) }
+        if (panel.dialog != null) {
+            runCatching { panel.dialog.dismiss() }
+        } else {
+            runCatching { windowManager?.removeViewImmediate(panel.view) }
+        }
     }
 
     private fun updatePanel(panel: Panel, x: Int, y: Int, width: Int, height: Int) {
@@ -554,14 +612,23 @@ internal class StandardViewportChrome(
         p.y = y
         p.width = width
         p.height = height
-        val wm = windowManager
-        if (wm != null) {
-            try {
-                wm.updateViewLayout(panel.view, p)
-            } catch (t: Throwable) {
-                Log.w(TAG, "updateViewLayout failed for panel; retrying after attach", t)
-                panel.view.post {
-                    if (!destroyed) runCatching { windowManager?.updateViewLayout(panel.view, panel.params) }
+        val dialog = panel.dialog
+        if (dialog != null) {
+            val win = dialog.window
+            if (win != null) {
+                runCatching { win.setAttributes(p) }
+                runCatching { win.windowManager.updateViewLayout(win.decorView, p) }
+            }
+        } else {
+            val wm = windowManager
+            if (wm != null) {
+                try {
+                    wm.updateViewLayout(panel.view, p)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "updateViewLayout failed for panel; retrying after attach", t)
+                    panel.view.post {
+                        if (!destroyed) runCatching { windowManager?.updateViewLayout(panel.view, panel.params) }
+                    }
                 }
             }
         }
@@ -949,14 +1016,14 @@ internal class StandardViewportChrome(
             containerH,
         )
         val (containerX, containerY) = containerOrigin()
-        val params = panelParams(
+        val params = dialogParams(
             size,
             size,
             containerX + bx.roundToInt(),
             containerY + by.roundToInt(),
             touchable = true,
         )
-        val panel = addPanel(button, params)
+        val panel = addDialogPanel(button, params)
         buttonPanel = panel
         buttonView = button
     }
@@ -1162,14 +1229,14 @@ internal class StandardViewportChrome(
                 menu,
                 FrameLayout.LayoutParams(menuWidth, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
-            val params = panelParams(
+            val params = dialogParams(
                 containerW.roundToInt().coerceAtLeast(1),
                 containerH.roundToInt().coerceAtLeast(1),
                 containerX,
                 containerY,
                 touchable = true,
             )
-            val panel = addPanel(root, params)
+            val panel = addDialogPanel(root, params)
             scrimPanel = panel
             menuView = menu
         }
