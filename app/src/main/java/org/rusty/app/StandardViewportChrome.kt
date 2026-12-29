@@ -459,9 +459,10 @@ internal class StandardViewportChrome(
     }
 
     private fun overlaysLaidOut(): Boolean {
-        val headerOk = state.mode == "fullscreen" ||
+        val chromeHidden = menuOpen
+        val headerOk = state.mode == "fullscreen" || chromeHidden ||
             (headerPanel?.view?.isLaidOut == true && (headerPanel?.view?.width ?: 0) > 0)
-        val handlesOk = state.mode == "fullscreen" || state.maximized || state.minimized ||
+        val handlesOk = state.mode == "fullscreen" || state.maximized || state.minimized || chromeHidden ||
             (handles.size == 8 && handles.values.all { it.view.isLaidOut && it.view.width > 0 })
         val buttonOk = buttonPanel?.view?.isLaidOut == true && (buttonPanel?.view?.width ?: 0) > 0
         return headerOk && handlesOk && buttonOk
