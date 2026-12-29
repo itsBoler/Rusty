@@ -535,7 +535,7 @@ class ProjectBuilderTest {
         assertFalse("root package must be cleaned from warm cache", File(warm, "x86_64-linux-android/debug/libapp.so").exists())
         assertFalse(File(warm, "x86_64-linux-android/debug/incremental").exists())
         assertFalse(File(warm, ProjectBuilder.STANDARD_SEED_MARKER).exists())
-        assertTrue(rootLib.isFile, "project target must stay intact")
+        assertTrue("project target must stay intact", rootLib.isFile)
         assertTrue(dep.isFile)
         assertEquals("warm-key", File(warm, ProjectBuilder.STANDARD_WARM_MARKER).readText().trim())
         assertEquals(1, calls.size)
