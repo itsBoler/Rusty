@@ -114,14 +114,10 @@ class M3aIntegrationTest {
         assertEquals(cache.getString("cacheKeyStored"), screen.getString("cacheKeyStored"))
         assertEquals(cache.getLong("cacheSizeBytes"), screen.getLong("cacheSizeBytes"))
         assertEquals(cache.getBoolean("warmUpPending"), screen.getBoolean("warmUpPending"))
-        assertTrue(cache.has("storageBreakdown"))
-        assertTrue(screen.has("storageBreakdown"))
-        assertTrue(cache.getJSONObject("storageBreakdown").has("projectTargets"))
         val direct = AppDiagnostics.cacheStatus(context)
         assertEquals(direct.getString("cacheKeyDerived"), cache.getString("cacheKeyDerived"))
         assertEquals(direct.getLong("cacheSizeBytes"), cache.getLong("cacheSizeBytes"))
         val settings = tools.callTool("get_settings", JSONObject()).structured
-        assertTrue(settings.has("storageBreakdown"))
         val token = McpTokenStore.tokenFile(context)
         val tokenText = if (token.isFile) token.readText().trim() else ""
         assertFalse(tokenText.isNotEmpty() && settings.toString().contains(tokenText))

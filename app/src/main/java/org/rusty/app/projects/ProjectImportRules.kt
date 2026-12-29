@@ -48,189 +48,30 @@ object ProjectImportRules {
         return false
     }
 
-    private data class DepSpec(val name: String, val features: MutableSet<String> = LinkedHashSet())
-
-    data class StandardProjectProblem(val file: String, val message: String)
-
-    private fun stripTomlComment(line: String): String {
-        var quote: Char? = null
-        var escaped = false
-        for (i in line.indices) {
-            val c = line[i]
-            if (escaped) {
-                escaped = false
-                continue
-            }
-            if (quote != null) {
-                if (c == '\\' && quote == '"') escaped = true
-                else if (c == quote) quote = null
-            } else {
-                when (c) {
-                    '"', '\'' -> quote = c
-                    '#' -> return line.substring(0, i)
-                }
-            }
-        }
-        return line
-    }
-
-    private fun dependencyFromTableHeader(table: String): String? {
-        for (kind in listOf("dependencies", "dev-dependencies", "build-dependencies")) {
-            val start = when {
-                table.startsWith("$kind.") -> kind.length + 1
-                else -> {
-                    val marker = ".$kind."
-                    val idx = table.indexOf(marker)
-                    if (idx < 0) continue
-                    idx + marker.length
-                }
-            }
-            val rest = table.substring(start)
-            if (rest.isNotEmpty() && !rest.contains('.')) return rest.trim('"', '\'')
-        }
-        return null
-    }
-
-    private fun isDependencyTable(table: String): Boolean {
-        if (table.isEmpty()) return false
-        val kinds = listOf("dependencies", "dev-dependencies", "build-dependencies")
-        for (kind in kinds) {
-            if (table == kind) return true
-            if (table.startsWith("$kind.")) return true
-            if (table.endsWith(".$kind")) return true
-            if (table.contains(".$kind.")) return true
-        }
-        return false
-    }
-
-    private fun parseQuotedValues(text: String): List<String> =
-        Regex("\"([^\"]*)\"|'([^']*)'").findAll(text).mapNotNull { m ->
-            m.groupValues[1].ifEmpty { m.groupValues[2] }
-        }.toList()
-
-    private fun parseInlineFeatures(value: String): List<String> {
-        val group = Regex("features\\s*=\\s*\\[([^\\]]*)\\]").find(value)
-            ?.groupValues?.get(1) ?: return emptyList()
-        return parseQuotedValues(group)
-    }
-
-    private fun parseDependencies(cargoToml: String): List<DepSpec> {
-        val deps = ArrayList<DepSpec>()
-        var table = ""
-        var tableDep: String? = null
-        var currentTableDep: DepSpec? = null
-        fun addDep(key: String, value: String): DepSpec {
-            val packageName = Regex("(?:^|[,{\\s])package\\s*=\\s*\"([^\"]+)\"")
-                .find(value)?.groupValues?.get(1)
-            val spec = DepSpec(packageName ?: key)
-            spec.features.addAll(parseInlineFeatures(value))
-            deps.add(spec)
-            return spec
-        }
-        for (raw in cargoToml.lines()) {
-            val line = stripTomlComment(raw).trim()
-            if (line.isEmpty()) continue
-            if (line.startsWith("[") && line.endsWith("]")) {
-                table = line.substring(1, line.length - 1).trim()
-                tableDep = dependencyFromTableHeader(table)
-                currentTableDep = tableDep?.let { addDep(it, "") }
-                continue
-            }
-            if (tableDep != null) {
-                val key = line.substringBefore('=').trim().trim('"', '\'')
-                val value = line.substringAfter('=', "")
-                if (key == "features") {
-                    currentTableDep?.features?.addAll(parseQuotedValues(value))
-                } else if (key == "package") {
-                    val pkg = parseQuotedValues(value).firstOrNull()
-                    if (pkg != null && currentTableDep != null) {
-                        val idx = deps.indexOf(currentTableDep)
-                        if (idx >= 0) deps[idx] = DepSpec(pkg, currentTableDep.features)
-                        currentTableDep = deps.getOrNull(idx)
-                    }
-                }
-                continue
-            }
-            if (!isDependencyTable(table)) continue
-            val eq = line.indexOf('=')
-            if (eq <= 0) continue
-            val key = line.substring(0, eq).trim().substringBefore('.').trim().trim('"', '\'')
-            if (key.isEmpty()) continue
-            addDep(key, line.substring(eq + 1))
-        }
-        return deps
-    }
-
     fun detectKind(cargoToml: String): ProjectManager.Kind {
-        val deps = parseDependencies(cargoToml)
-        val names = deps.map { it.name }.toSet()
-        val hasWinit = "winit" in names
-        val hasRusty = names.any { it == "rusty" || it == "rusty-wrapper" || it == "rusty-abi" }
-        if (hasWinit && !hasRusty) return ProjectManager.Kind.Standard
-        if (deps.any { it.name == "rusty" && "wgpu" in it.features }) {
-            return ProjectManager.Kind.Graphics
+        var section = ""
+        var inRustyTable = false
+        for (raw in cargoToml.lines()) {
+            val line = raw.trim()
+            if (line.startsWith("[") && line.endsWith("]")) {
+                section = line
+                inRustyTable = line == "[dependencies.rusty]"
+                continue
+            }
+            if (line.isEmpty() || line.startsWith("#")) continue
+            if (section == "[dependencies]") {
+                val key = line.substringBefore('=').trim().trim('"', '\'')
+                if (key == "rusty" && line.contains("wgpu")) {
+                    val features = Regex("features\\s*=\\s*\\[([^\\]]*)\\]")
+                        .find(line)?.groupValues?.get(1).orEmpty()
+                    if (features.contains("wgpu")) return ProjectManager.Kind.Graphics
+                }
+            } else if (inRustyTable && line.startsWith("features")) {
+                val features = Regex("\\[([^\\]]*)\\]").find(line)?.groupValues?.get(1).orEmpty()
+                if (features.contains("wgpu")) return ProjectManager.Kind.Graphics
+            }
         }
         return ProjectManager.Kind.Terminal
-    }
-
-    private fun hasCdylibCrateType(cargoToml: String): Boolean {
-        var inLib = false
-        val libBody = StringBuilder()
-        for (raw in cargoToml.lines()) {
-            val line = stripTomlComment(raw).trim()
-            if (line.startsWith("[") && line.endsWith("]")) {
-                inLib = line == "[lib]"
-                continue
-            }
-            if (inLib) libBody.append(line).append('\n')
-        }
-        val body = libBody.toString()
-        Regex("(?s)crate-type\\s*=\\s*\\[([^\\]]*)\\]").find(body)?.let { match ->
-            if (parseQuotedValues(match.groupValues[1]).contains("cdylib")) return true
-        }
-        Regex("crate-type\\s*=\\s*\"([^\"]+)\"").find(body)?.let { match ->
-            if (match.groupValues[1] == "cdylib") return true
-        }
-        return false
-    }
-
-    /** Missing pieces that make a standard winit project unbuildable. */
-    fun standardProjectProblems(projectDir: File): List<StandardProjectProblem> {
-        val problems = ArrayList<StandardProjectProblem>()
-        val manifest = File(projectDir, "Cargo.toml")
-        if (!manifest.isFile) {
-            problems.add(StandardProjectProblem("Cargo.toml", "Standard project is missing Cargo.toml (cdylib)"))
-        } else {
-            val text = runCatching { manifest.readText() }.getOrDefault("")
-            if (!hasCdylibCrateType(text)) {
-                problems.add(
-                    StandardProjectProblem(
-                        "Cargo.toml",
-                        "Standard project is missing cdylib: add [lib] crate-type = [\"cdylib\"] to Cargo.toml",
-                    ),
-                )
-            }
-        }
-        val lib = File(projectDir, "src/lib.rs")
-        if (!lib.isFile) {
-            problems.add(
-                StandardProjectProblem(
-                    "src/lib.rs",
-                    "Standard project is missing android_main: src/lib.rs does not exist",
-                ),
-            )
-        } else {
-            val text = runCatching { lib.readText() }.getOrDefault("")
-            if (!Regex("\\bfn\\s+android_main\\b").containsMatchIn(text)) {
-                problems.add(
-                    StandardProjectProblem(
-                        "src/lib.rs",
-                        "Standard project is missing android_main in src/lib.rs",
-                    ),
-                )
-            }
-        }
-        return problems
     }
 
     fun validateManifest(
@@ -351,28 +192,26 @@ object ProjectImportRules {
                 target.parentFile?.mkdirs()
                 AtomicFiles.writeText(target, content)
             }
-            if (kind != ProjectManager.Kind.Standard) {
-                AtomicFiles.writeText(File(dir, "Cargo.toml"), ensureRustyLayout(cargoToml))
-                val libFile = File(dir, "src/lib.rs")
-                val hasRustyLib = libFile.isFile && runCatching {
-                    val text = libFile.readText()
-                    text.contains("rusty_entry") || text.contains("rusty_graphics_program")
-                }.getOrDefault(false)
-                if (!hasRustyLib) {
-                    if (libFile.isFile) {
-                        warnings.add("Replaced src/lib.rs with the Rusty wrapper (src/main.rs is the entry).")
-                    }
-                    libFile.parentFile?.mkdirs()
-                    AtomicFiles.writeText(
-                        libFile,
-                        if (kind == ProjectManager.Kind.Graphics) ProjectManager.GRAPHICS_WRAPPER else ProjectManager.WRAPPER,
-                    )
+            AtomicFiles.writeText(File(dir, "Cargo.toml"), ensureRustyLayout(cargoToml))
+            val libFile = File(dir, "src/lib.rs")
+            val hasRustyLib = libFile.isFile && runCatching {
+                val text = libFile.readText()
+                text.contains("rusty_entry") || text.contains("rusty_graphics_program")
+            }.getOrDefault(false)
+            if (!hasRustyLib) {
+                if (libFile.isFile) {
+                    warnings.add("Replaced src/lib.rs with the Rusty wrapper (src/main.rs is the entry).")
                 }
+                libFile.parentFile?.mkdirs()
                 AtomicFiles.writeText(
-                    File(dir, ProjectManager.KIND_FILE),
-                    if (kind == ProjectManager.Kind.Graphics) "graphics" else "terminal",
+                    libFile,
+                    if (kind == ProjectManager.Kind.Graphics) ProjectManager.GRAPHICS_WRAPPER else ProjectManager.WRAPPER,
                 )
             }
+            AtomicFiles.writeText(
+                File(dir, ProjectManager.KIND_FILE),
+                if (kind == ProjectManager.Kind.Graphics) "graphics" else "terminal",
+            )
             return ProjectManager.Project(name, dir)
         } catch (e: Exception) {
             dir.deleteRecursively()

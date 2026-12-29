@@ -14,8 +14,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Keep the opt-in localhost MCP server reachable while the screen is off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Kill the dedicated :gfxna process before relaunching a standard winit program. -->
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <application
         android:name="org.rusty.app.RustyApp"
@@ -38,29 +36,9 @@
         </activity>
 
         <activity
-            android:name="org.rusty.app.StandardGraphicsActivity"
-            android:process=":gfxna"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard"
-            android:exported="false"
-            android:theme="@style/Theme.Rusty.StandardViewport">
-            <meta-data
-                android:name="android.app.lib_name"
-                android:value="rusty_trampoline" />
-        </activity>
-
-        <activity
             android:name="org.rusty.app.GraphicsActivity"
             android:process=":gfx"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:exported="false" />
-
-        <receiver
-            android:name="org.rusty.app.StandardGfxnaControlReceiver"
-            android:process=":gfxna"
-            android:exported="false" />
-
-        <receiver
-            android:name="org.rusty.app.StandardRunCommandReceiver"
             android:exported="false" />
 
         <service

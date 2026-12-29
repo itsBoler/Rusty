@@ -50,39 +50,6 @@ class ProjectManagerTest {
         assertFalse(p.dir.exists())
     }
 
-
-    @Test
-    fun deleteRemovesPrivateTargetAndStandardWorkDir() {
-        val filesDir = tmp.newFolder("cache-files")
-        val projectsDir = File(tmp.root, "cached-projects").apply { mkdirs() }
-        val manager = ProjectManager(projectsDir, filesDir)
-        val dir = File(projectsDir, "std_project").apply { mkdirs() }
-        File(dir, "src").mkdirs()
-        File(dir, "Cargo.toml").writeText(
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n" +
-                "[lib]\ncrate-type = [\"cdylib\"]\n[dependencies]\nwinit = \"0.30\"\n",
-        )
-        File(dir, "src/lib.rs").writeText("pub extern \"C\" fn android_main() {}\n")
-        val project = ProjectManager.Project("std_project", dir)
-        val target = ProjectBuilder.privateTargetDir(filesDir, project)!!
-        File(target, "aarch64-linux-android/debug/libapp.so").apply {
-            parentFile?.mkdirs()
-            writeText("SO")
-        }
-        val workDir = BuildCache.standardWorkDir(filesDir, project)
-        File(workDir, "output.log").apply { parentFile?.mkdirs(); writeText("log") }
-        val shared = File(BuildCache.sharedTargetDir(filesDir), "shared.rlib").apply {
-            parentFile?.mkdirs()
-            writeText("SHARED")
-        }
-
-        manager.delete(project)
-
-        assertFalse(dir.exists())
-        assertFalse("private target must be deleted with the project", target.exists())
-        assertFalse("standard run work dir must be deleted with the project", workDir.exists())
-        assertTrue("shared graphics cache must be preserved", shared.isFile)
-    }
     @Test
     fun duplicateRejected() {
         val m = manager()
@@ -191,35 +158,6 @@ class ProjectManagerTest {
         project.libRs.writeText("// my own custom wrapper\n")
         ProjectManager.ensureWrapper(project)
         assertEquals("// my own custom wrapper\n", project.libRs.readText())
-    }
-
-    @Test
-    fun standardProjectKindIsDetectedFromCargoTomlWithoutAMarker() {
-        val dir = File(tmp.root, "standard").apply { mkdirs() }
-        File(dir, "src").mkdirs()
-        File(dir, "Cargo.toml").writeText(
-            "[package]\nname = \"standard\"\n[dependencies]\nwinit = \"0.30\"\n",
-        )
-        File(dir, "src/main.rs").writeText("fn main() {}\n")
-        File(dir, "src/lib.rs").writeText("pub extern \"C\" fn android_main() {}\n")
-        val project = ProjectManager.Project("standard", dir)
-
-        assertEquals(ProjectManager.Kind.Standard, project.kind)
-        assertFalse(File(dir, ProjectManager.KIND_FILE).exists())
-    }
-
-    @Test
-    fun ensureWrapperLeavesAStandardProjectLibAlone() {
-        val dir = File(tmp.root, "standard-lib").apply { mkdirs() }
-        File(dir, "src").mkdirs()
-        File(dir, "Cargo.toml").writeText(
-            "[package]\nname = \"standard_lib\"\n[dependencies]\nwinit = \"0.30\"\n",
-        )
-        val lib = "pub extern \"C\" fn android_main() {}\n"
-        File(dir, "src/lib.rs").writeText(lib)
-        val project = ProjectManager.Project("standard_lib", dir)
-        ProjectManager.ensureWrapper(project)
-        assertEquals(lib, project.libRs.readText())
     }
 
     // --- 2.4 file operations -----------------------------------------------------------

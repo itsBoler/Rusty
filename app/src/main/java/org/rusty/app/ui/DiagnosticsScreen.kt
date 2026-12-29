@@ -46,7 +46,6 @@ import org.rusty.app.BuildConfig
 import org.rusty.app.UiProbe
 import org.rusty.app.diagnostics.CrashStore
 import org.rusty.app.diagnostics.DiagnosticsStore
-import org.rusty.app.projects.BuildCache
 import org.rusty.app.projects.ProjectBuilder
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.toolchain.ToolchainManager
@@ -54,10 +53,7 @@ import org.rusty.app.toolchain.WarmUp
 import org.rusty.app.toolchain.WarmUpState
 
 @Composable
-fun DiagnosticsScreen(
-    onBack: () -> Unit,
-    projects: ProjectManager? = null,
-) {
+fun DiagnosticsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -76,20 +72,15 @@ fun DiagnosticsScreen(
     val rustc = installed?.rustVersion ?: "not installed"
     val profile = ProjectManager.CACHE_PROFILE_KEY
     val stats by produceState<DiagnosticsStats?>(null, refresh, installed) {
-        value = withContext(Dispatchers.IO) {
-            val projectList = projects?.list() ?: BuildCache.liveProjects(context)
-            if (!WarmUpState.running.value) {
-                runCatching { BuildCache.cleanOrphanProjectTargets(context.filesDir, projectList) }
-            }
-            val breakdown = BuildCache.breakdown(context.filesDir, projectList)
-            if (installed == null) {
-                DiagnosticsStats("n/a", "(none)", false, breakdown)
-            } else {
+        value = if (installed == null) {
+            DiagnosticsStats("n/a", "(none)", false, 0L)
+        } else {
+            withContext(Dispatchers.IO) {
                 DiagnosticsStats(
                     cacheKey = ProjectBuilder.cacheKey(context, installed),
                     storedKey = ProjectBuilder.storedKey(context) ?: "(none)",
                     warmPending = ProjectBuilder.needsWarmUp(context, installed),
-                    breakdown = breakdown,
+                    cacheSizeBytes = ProjectBuilder.cacheSizeBytes(context),
                 )
             }
         }
@@ -99,8 +90,7 @@ fun DiagnosticsScreen(
     val warmPendingLabel = stats?.let {
         if (it.warmPending) "yes (will run before the first graphics build)" else "no"
     } ?: "calculating…"
-    val breakdown = stats?.breakdown
-    val cacheSize = breakdown?.let { humanBytes(it.totalBytes) } ?: "calculating…"
+    val cacheSize = stats?.let { humanBytes(it.cacheSizeBytes) } ?: "calculating…"
     val decisions = remember(refresh) { DiagnosticsStore.readCacheDecisions(context) }
     val lastWarmUp = remember(refresh) { DiagnosticsStore.readWarmUp(context) }
     val slowBuilds = remember(refresh) { DiagnosticsStore.readSlowBuilds(context) }
@@ -129,10 +119,9 @@ fun DiagnosticsScreen(
             title = { Text("Clear build cache?") },
             text = {
                 Text(
-                    "Deletes all build folders ($cacheSize): shared graphics target, standard " +
-                        "warm deps, private project targets, analyzer and validation targets. " +
-                        "Cargo registries are kept for offline rebuilds; dependencies are " +
-                        "recompiled once and the warm-up runs again.",
+                    "Deletes the shared build cache ($cacheSize). Dependencies are " +
+                        "recompiled once (~90 s) and the warm-up runs again; the pinned " +
+                        "dependency lock is kept.",
                 )
             },
             confirmButton = {
@@ -147,7 +136,7 @@ fun DiagnosticsScreen(
                             ignoreBattery = true,
                             preWork = {
                                 withContext(Dispatchers.IO) {
-                                    BuildCache.clearAll(context.filesDir)
+                                    ProjectBuilder.targetDir(context).deleteRecursively()
                                     DiagnosticsStore.appendCacheDecision(
                                         context,
                                         cleared = true,
@@ -161,7 +150,7 @@ fun DiagnosticsScreen(
                     } else {
                         scope.launch {
                             withContext(Dispatchers.IO) {
-                                BuildCache.clearAll(context.filesDir)
+                                ProjectBuilder.targetDir(context).deleteRecursively()
                             }
                             refresh++
                         }
@@ -191,26 +180,8 @@ fun DiagnosticsScreen(
                     RustyInfoRow("Cache key (derived)", cacheKey, mono = true)
                     RustyInfoRow("Cache key (stored)", storedKey, mono = true)
                     RustyInfoRow("Warm-up pending", warmPendingLabel)
-                    RustyInfoRow("Build cache (all folders)", cacheSize)
-                    breakdown?.let { b ->
-                        RustyInfoRow("  Shared graphics target", humanBytes(b.sharedBytes))
-                        RustyInfoRow("  Standard warm deps", humanBytes(b.standardWarmBytes))
-                        val live = b.projectTargets.count { !it.orphan }
-                        val orphan = b.projectTargets.count { it.orphan }
-                        RustyInfoRow(
-                            "  Project targets ($live live, $orphan orphan)",
-                            humanBytes(b.projectTargetsBytes),
-                        )
-                        RustyInfoRow("  Analyzer target", humanBytes(b.analyzerBytes))
-                        RustyInfoRow("  Validation target", humanBytes(b.validationTargetBytes))
-                        RustyInfoRow("Cargo registry (kept offline)", humanBytes(b.cargoHomeBytes))
-                        if (b.validationCargoBytes > 0) {
-                            RustyInfoRow("Validation cargo registry", humanBytes(b.validationCargoBytes))
-                        }
-                    }
-                    RustyInfoRow("Shared cache dir", BuildCache.sharedTargetDir(context.filesDir).absolutePath, mono = true)
-                    RustyInfoRow("Standard warm dir", ProjectBuilder.standardWarmDir(context.filesDir).absolutePath, mono = true)
-                    RustyInfoRow("Project targets dir", BuildCache.projectTargetsDir(context.filesDir).absolutePath, mono = true)
+                    RustyInfoRow("Cache size", cacheSize)
+                    RustyInfoRow("Cache dir", ProjectBuilder.targetDir(context).absolutePath, mono = true)
                     RustyInfoRow("Dependency lock", ProjectBuilder.graphicsLock(context).absolutePath, mono = true)
                     Text(
                         "The key derives from real inputs (rustc, profile, SDK sources, pinned lock, wrappers). " +
@@ -219,26 +190,6 @@ fun DiagnosticsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
                     )
-                }
-            }
-
-            breakdown?.let { b ->
-                if (b.projectTargets.isNotEmpty()) {
-                    RustyCard {
-                        Column(Modifier.padding(14.dp)) {
-                            RustySectionTitle(
-                                "Project build targets",
-                                "Private target dirs; orphan entries are removed when this screen opens.",
-                            )
-                            b.projectTargets.forEach { t ->
-                                RustyInfoRow(
-                                    if (t.projectName != null) "${t.projectName} (${t.id.take(8)}…)"
-                                    else "orphan ${t.id.take(8)}…",
-                                    humanBytes(t.bytes),
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
@@ -487,7 +438,7 @@ private data class DiagnosticsStats(
     val cacheKey: String,
     val storedKey: String,
     val warmPending: Boolean,
-    val breakdown: BuildCache.Breakdown,
+    val cacheSizeBytes: Long,
 )
 
 private fun humanBytes(bytes: Long): String {

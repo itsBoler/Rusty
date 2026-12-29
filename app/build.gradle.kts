@@ -188,30 +188,6 @@ val syncSdkAssets = tasks.register("syncSdkAssets") {
 }
 android.sourceSets.getByName("main").assets.srcDir(sdkAssetsDir.get().asFile)
 tasks.named("preBuild").configure { dependsOn(syncSdkAssets) }
-
-// --- Standard winit template packaged for the Phase 0 developer POC ---
-val standardTemplateAssetsDir = layout.buildDirectory.dir("generated/rustyStandardTemplate")
-val syncStandardTemplate = tasks.register("syncStandardTemplate") {
-    val repoStandard = rootProject.layout.projectDirectory.dir("rust/templates/standard")
-    inputs.dir(repoStandard)
-    outputs.dir(standardTemplateAssetsDir)
-    doLast {
-        val root = standardTemplateAssetsDir.get().asFile
-        root.deleteRecursively()
-        for (rel in listOf("Cargo.toml", "src/main.rs", "src/lib.rs")) {
-            val src = File(repoStandard.asFile, rel)
-            require(src.isFile) { "Standard template file missing: $src" }
-            val dst = File(root, "standard-template/$rel")
-            dst.parentFile?.mkdirs()
-            src.copyTo(dst, overwrite = true)
-        }
-    }
-}
-android.sourceSets.getByName("main").assets.srcDir(standardTemplateAssetsDir.get().asFile)
-tasks.named("preBuild").configure { dependsOn(syncStandardTemplate) }
-tasks.matching {
-    it.name.startsWith("merge") && it.name.endsWith("Assets")
-}.configureEach { dependsOn(syncStandardTemplate) }
 // Ensure the generated assets exist before any variant merges them (preBuild ordering is
 // not guaranteed for every merge*Assets task across AGP versions).
 tasks.matching {

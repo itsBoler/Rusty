@@ -1,9 +1,0 @@
-[package]
-name = "std_probe"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-description = "Standard NativeActivity fixture: prints output/cwd and exits normally."
-
-[lib]
-crate-type = ["cdylib"]

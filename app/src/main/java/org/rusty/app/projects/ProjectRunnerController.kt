@@ -15,14 +15,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.rusty.app.BuildConfig
 import org.rusty.app.BuildForeground
-import org.rusty.app.StandardEditorGeometry
-import org.rusty.app.StandardRunRegistry
-import org.rusty.app.StandardViewportState
 import org.rusty.app.compilation.BuildResult
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.diagnostics.DiagnosticsStore
@@ -61,13 +57,6 @@ class ProjectRunnerController(
     private val _graphicsLaunch = MutableStateFlow<File?>(null)
     val graphicsLaunch: StateFlow<File?> = _graphicsLaunch.asStateFlow()
 
-    private val _standardViewport = MutableStateFlow<StandardViewportState?>(null)
-    val standardViewport: StateFlow<StandardViewportState?> = _standardViewport.asStateFlow()
-    @Volatile
-    private var initialStandardViewport: StandardViewportState? = null
-    @Volatile
-    private var editorGeometry: StandardEditorGeometry = StandardEditorGeometry()
-
     @Volatile
     private var run: ExecutionController? = null
     private var activeTerminalBusy: ProjectBusyRegistry.Handle? = null
@@ -78,23 +67,6 @@ class ProjectRunnerController(
     private var activeProject: String? = null
     @Volatile
     private var activeKind: String? = null
-    @Volatile
-    private var standardSession: StandardRunSession? = null
-    @Volatile
-    private var standardCallback: StandardRunRegistry.Callback? = null
-
-    /** Push the viewport chrome state/geometry from the editor before a standard Run. */
-    fun setStandardViewport(state: StandardViewportState, geometry: StandardEditorGeometry) {
-        initialStandardViewport = state.normalized()
-        editorGeometry = geometry
-    }
-
-    /** Keep the floating :gfxna window aligned with the editor while a standard Run is active. */
-    fun updateStandardGeometry(geometry: StandardEditorGeometry) {
-        if (geometry == editorGeometry) return
-        editorGeometry = geometry
-        standardSession?.updateEditorGeometry(geometry)
-    }
 
     /** The user-started build/run currently holding the shared project busy state. */
     fun activeInfo(): Pair<String, String>? {
@@ -119,7 +91,6 @@ class ProjectRunnerController(
         activeTerminalBusy = null
         activeGraphicsBusy?.let { busy.release(it) }
         activeGraphicsBusy = null
-        standardSession?.let { runCatching { it.stop() } }
         val job = activeJob
         if (job != null && job.isActive) {
             job.cancel()
@@ -151,11 +122,8 @@ class ProjectRunnerController(
      * runner only refreshes the generated wrapper before a build.
      */
     fun prepare(project: ProjectManager.Project) {
-        // Keep the generated wrapper current (adds panic catching to older projects), but
-        // never touch a standard project's own src/lib.rs.
-        if (project.kind != ProjectManager.Kind.Standard) {
-            ProjectManager.ensureWrapper(project)
-        }
+        // Keep the generated wrapper current (adds panic catching to older projects).
+        ProjectManager.ensureWrapper(project)
     }
 
     fun run(project: ProjectManager.Project) {
@@ -204,63 +172,6 @@ class ProjectRunnerController(
                 val so = result.sharedLibrary
                 if (so == null) {
                     setStatus("No library produced")
-                    return@launch
-                }
-                if (project.kind == ProjectManager.Kind.Standard) {
-                    busy.setKind(busyHandle, "standard")
-                    activeKind = "standard"
-                    setStatus("Running")
-                    _output.value = result.output
-                    val viewport = initialStandardViewport ?: StandardViewportState()
-                    _standardViewport.value = viewport
-                    val session = StandardRunSession(
-                        context,
-                        project,
-                        so,
-                        result.output,
-                        viewport,
-                        editorGeometry,
-                    )
-                    standardSession = session
-                    val callback = object : StandardRunRegistry.Callback {
-                        override fun stop() {
-                            this@ProjectRunnerController.stop()
-                        }
-
-                        override fun restart() {
-                            session.restart()
-                        }
-                    }
-                    standardCallback = callback
-                    StandardRunRegistry.register(callback)
-                    val outputJob = launch {
-                        session.output.collect { _output.value = it }
-                    }
-                    val viewportJob = launch {
-                        session.viewportState.collect { state ->
-                            if (state != null) _standardViewport.value = state
-                        }
-                    }
-                    try {
-                        val outcome = session.run()
-                        if (activeJob !== self) return@launch
-                        _output.value = session.output.value
-                        val runMs = session.runMs
-                        val finalStatus = when (outcome) {
-                            "stopped by user" -> "stopped by user (compile ${compileMs}ms)"
-                            "Finished" -> "Finished (compile ${compileMs}ms, run ${runMs}ms)"
-                            else -> "$outcome (compile ${compileMs}ms, run ${runMs}ms)"
-                        }
-                        setStatus(finalStatus)
-                    } finally {
-                        outputJob.cancel()
-                        viewportJob.cancel()
-                        if (standardCallback === callback) {
-                            StandardRunRegistry.clear(callback)
-                            standardCallback = null
-                        }
-                        if (standardSession === session) standardSession = null
-                    }
                     return@launch
                 }
 
@@ -351,11 +262,6 @@ class ProjectRunnerController(
 
     /** Terminate the running program. */
     fun stop() {
-        standardSession?.let {
-            stopRequested = true
-            it.stop()
-            return
-        }
         val controller = run ?: return
         stopRequested = true
         controller.stop()
@@ -703,7 +609,6 @@ class ProjectRunnerController(
      */
     fun onEditorClosed() {
         stopRequested = true
-        standardSession?.let { runCatching { it.stop() } }
         run?.let { runCatching { it.stop() } }
         run = null
 
@@ -719,8 +624,6 @@ class ProjectRunnerController(
         job?.cancel()
 
         _graphicsLaunch.value = null
-        _standardViewport.value = null
-        initialStandardViewport = null
         _status.value = "Idle"
         _output.value = ""
         _diagnostics.value = emptyList()

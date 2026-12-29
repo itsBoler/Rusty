@@ -122,7 +122,6 @@ fun TerminalExpandedPanel(
     onTabSelected: (String) -> Unit,
     aiLogStore: AiLogStore,
     projectName: String,
-    status: String,
     aiSeenLen: Int,
     onAiSeen: (Int) -> Unit,
     dragState: DraggableState,
@@ -204,19 +203,6 @@ fun TerminalExpandedPanel(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-            if (status.isNotEmpty()) {
-                Text(
-                    status,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TerminalMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 2.dp)
-                        .testTag("terminal_status"),
-                )
             }
             if (activeTab == "ai") {
                 AiLogContent(
