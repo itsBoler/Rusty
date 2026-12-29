@@ -85,9 +85,9 @@ object ProjectBuilder {
 
     /** The cdylib crate target name: `[lib] name`, else the package name, else the folder name. */
     fun standardLibTargetName(projectDir: File, fallback: String): String =
-        manifestSectionValue(projectDir, "lib", "name")
+        (manifestSectionValue(projectDir, "lib", "name")
             ?: cargoPackageName(projectDir)
-            ?: fallback.replace('-', '_')
+            ?: fallback).replace('-', '_')
 
     private fun packageName(projectDir: File): String? = cargoPackageName(projectDir)
 
