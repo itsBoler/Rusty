@@ -3,6 +3,7 @@ package org.rusty.app
 import android.app.Application
 import org.rusty.app.benchmark.ColdStartRecorder
 import org.rusty.app.mcp.McpRuntime
+import org.rusty.app.projects.StandardCleanup
 import org.rusty.app.toolchain.WarmUpState
 import org.rusty.app.toolchain.WrapperBin
 
@@ -21,6 +22,12 @@ class RustyApp : Application() {
         ColdStartRecorder.captureProcessStart()
         McpRuntime.loadConfiguredPort(applicationContext)
         domain = RustyDomain(applicationContext)
+        // Remove private standard-winit build folders left by the archived branch, once,
+        // off the UI thread.
+        Thread(
+            { runCatching { StandardCleanup.runIfNeeded(filesDir) } },
+            "rusty-standard-cleanup",
+        ).start()
     }
 
     override fun onTrimMemory(level: Int) {
