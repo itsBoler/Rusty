@@ -48,15 +48,17 @@ Items marked NEW there need owner approval.
 - [x] **P2** Move user-facing strings to `strings.xml` (there are no `stringResource` calls).
 
 ## C. Quality of life
-- [ ] **P1 Find and replace** in the editor, plus go to line.
-- [ ] **P1 Tap a build error** to open the file at that line and column (verify and complete
+> Phase C was accepted on `v0.3.34-ui`.
+
+- [x] **P1 Find and replace** in the editor, plus go to line.
+- [x] **P1 Tap a build error** to open the file at that line and column (verify and complete
   what already exists for diagnostics).
-- [ ] **P1 AI-ready projects.** Ship `docs/rusty-guide.md` in the app, add an `AGENTS.md`
+- [x] **P1 AI-ready projects.** Ship `docs/rusty-guide.md` in the app, add an `AGENTS.md`
   pointing to it in new projects, and expose it to MCP clients (tool or resource).
   Today the MCP `instructions` field is a single sentence.
-- [ ] **P1** Add the 3D template to MCP `create_project` (the UI has it, the enum does not).
-- [ ] **P2** Duplicate project; export a project as zip.
-- [ ] **P2** Warn before the toolchain download on a metered network.
+- [x] **P1** Add the 3D template to MCP `create_project` (the UI has it, the enum does not).
+- [x] **P2** Duplicate project; export a project as zip.
+- [x] **P2** Warn before the toolchain download on a metered network.
   (Resume and free-space checks already exist.)
 
 ## D. Performance
