@@ -185,6 +185,12 @@ class TerminalSelectionTest {
         return null
     }
 
+    private fun aiLogReady(): Boolean {
+        if (!nodeExists("ai_log_view")) return false
+        val tv = findAiLogText(composeRule.activity.window.decorView) ?: return false
+        return tv.isAttachedToWindow && tv.width > 0 && tv.height > 0
+    }
+
     private fun aiSelectionRange(): TextRange? {
         val tv = findAiLogText(composeRule.activity.window.decorView) ?: return null
         return TextRange(tv.selectionStart, tv.selectionEnd)
@@ -319,10 +325,11 @@ class TerminalSelectionTest {
         val lines = (1..40).joinToString("\n") { "AI_LINE_$it" }
         domain.aiLog.append(name, "stdout", lines)
         composeRule.onNodeWithTag("terminal_tab_ai_log").performClick()
-        waitFor("AI log not shown") { nodeExists("ai_log_view") }
+        waitFor("AI log not shown") { aiLogReady() }
         Thread.sleep(300)
 
         fun longPressAiText() {
+            runCatching { composeRule.waitForIdle() }
             val node = composeRule.onNodeWithTag("ai_log_view").fetchSemanticsNode()
             val content = composeRule.activity.window.decorView.findViewById<ViewGroup>(android.R.id.content)
             val cLoc = IntArray(2)
@@ -353,7 +360,7 @@ class TerminalSelectionTest {
 
         // Re-enter AI log, select again, stream output, and confirm selection survives.
         composeRule.onNodeWithTag("terminal_tab_ai_log").performClick()
-        waitFor("AI log not shown again") { nodeExists("ai_log_view") }
+        waitFor("AI log not shown again") { aiLogReady() }
         Thread.sleep(250)
         longPressAiText()
         waitFor("AI log long press did not select text second time") {
