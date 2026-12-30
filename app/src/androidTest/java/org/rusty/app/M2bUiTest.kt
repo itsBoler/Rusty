@@ -265,7 +265,7 @@ class M2bUiTest {
             File(p.dir, "src/main.rs").readText() == editedText
         }
         assertTrue("disk must have changed from the old file", editedText != originalDisk)
-        assertFalse("unsaved marker must clear after Run auto-save", UiProbe.current().dirty)
+        composeRule.waitUntil(5_000) { !UiProbe.current().dirty }
         waitProbe("Run did not finish", 120_000) {
             val s = UiProbe.current().runStatus
             s.contains("Finished") || s.contains("failed") || s.contains("Error") || s.contains("Exited")

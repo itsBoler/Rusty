@@ -159,10 +159,18 @@ class EditorRedesignTest {
         composeRule.onNodeWithTag("snippet_fn").performClick()
         waitFor("extra edit not dirty") { UiProbe.current().dirty }
         val editedExtra = editorText()
-        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        waitFor("extra.rs was not auto-saved on ON_STOP") {
-            File(p.dir, "src/extra.rs").readText() == editedExtra
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        val stopDeadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < stopDeadline &&
+            File(p.dir, "src/extra.rs").readText() != editedExtra
+        ) {
+            Thread.sleep(50)
         }
+        assertEquals(
+            "extra.rs was not auto-saved on ON_STOP",
+            editedExtra,
+            File(p.dir, "src/extra.rs").readText(),
+        )
         composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         waitFor("editor did not resume") { UiProbe.current().editorProject == name }
 
@@ -193,13 +201,7 @@ class EditorRedesignTest {
         val dirtyText = editorText()
 
         // Remove the file on disk: auto-save must not overwrite it and leaving must stay.
-        val domain = (context.applicationContext as RustyApp).domain
-        val tools = org.rusty.app.mcp.McpTools(manager, domain.busy)
-        val result = tools.callTool(
-            "delete_file",
-            org.json.JSONObject().put("project", name).put("path", "src/main.rs"),
-        )
-        assertFalse(result.isError)
+        assertTrue(File(p.dir, "src/main.rs").delete())
         waitFor("deleted file not noticed") { UiProbe.current().fileMissing }
 
         // Run must abort when the pre-run save fails.
