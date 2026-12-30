@@ -93,6 +93,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -113,6 +114,8 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +130,7 @@ import org.json.JSONObject
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.graphics.GraphicsScreenshot
 import org.rusty.app.graphics.GraphicsSessionClient
+import org.rusty.app.projects.EditorAutosave
 import org.rusty.app.projects.EditorBufferStore
 import org.rusty.app.projects.EditorDiskWatcher
 import org.rusty.app.projects.EditorLogic
@@ -392,6 +396,24 @@ fun EditorScreen(
         }
     }
 
+    /** Auto-save only when the buffer has unsaved edits; leaves clean buffers untouched. */
+    fun saveIfDirty(): Boolean {
+        val result = EditorAutosave.saveIfDirty(editor.text, savedText, fileMissing) {
+            manager.writeFile(project, currentPath, editor.text)
+        }
+        if (!result.ok) {
+            notice = "save failed: ${result.error}"
+            return false
+        }
+        if (result.wrote) {
+            savedText = editor.text
+            fileMissing = false
+            clearSnapshot()
+            notice = "saved $currentPath"
+        }
+        return true
+    }
+
     fun saveCurrentTabState() {
         tabStates = tabStates + (
             currentPath to TabState(
@@ -405,9 +427,9 @@ fun EditorScreen(
     }
 
     /** Auto-save the current buffer, then load [path] (optionally selecting [selection]). */
-    fun loadFile(path: String, selection: TextRange? = null) {
-        if (path == currentPath) return
-        if (!fileMissing) saveCurrent()
+    fun loadFile(path: String, selection: TextRange? = null): Boolean {
+        if (path == currentPath) return true
+        if (!saveIfDirty()) return false
         saveCurrentTabState()
         val state = tabStates[path]
         val text = runCatching { manager.readFile(project, path) }.getOrElse { "" }
@@ -423,10 +445,12 @@ fun EditorScreen(
         followCaret = false
         pendingScroll = state?.let { it.scrollX to it.scrollY }
         if (path !in openTabs) openTabs = openTabs + path
+        return true
     }
 
     fun closeTab(path: String) {
         if (openTabs.size <= 1) return
+        if (currentPath == path && !saveIfDirty()) return
         saveCurrentTabState()
         val remaining = openTabs.filter { it != path }
         openTabs = remaining
@@ -452,7 +476,7 @@ fun EditorScreen(
     fun openDiagnostic(diag: Diagnostic) {
         val path = manager.diagnosticPath(project, diag.file) ?: return
         if (path != currentPath) {
-            if (!fileMissing) saveCurrent()
+            if (!saveIfDirty()) return
             saveCurrentTabState()
             currentPath = path
             if (path !in openTabs) openTabs = openTabs + path
@@ -723,6 +747,7 @@ fun EditorScreen(
     }
 
     fun leaveProject() {
+        if (!saveIfDirty()) return
         if (graphicsVisible) {
             graphicsPendingRestart = false
             graphicsClient.release()
@@ -855,6 +880,15 @@ fun EditorScreen(
         )
     }
     val resumedState = rememberUpdatedState(isResumed)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestSaveIfDirty = rememberUpdatedState { saveIfDirty() }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) latestSaveIfDirty.value()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(project, currentPath, watcher) {
         while (true) {
             if (resumedState.value) {
@@ -1777,6 +1811,7 @@ fun EditorScreen(
                     }
                     val trimmed = renameName.trim()
                     val rel = "src/" + if (trimmed.endsWith(".rs")) trimmed else "$trimmed.rs"
+                    if (!saveIfDirty()) return@TextButton
                     runCatching { manager.renameFile(project, currentPath, rel) }
                         .onSuccess { newPath ->
                             showRename = false

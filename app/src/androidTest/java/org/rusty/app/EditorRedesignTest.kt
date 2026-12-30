@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -123,6 +124,100 @@ class EditorRedesignTest {
         composeRule.onNodeWithTag("editor_overflow").performClick()
         waitFor("overflow item $label missing") { hasText(label) }
         composeRule.onNodeWithText(label).performClick()
+    }
+
+
+    @Test
+    fun autosavesOnTabSwitchLeaveAndOnStop() {
+        val name = "editor_autosave_${System.currentTimeMillis()}"
+        val p = manager.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        manager.writeFile(p, "src/main.rs", "fn main() {\n    println!(\"AUTOSAVE_MAIN\");\n}\n")
+        manager.writeFile(p, "src/extra.rs", "fn extra() {\n    println!(\"AUTOSAVE_EXTRA\");\n}\n")
+        openProject(name)
+
+        composeRule.onNodeWithTag("editor_field").performClick()
+        waitFor("accessory not shown") { nodeExists("editor_accessory") }
+        composeRule.onNodeWithTag("snippet_fn").performClick()
+        waitFor("main edit not dirty") { UiProbe.current().dirty }
+        val editedMain = editorText()
+        assertFalse(editedMain == "fn main() {\n    println!(\"AUTOSAVE_MAIN\");\n}\n")
+
+        // Switching files must save the dirty buffer first.
+        composeRule.onNodeWithTag("file_dropdown").performClick()
+        waitFor("extra.rs not listed") { nodeExists("file_item_src/extra.rs") }
+        composeRule.onNodeWithTag("file_item_src/extra.rs").performClick()
+        waitFor("extra.rs not opened") { UiProbe.current().editorFile == "src/extra.rs" }
+        waitFor("main.rs was not auto-saved on tab switch") {
+            File(p.dir, "src/main.rs").readText() == editedMain
+        }
+
+        // ON_STOP must auto-save too.
+        composeRule.onNodeWithTag("editor_field").performClick()
+        waitFor("accessory not shown on extra") { nodeExists("editor_accessory") }
+        composeRule.onNodeWithTag("snippet_fn").performClick()
+        waitFor("extra edit not dirty") { UiProbe.current().dirty }
+        val editedExtra = editorText()
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        waitFor("extra.rs was not auto-saved on ON_STOP") {
+            File(p.dir, "src/extra.rs").readText() == editedExtra
+        }
+        composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        waitFor("editor did not resume") { UiProbe.current().editorProject == name }
+
+        // Leaving the editor must auto-save the final edit.
+        composeRule.onNodeWithTag("editor_field").performClick()
+        waitFor("accessory not shown after resume") { nodeExists("editor_accessory") }
+        composeRule.onNodeWithTag("snippet_fn").performClick()
+        waitFor("extra edit 2 not dirty") { UiProbe.current().dirty }
+        val finalExtra = editorText()
+        leaveProject()
+        waitFor("extra.rs was not auto-saved on leave") {
+            File(p.dir, "src/extra.rs").readText() == finalExtra
+        }
+    }
+
+    @Test
+    fun failedAutosaveKeepsEditorOpenAndShowsError() {
+        val name = "editor_save_fail_${System.currentTimeMillis()}"
+        val p = manager.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        manager.writeFile(p, "src/main.rs", "fn main() {\n    println!(\"BEFORE_DELETE\");\n}\n")
+        openProject(name)
+
+        composeRule.onNodeWithTag("editor_field").performClick()
+        waitFor("accessory not shown") { nodeExists("editor_accessory") }
+        composeRule.onNodeWithTag("snippet_fn").performClick()
+        waitFor("edit not dirty") { UiProbe.current().dirty }
+        val dirtyText = editorText()
+
+        // Remove the file on disk: auto-save must not overwrite it and leaving must stay.
+        val domain = (context.applicationContext as RustyApp).domain
+        val tools = org.rusty.app.mcp.McpTools(manager, domain.busy)
+        val result = tools.callTool(
+            "delete_file",
+            org.json.JSONObject().put("project", name).put("path", "src/main.rs"),
+        )
+        assertFalse(result.isError)
+        waitFor("deleted file not noticed") { UiProbe.current().fileMissing }
+
+        composeRule.onNodeWithTag("open_explorer").performClick()
+        waitFor("explorer not shown") { nodeExists("explorer_drawer") }
+        composeRule.onNodeWithTag("all_projects_button").performClick()
+        waitFor("save failure not shown") {
+            UiProbe.current().editorProject == name &&
+                UiProbe.current().notice.contains("save failed")
+        }
+        assertTrue(hasText("save failed", substring = true))
+        assertFalse("deleted file must not be recreated", File(p.dir, "src/main.rs").exists())
+        assertEquals("buffer must be kept after failed save", dirtyText, editorText())
+
+        // Back also stays on the save error.
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        runCatching { composeRule.waitForIdle() }
+        waitFor("back should stay on save failure") {
+            UiProbe.current().editorProject == name && UiProbe.current().notice.contains("save failed")
+        }
     }
 
     @Test
