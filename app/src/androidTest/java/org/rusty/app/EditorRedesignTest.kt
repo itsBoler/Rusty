@@ -110,6 +110,11 @@ class EditorRedesignTest {
         return runCatching { node.config[SemanticsProperties.EditableText].text }.getOrDefault("")
     }
 
+    private fun editorSelectionStart(): Int? {
+        val node = runCatching { composeRule.onNodeWithTag("editor_field").fetchSemanticsNode() }.getOrNull() ?: return null
+        return runCatching { node.config[SemanticsProperties.TextSelectionRange].start }.getOrNull()
+    }
+
     private fun openProject(name: String) {
         waitFor("home not composed") { UiProbe.current().screen == "home" }
         waitFor("project not listed") { nodeExists("open_project_$name") }
@@ -376,5 +381,48 @@ class EditorRedesignTest {
         composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor("back should close drawer") { !nodeExists("explorer_drawer") }
         assertTrue(UiProbe.current().editorProject == name)
+    }
+
+    @Test
+    fun goToLineMovesCursorToRequestedLineAndColumn() {
+        val name = "editor_goto_${System.currentTimeMillis()}"
+        val p = manager.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        manager.writeFile(p, "src/main.rs", "fn main() {\n    let score = 0;\n}\n")
+        openProject(name)
+        openOverflowItem("Go to line")
+        waitFor("go to line dialog not shown") { nodeExists("go_to_line_input") }
+        composeRule.onNodeWithTag("go_to_line_input").performTextClearance()
+        composeRule.onNodeWithTag("go_to_line_input").performTextInput("2:5")
+        composeRule.onNodeWithTag("go_to_line_confirm").performClick()
+        waitFor("go to line did not move cursor") { editorSelectionStart() == 16 }
+    }
+
+    @Test
+    fun findReplaceAndProjectSearchWork() {
+        val name = "editor_find_${System.currentTimeMillis()}"
+        val p = manager.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        manager.writeFile(p, "src/main.rs", "let score = 0;\nlet score2 = score;\n")
+        manager.writeFile(p, "src/extra.rs", "pub score: u32,\n")
+        val originalDisk = File(p.dir, "src/main.rs").readText()
+        openProject(name)
+        openOverflowItem("Find")
+        waitFor("find panel not shown") { nodeExists("find_panel") }
+        composeRule.onNodeWithTag("find_query").performClick()
+        composeRule.onNodeWithTag("find_query").performTextInput("score")
+        waitFor("find results not shown") { hasText("2 results", substring = true) }
+        composeRule.onNodeWithTag("find_replace_query").performClick()
+        composeRule.onNodeWithTag("find_replace_query").performTextInput("points")
+        composeRule.onNodeWithTag("find_replace_all").performClick()
+        waitFor("replace all did not update editor") {
+            UiProbe.current().editorContent == "let points = 0;\nlet score2 = points;\n"
+        }
+        assertTrue(UiProbe.current().dirty)
+        assertEquals("replace all must not auto-save", originalDisk, File(p.dir, "src/main.rs").readText())
+        composeRule.onNodeWithTag("find_scope_project").performClick()
+        waitFor("project search count missing") { hasText("2 results in 2 files", substring = true) }
+        composeRule.onNodeWithTag("find_result_0").performClick()
+        waitFor("project result did not open extra.rs") { UiProbe.current().editorFile == "src/extra.rs" }
     }
 }

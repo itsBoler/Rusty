@@ -136,6 +136,7 @@ import org.rusty.app.graphics.GraphicsSessionClient
 import org.rusty.app.projects.EditorBufferStore
 import org.rusty.app.projects.EditorDiskWatcher
 import org.rusty.app.projects.EditorLogic
+import org.rusty.app.projects.EditorSearchLogic
 import org.rusty.app.projects.EditorSync
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.projects.ProjectRunnerController
@@ -167,6 +168,22 @@ private data class TabDraft(
     val snapshotDiskText: String?,
     val snapshotPath: String?,
     val notice: String,
+)
+
+private data class FindHit(
+    val path: String,
+    val start: Int,
+    val end: Int,
+    val line: Int,
+    val column: Int,
+    val lineText: String,
+)
+
+private data class FindReplaceResult(
+    val total: Int,
+    val files: Int,
+    val currentText: String?,
+    val drafts: Map<String, TabDraft>,
 )
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
@@ -247,6 +264,17 @@ fun EditorScreen(
     var showRename by remember { mutableStateOf(false) }
     var renameName by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showGoToLine by remember { mutableStateOf(false) }
+    var goToLineInput by remember { mutableStateOf("") }
+    var goToLineError by remember { mutableStateOf("") }
+    var findOpen by remember(project.name) { mutableStateOf(false) }
+    var findQuery by remember(project.name) { mutableStateOf("") }
+    var replaceQuery by remember(project.name) { mutableStateOf("") }
+    var findCase by remember(project.name) { mutableStateOf(false) }
+    var findWord by remember(project.name) { mutableStateOf(false) }
+    var findProject by remember(project.name) { mutableStateOf(false) }
+    var findIndex by remember(project.name) { mutableIntStateOf(0) }
+    var projectFindHits by remember(project.name) { mutableStateOf<List<FindHit>>(emptyList()) }
     var followCaret by remember(project) { mutableStateOf(false) }
     var editorFocused by remember { mutableStateOf(false) }
     var terminalFocused by remember { mutableStateOf(false) }
@@ -320,6 +348,13 @@ fun EditorScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val graphicsButtonX = if (isLandscape) graphicsButtonLandscapeX else graphicsButtonPortraitX
     val graphicsButtonY = if (isLandscape) graphicsButtonLandscapeY else graphicsButtonPortraitY
+    val fileFindHits = remember(editor.text, findQuery, findCase, findWord, currentPath) {
+        EditorSearchLogic.findMatches(editor.text, findQuery, findCase, findWord).map { m ->
+            FindHit(currentPath, m.start, m.end, m.line, m.column, m.lineText)
+        }
+    }
+    val findHits = if (findProject) projectFindHits else fileFindHits
+    val selectedFindIndex = if (findHits.isEmpty()) -1 else findIndex.coerceIn(0, findHits.lastIndex)
 
     fun clearSnapshot() {
         snapshotText = null
@@ -515,6 +550,151 @@ fun EditorScreen(
             followCaret = false
             pendingScroll = tabStates[next]?.let { it.scrollX to it.scrollY }
         }
+    }
+
+    fun openFind() {
+        topMenu = false
+        if (!findOpen && findQuery.isBlank() && editor.selection.start != editor.selection.end) {
+            val start = minOf(editor.selection.start, editor.selection.end).coerceIn(0, editor.text.length)
+            val end = maxOf(editor.selection.start, editor.selection.end).coerceIn(start, editor.text.length)
+            findQuery = editor.text.substring(start, end).takeIf { it.isNotEmpty() } ?: findQuery
+        }
+        findOpen = true
+    }
+
+    fun openGoToLine() {
+        topMenu = false
+        goToLineInput = EditorLogic.position(editor.text, editor.selection.start).first.toString()
+        goToLineError = ""
+        showGoToLine = true
+    }
+
+    fun applyGoToLine() {
+        val target = EditorSearchLogic.parseLineTarget(goToLineInput)
+        if (target == null) {
+            goToLineError = "Use a line number or line:column, for example 42 or 42:7."
+            return
+        }
+        val offset = EditorSearchLogic.offsetForLineColumn(editor.text, target.first, target.second)
+        editor = editor.copy(selection = TextRange(offset))
+        followCaret = true
+        showGoToLine = false
+        goToLineError = ""
+    }
+
+    fun jumpToFindHit(hit: FindHit) {
+        if (hit.path != currentPath) {
+            loadFile(hit.path, TextRange(hit.start, hit.end))
+        } else {
+            val s = hit.start.coerceIn(0, editor.text.length)
+            val e = hit.end.coerceIn(s, editor.text.length)
+            editor = editor.copy(selection = TextRange(s, e))
+        }
+        followCaret = true
+        if (terminalMaximized) terminalMaximized = false
+    }
+
+    fun replaceOneFind() {
+        if (findQuery.isEmpty()) return
+        val hit = findHits.getOrNull(selectedFindIndex) ?: findHits.firstOrNull()
+        if (hit == null) {
+            notice = "no matches for $findQuery"
+            return
+        }
+        if (hit.path != currentPath) {
+            loadFile(hit.path, TextRange(hit.start, hit.end))
+        }
+        val source = editor.text
+        val s = hit.start.coerceIn(0, source.length)
+        val e = hit.end.coerceIn(s, source.length)
+        val replacement = replaceQuery
+        val updated = source.replaceRange(s, e, replacement)
+        recordHistory(editor, updated)
+        editor = TextFieldValue(updated, selection = TextRange((s + replacement.length).coerceIn(0, updated.length)))
+        followCaret = true
+        notice = "replaced 1 in ${hit.path}"
+    }
+
+    fun replaceAllCurrent() {
+        if (findQuery.isEmpty()) return
+        val count = EditorSearchLogic.findMatches(editor.text, findQuery, findCase, findWord).size
+        if (count == 0) {
+            notice = "no matches for $findQuery"
+            return
+        }
+        val updated = EditorSearchLogic.replaceAll(editor.text, findQuery, replaceQuery, findCase, findWord)
+        recordHistory(editor, updated)
+        editor = TextFieldValue(updated, selection = TextRange(0))
+        followCaret = false
+        notice = "replaced $count in $currentPath"
+    }
+
+    fun replaceAllFind() {
+        if (findQuery.isEmpty()) return
+        if (!findProject) {
+            replaceAllCurrent()
+            return
+        }
+        val query = findQuery
+        val replacement = replaceQuery
+        val caseSensitive = findCase
+        val wholeWord = findWord
+        val paths = files
+        val activePath = currentPath
+        val activeEditor = editor
+        val activeText = editor.text
+        val draftsSnapshot = tabDrafts
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                var total = 0
+                var changedFiles = 0
+                var activeNew: String? = null
+                val updatedDrafts = HashMap<String, TabDraft>()
+                for (path in paths) {
+                    val source = when {
+                        path == activePath -> activeText
+                        draftsSnapshot[path] != null -> draftsSnapshot.getValue(path).editor.text
+                        else -> runCatching { manager.readFile(project, path) }.getOrDefault("")
+                    }
+                    val updated = EditorSearchLogic.replaceAll(source, query, replacement, caseSensitive, wholeWord)
+                    if (updated == source) continue
+                    val count = EditorSearchLogic.findMatches(source, query, caseSensitive, wholeWord).size
+                    total += count
+                    changedFiles++
+                    when {
+                        path == activePath -> activeNew = updated
+                        draftsSnapshot[path] != null -> {
+                            val draft = draftsSnapshot.getValue(path)
+                            updatedDrafts[path] = draft.copy(
+                                editor = draft.editor.copy(text = updated, selection = TextRange(0)),
+                            )
+                        }
+                        else -> runCatching { manager.writeFile(project, path, updated) }
+                    }
+                }
+                FindReplaceResult(total, changedFiles, activeNew, updatedDrafts)
+            }
+            if (result.currentText != null) {
+                recordHistory(activeEditor, result.currentText)
+                editor = TextFieldValue(result.currentText, selection = TextRange(0))
+                followCaret = false
+            }
+            if (result.drafts.isNotEmpty()) tabDrafts = tabDrafts + result.drafts
+            notice = if (result.total > 0) {
+                "replaced ${result.total} in ${result.files} file" + if (result.files == 1) "" else "s"
+            } else {
+                "no matches for $query"
+            }
+        }
+    }
+
+    fun findStep(delta: Int) {
+        if (findHits.isEmpty()) return
+        val size = findHits.size
+        val current = if (selectedFindIndex < 0) 0 else selectedFindIndex
+        val next = ((current + delta) % size + size) % size
+        findIndex = next
+        jumpToFindHit(findHits[next])
     }
 
     fun openDiagnostic(diag: Diagnostic) {
@@ -1185,6 +1365,36 @@ fun EditorScreen(
         persistWorkspace()
     }
 
+    LaunchedEffect(findQuery, findCase, findWord, findProject) {
+        findIndex = 0
+    }
+
+    LaunchedEffect(findOpen, findProject, findQuery, findCase, findWord, currentPath, editor.text, files, tabDrafts) {
+        if (!findOpen || !findProject || findQuery.isEmpty()) {
+            projectFindHits = emptyList()
+            return@LaunchedEffect
+        }
+        delay(150)
+        val paths = files
+        val activePath = currentPath
+        val activeText = editor.text
+        val drafts = tabDrafts.mapValues { it.value.editor.text }
+        val searched = withContext(Dispatchers.IO) {
+            val entries = paths.map { path ->
+                val text = when {
+                    path == activePath -> activeText
+                    drafts.containsKey(path) -> drafts.getValue(path)
+                    else -> runCatching { manager.readFile(project, path) }.getOrDefault("")
+                }
+                path to text
+            }
+            EditorSearchLogic.searchFiles(entries, findQuery, findCase, findWord)
+        }
+        projectFindHits = searched.map { (path, m) ->
+            FindHit(path, m.start, m.end, m.line, m.column, m.lineText)
+        }
+    }
+
     // Cursor follow only when the user edited/selected; never on external AI reloads.
     LaunchedEffect(editor.selection, textLayout, viewportWidth, viewportHeight, followCaret, wordWrap) {
         if (!followCaret) return@LaunchedEffect
@@ -1272,6 +1482,8 @@ fun EditorScreen(
             showNewFile -> showNewFile = false
             showRename -> showRename = false
             confirmDelete -> confirmDelete = false
+            showGoToLine -> showGoToLine = false
+            findOpen -> findOpen = false
             imeOpen -> {
                 keyboardController?.hide()
                 focusManager.clearFocus()
@@ -1400,6 +1612,8 @@ fun EditorScreen(
                 onSave = { saveCurrent() },
                 onRun = { startRun() },
                 onStop = { stopRun() },
+                onFind = { openFind() },
+                onGoToLine = { openGoToLine() },
                 onExportApk = {
                     topMenu = false
                     exportApk()
@@ -1474,6 +1688,28 @@ fun EditorScreen(
                 },
                 onSaveHint = { saveCurrent() },
             )
+            if (findOpen) {
+                FindReplacePanel(
+                    query = findQuery,
+                    onQueryChange = { findQuery = it },
+                    replacement = replaceQuery,
+                    onReplacementChange = { replaceQuery = it },
+                    projectScope = findProject,
+                    onScopeChange = { findProject = it },
+                    caseSensitive = findCase,
+                    onCaseChange = { findCase = it },
+                    wholeWord = findWord,
+                    onWholeChange = { findWord = it },
+                    hits = findHits,
+                    selectedIndex = selectedFindIndex,
+                    onClose = { findOpen = false },
+                    onPrev = { findStep(-1) },
+                    onNext = { findStep(1) },
+                    onResultClick = { hit -> jumpToFindHit(hit) },
+                    onReplace = { replaceOneFind() },
+                    onReplaceAll = { replaceAllFind() },
+                )
+            }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val density2 = LocalDensity.current
                 val workspaceHeight = maxHeight
@@ -1990,6 +2226,42 @@ fun EditorScreen(
             dismissButton = { TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+    if (showGoToLine) {
+        AlertDialog(
+            onDismissRequest = { showGoToLine = false },
+            title = { Text(stringResource(R.string.go_to_line)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = goToLineInput,
+                        onValueChange = {
+                            goToLineInput = it
+                            goToLineError = ""
+                        },
+                        label = { Text(stringResource(R.string.line_or_line_column)) },
+                        singleLine = true,
+                        modifier = Modifier.testTag("go_to_line_input"),
+                    )
+                    if (goToLineError.isNotEmpty()) {
+                        Text(
+                            goToLineError,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { applyGoToLine() },
+                    modifier = Modifier.testTag("go_to_line_confirm"),
+                ) { Text(stringResource(R.string.go)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGoToLine = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -2055,6 +2327,8 @@ private fun EditorTopBar(
     onSave: () -> Unit,
     onRun: () -> Unit,
     onStop: () -> Unit,
+    onFind: () -> Unit,
+    onGoToLine: () -> Unit,
     onExportApk: () -> Unit,
     exporting: Boolean,
     onNewFile: () -> Unit,
@@ -2148,6 +2422,15 @@ private fun EditorTopBar(
                         text = { Text(stringResource(R.string.delete_file), color = MaterialTheme.colorScheme.error) },
                         enabled = !isProtected,
                         onClick = onDelete,
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.find)) },
+                        onClick = onFind,
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.go_to_line)) },
+                        onClick = onGoToLine,
                     )
                     HorizontalDivider()
                     if (terminalOpen && !terminalCollapsed) {
@@ -2300,6 +2583,195 @@ private fun FileTabs(
                             modifier = Modifier.testTag("file_item_$path"),
                             onClick = { onPick(path) },
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FindReplacePanel(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    replacement: String,
+    onReplacementChange: (String) -> Unit,
+    projectScope: Boolean,
+    onScopeChange: (Boolean) -> Unit,
+    caseSensitive: Boolean,
+    onCaseChange: (Boolean) -> Unit,
+    wholeWord: Boolean,
+    onWholeChange: (Boolean) -> Unit,
+    hits: List<FindHit>,
+    selectedIndex: Int,
+    onClose: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onResultClick: (FindHit) -> Unit,
+    onReplace: () -> Unit,
+    onReplaceAll: () -> Unit,
+) {
+    val countLabel = when {
+        hits.isEmpty() -> stringResource(R.string.no_matches)
+        projectScope -> {
+            val filesCount = hits.map { it.path }.distinct().size
+            "${hits.size} result" + (if (hits.size == 1) "" else "s") +
+                " in $filesCount file" + (if (filesCount == 1) "" else "s")
+        }
+        else -> "${hits.size} result" + (if (hits.size == 1) "" else "s")
+    }
+    Surface(
+        color = RustyPalette.SurfaceHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().testTag("find_panel"),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    label = { Text(stringResource(R.string.find)) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.weight(1f).testTag("find_query"),
+                )
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(48.dp).testTag("find_close"),
+                ) {
+                    Icon(RustyIcons.Close, contentDescription = stringResource(R.string.close_find), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TextButton(
+                    onClick = { onScopeChange(false) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("find_scope_file"),
+                ) {
+                    Text(
+                        stringResource(R.string.this_file),
+                        color = if (!projectScope) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                TextButton(
+                    onClick = { onScopeChange(true) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("find_scope_project"),
+                ) {
+                    Text(
+                        stringResource(R.string.project),
+                        color = if (projectScope) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                TextButton(
+                    onClick = { onCaseChange(!caseSensitive) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("find_case"),
+                ) {
+                    Text(
+                        "Aa",
+                        color = if (caseSensitive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                TextButton(
+                    onClick = { onWholeChange(!wholeWord) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("find_word"),
+                ) {
+                    Text(
+                        stringResource(R.string.whole_word),
+                        color = if (wholeWord) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    countLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp).testTag("find_count"),
+                )
+                IconButton(
+                    onClick = onPrev,
+                    enabled = hits.isNotEmpty(),
+                    modifier = Modifier.size(48.dp).testTag("find_prev"),
+                ) {
+                    Icon(RustyIcons.ChevronUp, contentDescription = stringResource(R.string.previous_match), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IconButton(
+                    onClick = onNext,
+                    enabled = hits.isNotEmpty(),
+                    modifier = Modifier.size(48.dp).testTag("find_next"),
+                ) {
+                    Icon(RustyIcons.ChevronDown, contentDescription = stringResource(R.string.next_match), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OutlinedTextField(
+                    value = replacement,
+                    onValueChange = onReplacementChange,
+                    label = { Text(stringResource(R.string.replace)) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.weight(1f).testTag("find_replace_query"),
+                )
+                TextButton(
+                    onClick = onReplace,
+                    enabled = query.isNotEmpty() && hits.isNotEmpty(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("find_replace"),
+                ) { Text(stringResource(R.string.replace), maxLines = 1) }
+                TextButton(
+                    onClick = onReplaceAll,
+                    enabled = query.isNotEmpty() && hits.isNotEmpty(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("find_replace_all"),
+                ) { Text(stringResource(R.string.replace_all), maxLines = 1) }
+            }
+            if (hits.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 150.dp)
+                        .verticalScroll(rememberScrollState())
+                        .testTag("find_results"),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    hits.take(100).forEachIndexed { index, hit ->
+                        val selected = index == selectedIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .background(
+                                    if (selected) RustyPalette.RustDeep.copy(alpha = 0.7f)
+                                    else MaterialTheme.colorScheme.surface,
+                                )
+                                .clickable { onResultClick(hit) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("find_result_$index"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (projectScope) "${hit.path}:${hit.line}  ${hit.lineText.trim()}" else "${hit.line}: ${hit.lineText.trim()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

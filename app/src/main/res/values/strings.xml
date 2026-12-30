@@ -109,4 +109,17 @@
     <string name="unsaved_save" formatted="false">"● unsaved · Save"</string>
     <string name="warm_up" formatted="false">"warm-up: "</string>
     <string name="you_can_undo_right_after_folders_delete_al" formatted="false">"You can undo right after. Folders delete all contents."</string>
+    <string name="find" formatted="false">"Find"</string>
+    <string name="go_to_line" formatted="false">"Go to line"</string>
+    <string name="line_or_line_column" formatted="false">"Line or line:column"</string>
+    <string name="go" formatted="false">"Go"</string>
+    <string name="close_find" formatted="false">"Close find"</string>
+    <string name="no_matches" formatted="false">"No matches"</string>
+    <string name="this_file" formatted="false">"This file"</string>
+    <string name="project" formatted="false">"Project"</string>
+    <string name="whole_word" formatted="false">"Word"</string>
+    <string name="previous_match" formatted="false">"Previous match"</string>
+    <string name="next_match" formatted="false">"Next match"</string>
+    <string name="replace" formatted="false">"Replace"</string>
+    <string name="replace_all" formatted="false">"Replace all"</string>
 </resources>
