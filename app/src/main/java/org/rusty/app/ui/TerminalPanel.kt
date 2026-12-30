@@ -90,7 +90,10 @@ fun TerminalCollapsedBar(
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -538,7 +541,7 @@ private fun TerminalKey(
 ) {
     Box(
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .height(48.dp)
             .widthIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),
