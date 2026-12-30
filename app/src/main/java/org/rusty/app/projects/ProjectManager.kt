@@ -89,15 +89,7 @@ class ProjectManager(baseDir: File) {
     private fun entryFile(project: Project): File = File(project.dir, ENTRY_FILE)
 
     /** Relative path of the project's entry source file (defaults to `src/main.rs`). */
-    fun entryPath(project: Project): String {
-        val file = entryFile(project)
-        if (!file.isFile) return "src/main.rs"
-        val raw = runCatching { file.readText().trim() }.getOrNull().orEmpty().replace('\\', '/')
-        if (raw.isEmpty() || raw.startsWith("/") || raw.split('/').any { it == ".." || it == "." }) {
-            return "src/main.rs"
-        }
-        return raw
-    }
+    fun entryPath(project: Project): String = entryPathOf(project)
 
     private fun setEntryPath(project: Project, path: String) {
         val file = entryFile(project)
@@ -934,9 +926,19 @@ fn main() {
 
         private const val ENTRY_FILE = ".rusty-entry"
 
+        private fun entryPathOf(project: Project): String {
+            val file = File(project.dir, ENTRY_FILE)
+            if (!file.isFile) return "src/main.rs"
+            val raw = runCatching { file.readText().trim() }.getOrNull().orEmpty().replace('\\', '/')
+            if (raw.isEmpty() || raw.startsWith("/") || raw.split('/').any { it == ".." || it == "." }) {
+                return "src/main.rs"
+            }
+            return raw
+        }
+
         /** Relative path the generated wrapper includes for the project's entry source. */
         private fun wrapperIncludePath(project: Project): String {
-            val entry = entryPath(project)
+            val entry = entryPathOf(project)
             val src = File(project.dir, "src").toPath()
             val target = File(project.dir, entry).toPath()
             return runCatching { src.relativize(target).toString().replace('\\', '/') }

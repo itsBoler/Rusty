@@ -1892,7 +1892,7 @@ fun EditorScreen(
                             val oldPath = currentPath
                             openTabs = openTabs.map { if (it == oldPath) newPath else it }
                             tabStates = tabStates - oldPath
-                            tabDrafts = tabDrafts.mapKeys { (k, v) -> if (k == oldPath) newPath else v }
+                            tabDrafts = tabDrafts.mapKeys { (k, _) -> if (k == oldPath) newPath else k }
                             currentPath = newPath
                             fileMissing = false
                             followCaret = true
