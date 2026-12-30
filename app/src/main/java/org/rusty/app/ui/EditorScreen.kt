@@ -507,6 +507,7 @@ fun EditorScreen(
     }
 
     fun startRun() {
+        if (!saveIfDirty()) return
         if (isGraphics) {
             if (graphicsVisible && (graphicsPhase == GraphicsPhase.BUILDING || graphicsPhase == GraphicsPhase.RUNNING)) {
                 return

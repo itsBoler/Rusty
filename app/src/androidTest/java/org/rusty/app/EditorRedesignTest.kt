@@ -201,6 +201,14 @@ class EditorRedesignTest {
         assertFalse(result.isError)
         waitFor("deleted file not noticed") { UiProbe.current().fileMissing }
 
+        // Run must abort when the pre-run save fails.
+        composeRule.onNodeWithTag("run_button").performClick()
+        waitFor("Run did not report save failure") {
+            UiProbe.current().notice.contains("save failed")
+        }
+        assertTrue("Run must not start when saving fails", UiProbe.current().runStatus == "Idle")
+        assertFalse("deleted file must not be recreated by Run", File(p.dir, "src/main.rs").exists())
+
         composeRule.onNodeWithTag("open_explorer").performClick()
         waitFor("explorer not shown") { nodeExists("explorer_drawer") }
         composeRule.onNodeWithTag("all_projects_button").performClick()

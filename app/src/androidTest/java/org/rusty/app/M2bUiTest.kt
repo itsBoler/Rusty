@@ -243,7 +243,7 @@ class M2bUiTest {
     }
 
     @Test
-    fun zRunButtonStartsDiskBuildWithoutSaving() {
+    fun zRunButtonSavesBufferBeforeStartingBuild() {
         val tc = TestToolchain.ensure(context)
         assumeTrue("toolchain not installed and no URL provided", tc != null)
 
@@ -256,20 +256,20 @@ class M2bUiTest {
         composeRule.onNodeWithTag("snippet_fn").performClick()
         composeRule.waitUntil(5_000) { UiProbe.current().dirty }
         composeRule.onNodeWithText("● unsaved · Save").assertIsDisplayed()
+        val editedText = editorText()
         val originalDisk = File(p.dir, "src/main.rs").readText()
 
-        // M2-34: Run never saves; it starts a build from the saved disk bytes.
+        // Run must auto-save the dirty buffer before building.
         composeRule.onNodeWithTag("run_button").performClick()
+        composeRule.waitUntil(5_000) {
+            File(p.dir, "src/main.rs").readText() == editedText
+        }
+        assertTrue("disk must have changed from the old file", editedText != originalDisk)
+        assertFalse("unsaved marker must clear after Run auto-save", UiProbe.current().dirty)
         waitProbe("Run did not finish", 120_000) {
             val s = UiProbe.current().runStatus
             s.contains("Finished") || s.contains("failed") || s.contains("Error") || s.contains("Exited")
         }
-        assertEquals(
-            "Run must not save the dirty buffer",
-            originalDisk,
-            File(p.dir, "src/main.rs").readText(),
-        )
-        assertTrue("unsaved marker must remain after Run click", UiProbe.current().dirty)
         assertTrue(
             "Run must start the real build/run pipeline, status=${UiProbe.current().runStatus}",
             UiProbe.current().runStatus.contains("Compiling") ||
