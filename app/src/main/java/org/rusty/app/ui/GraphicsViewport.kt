@@ -313,7 +313,7 @@ fun GraphicsViewportOverlay(
 
     Box(
         modifier = frameModifier
-            .background(Color(0xFF0B0D10))
+            .background(RustyPalette.EditorBackground)
             .then(
                 if (fullscreen) Modifier else Modifier.border(
                     BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
@@ -532,7 +532,7 @@ private fun BoxScope.FloatingWindowHeader(
             .align(Alignment.TopStart)
             .fillMaxWidth()
             .height(with(density) { headerPx.toDp() })
-            .background(Color(0xE611151B))
+            .background(RustyPalette.HeaderSurface)
             .zIndex(10f)
             .padding(start = cornerPadDp, end = cornerPadDp, top = 10.dp)
             .testTag("graphics_window_header"),
@@ -638,7 +638,7 @@ private fun MinimizedWindowHeader(
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF11151B))
+            .background(RustyPalette.WindowChrome)
             .zIndex(10f)
             .padding(start = cornerPadDp, end = cornerPadDp)
             .testTag("graphics_window_header"),

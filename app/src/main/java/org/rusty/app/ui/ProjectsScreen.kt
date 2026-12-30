@@ -233,7 +233,7 @@ fun ProjectsScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().weight(1f),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 20.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (!showFirstRun) {

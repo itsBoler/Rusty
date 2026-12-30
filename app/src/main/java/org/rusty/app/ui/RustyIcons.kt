@@ -299,7 +299,7 @@ private fun buildIcon(
     viewportHeight = 24f,
 ).apply {
     path(
-        fill = SolidColor(Color.Black),
+        fill = SolidColor(RustyPalette.Scrim),
         pathFillType = if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero,
     ) {
         block()

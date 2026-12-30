@@ -166,7 +166,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         Column(
             Modifier.fillMaxSize().weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             WarmUpStatusCard()

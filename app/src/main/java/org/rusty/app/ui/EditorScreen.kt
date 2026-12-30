@@ -1728,7 +1728,7 @@ fun EditorScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(RustyPalette.Scrim.copy(alpha = 0.45f))
                     .clickable { drawerOpen = false }
                     .zIndex(4f),
             )

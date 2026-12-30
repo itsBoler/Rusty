@@ -1,7 +1,6 @@
 package org.rusty.app
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -10,6 +9,8 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
+import org.rusty.app.ui.RustyPalette
 
 /**
  * Builds the view hierarchy for [GraphicsActivity].
@@ -30,7 +31,7 @@ internal object GraphicsViewportViews {
     ): Built {
         if (exportMode) return Built(surfaceView, null)
         val status = TextView(context).apply {
-            setTextColor(Color.parseColor("#C9CFD9"))
+            setTextColor(RustyPalette.StatusText.toArgb())
             setTypeface(Typeface.MONOSPACE)
             textSize = 13f
             val pad = dp(context, 16)
@@ -51,7 +52,7 @@ internal object GraphicsViewportViews {
         }
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0B0D10"))
+            setBackgroundColor(RustyPalette.EditorBackground.toArgb())
             addView(
                 surfaceView,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
@@ -67,14 +68,14 @@ internal object GraphicsViewportViews {
             this.text = text
             isAllCaps = false
             textSize = 15f
-            setTextColor(if (primary) Color.parseColor("#1B0F09") else Color.parseColor("#ECEEF2"))
+            setTextColor(if (primary) RustyPalette.OnRust.toArgb() else RustyPalette.Text.toArgb())
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 24).toFloat()
                 if (primary) {
-                    setColor(Color.parseColor("#E58A5E"))
+                    setColor(RustyPalette.Rust.toArgb())
                 } else {
-                    setColor(Color.parseColor("#1E232A"))
-                    setStroke(2, Color.parseColor("#303744"))
+                    setColor(RustyPalette.SurfaceHigh.toArgb())
+                    setStroke(2, RustyPalette.Outline.toArgb())
                 }
             }
             stateListAnimator = null

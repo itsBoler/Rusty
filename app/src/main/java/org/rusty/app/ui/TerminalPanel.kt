@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -63,9 +64,9 @@ import org.rusty.app.terminal.RustyTerminalSession
 private val TerminalBg = RustyPalette.EditorBackground
 private val TerminalText = RustyPalette.CodeText
 private val TerminalMuted = RustyPalette.CodeMuted
-private val AiLogBg = 0xFF0B0D10.toInt()
-private val AiLogText = 0xFFE6E8EC.toInt()
-private val AiLogMuted = 0xFF8C95A3.toInt()
+private val AiLogBg = RustyPalette.EditorBackground.toArgb()
+private val AiLogText = RustyPalette.CodeText.toArgb()
+private val AiLogMuted = RustyPalette.CodeMuted.toArgb()
 
 @Composable
 fun TerminalCollapsedBar(

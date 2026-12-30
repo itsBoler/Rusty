@@ -68,7 +68,7 @@ fun McpStatusScreen(onBack: () -> Unit) {
             showAi = true,
         )
         Column(
-            Modifier.fillMaxSize().weight(1f).padding(horizontal = 12.dp),
+            Modifier.fillMaxSize().weight(1f).padding(horizontal = 16.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

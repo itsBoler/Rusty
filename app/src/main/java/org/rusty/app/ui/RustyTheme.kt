@@ -41,11 +41,20 @@ object RustyPalette {
     val DangerDeep = Color(0xFF3A1A1D)
     val Text = Color(0xFFECEEF2)
     val TextMuted = Color(0xFFA5ADBA)
+    val OnRust = Color(0xFF1B0F09)
+    val Scrim = Color(0xFF000000)
+    val StatusText = Color(0xFFC9CFD9)
+    val HeaderSurface = Color(0xE611151B)
+    val WindowChrome = Color(0xFF11151B)
+    val SyntaxComment = Color(0xFF7C8796)
+    val SyntaxString = Color(0xFFD8B27C)
+    val SyntaxKeyword = Color(0xFFE8926B)
+    val SyntaxType = Color(0xFF7FC8B2)
 }
 
 private val RustyColors = darkColorScheme(
     primary = RustyPalette.Rust,
-    onPrimary = Color(0xFF1B0F09),
+    onPrimary = RustyPalette.OnRust,
     primaryContainer = RustyPalette.RustDeep,
     onPrimaryContainer = Color(0xFFFFDCCB),
     secondary = RustyPalette.Mint,
@@ -69,7 +78,7 @@ private val RustyColors = darkColorScheme(
     onErrorContainer = Color(0xFFFFD7D7),
     outline = RustyPalette.Outline,
     outlineVariant = RustyPalette.OutlineSubtle,
-    scrim = Color(0xFF000000),
+    scrim = RustyPalette.Scrim,
     inverseSurface = Color(0xFFE6E8EC),
     inverseOnSurface = Color(0xFF171A1F),
     inversePrimary = Color(0xFF8A3C1C),

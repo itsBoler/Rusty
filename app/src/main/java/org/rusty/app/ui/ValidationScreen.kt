@@ -52,7 +52,7 @@ fun ValidationScreen(controller: ValidationController, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         RustyTopBar(title = "Phase 2.5 validation", subtitle = "Toolchain bundle validation", onBack = onBack, showAi = true)
         Column(
-            Modifier.fillMaxSize().weight(1f).padding(horizontal = 12.dp),
+            Modifier.fillMaxSize().weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             RustyCard {
