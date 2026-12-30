@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,7 +81,7 @@ fun TerminalCollapsedBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .testTag("terminal_collapsed")
             .clickable(onClick = onExpand),
         color = RustyPalette.Surface,
@@ -101,7 +102,7 @@ fun TerminalCollapsedBar(
                 "Terminal · $status",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -109,7 +110,7 @@ fun TerminalCollapsedBar(
                 "Ln $line, Col $column",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
             )
         }
     }
@@ -172,7 +173,7 @@ fun TerminalExpandedPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Vertical,
@@ -191,13 +192,13 @@ fun TerminalExpandedPanel(
                     onClick = { onTabSelected("ai") },
                 )
                 Box(Modifier.weight(1f))
-                IconButton(onClick = onCopy, modifier = Modifier.size(44.dp).testTag("terminal_copy")) {
+                IconButton(onClick = onCopy, modifier = Modifier.size(48.dp).testTag("terminal_copy")) {
                     Icon(RustyIcons.Copy, contentDescription = "Copy terminal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onClear, modifier = Modifier.size(44.dp).testTag("terminal_clear")) {
+                IconButton(onClick = onClear, modifier = Modifier.size(48.dp).testTag("terminal_clear")) {
                     Icon(RustyIcons.Trash, contentDescription = "Clear terminal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onMaximize, modifier = Modifier.size(44.dp).testTag("terminal_maximize")) {
+                IconButton(onClick = onMaximize, modifier = Modifier.size(48.dp).testTag("terminal_maximize")) {
                     Icon(
                         if (maximized) RustyIcons.Minimize else RustyIcons.Maximize,
                         contentDescription = if (maximized) "Restore terminal" else "Maximize terminal",
@@ -253,7 +254,7 @@ fun TerminalExpandedPanel(
                                         diag.render(),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = FontFamily.Monospace,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     )
@@ -271,7 +272,7 @@ fun TerminalExpandedPanel(
 private fun TerminalTabLabel(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart,
@@ -306,7 +307,7 @@ private fun AiLogTabLabel(
     val unread = logs[projectName].orEmpty().length > aiSeenLen && !active
     Row(
         modifier = Modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .testTag("terminal_tab_ai_log")
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
@@ -505,7 +506,7 @@ fun TerminalAccessoryRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .heightIn(min = 48.dp)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -537,7 +538,7 @@ private fun TerminalKey(
 ) {
     Box(
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),

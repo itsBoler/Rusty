@@ -78,9 +78,9 @@ fun ValidationScreen(controller: ValidationController, onBack: () -> Unit) {
                     ) {
                         Button(
                             onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        ) { Text("Pick + install toolchain bundle", maxLines = 1) }
+                        ) { Text("Pick + install toolchain bundle", maxLines = 2) }
                         OutlinedButton(
                             onClick = {
                                 val send = Intent(Intent.ACTION_SEND)
@@ -88,9 +88,9 @@ fun ValidationScreen(controller: ValidationController, onBack: () -> Unit) {
                                     .putExtra(Intent.EXTRA_TEXT, controller.reportText())
                                 context.startActivity(Intent.createChooser(send, "Share validation report"))
                             },
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        ) { Text("Share report", maxLines = 1) }
+                        ) { Text("Share report", maxLines = 2) }
                     }
                 }
             }
@@ -100,19 +100,19 @@ fun ValidationScreen(controller: ValidationController, onBack: () -> Unit) {
             ) {
                 Button(
                     onClick = { controller.runHello() },
-                    modifier = Modifier.heightIn(min = 40.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("Compile → execute", maxLines = 1) }
+                ) { Text("Compile → execute", maxLines = 2) }
                 OutlinedButton(
                     onClick = { controller.runSpin() },
-                    modifier = Modifier.heightIn(min = 40.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("Compile long program", maxLines = 1) }
+                ) { Text("Compile long program", maxLines = 2) }
                 OutlinedButton(
                     onClick = { controller.stop() },
-                    modifier = Modifier.heightIn(min = 40.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("■ Stop running program", maxLines = 1) }
+                ) { Text("■ Stop running program", maxLines = 2) }
             }
             RustyCard(Modifier.fillMaxWidth().weight(1f)) {
                 Box(

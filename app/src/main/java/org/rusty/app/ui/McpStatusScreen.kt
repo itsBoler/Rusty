@@ -80,19 +80,19 @@ fun McpStatusScreen(onBack: () -> Unit) {
                         clipboard.setText(AnnotatedString(report))
                         notice = "Report copied to clipboard"
                     },
-                    modifier = Modifier.heightIn(min = 38.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("Copy report", maxLines = 1) }
+                ) { Text("Copy report", maxLines = 2) }
                 OutlinedButton(
                     onClick = { tab = "report" },
-                    modifier = Modifier.heightIn(min = 38.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("Report", maxLines = 1) }
+                ) { Text("Report", maxLines = 2) }
                 OutlinedButton(
                     onClick = { tab = "session" },
-                    modifier = Modifier.heightIn(min = 38.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("Session log", maxLines = 1) }
+                ) { Text("Session log", maxLines = 2) }
             }
             if (notice.isNotEmpty()) {
                 Text(

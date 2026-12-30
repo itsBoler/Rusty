@@ -219,13 +219,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                                 McpRuntime.setEnabled(context, next)
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.heightIn(min = 40.dp),
-                        ) { Text(if (mcpEnabled) "Disable AI access (MCP)" else "Enable AI access (MCP)", maxLines = 1) }
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text(if (mcpEnabled) "Disable AI access (MCP)" else "Enable AI access (MCP)", maxLines = 2) }
                         OutlinedButton(
                             onClick = onOpenMcp,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.heightIn(min = 40.dp),
-                        ) { Text("MCP status / report", maxLines = 1) }
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("MCP status / report", maxLines = 2) }
                     }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -239,13 +239,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                                 mcpNotice = "Setup command copied and shown below — paste it in the Acode Alpine terminal"
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.heightIn(min = 40.dp),
-                        ) { Text("Copy setup command", maxLines = 1) }
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Copy setup command", maxLines = 2) }
                         TextButton(
                             onClick = { confirm = "rotate" },
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Rotate token", maxLines = 1) }
+                        ) { Text("Rotate token", maxLines = 2) }
                     }
                     if (mcpNotice.isNotEmpty()) {
                         Text(
@@ -314,7 +314,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Apply port", maxLines = 1) }
+                        ) { Text("Apply port", maxLines = 2) }
                     }
                     mcpState.error?.let {
                         Text("MCP error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -415,15 +415,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         OutlinedButton(
                             onClick = { confirm = "clear" },
                             enabled = !warming,
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Clear build cache", maxLines = 1) }
+                        ) { Text("Clear build cache", maxLines = 2) }
                         OutlinedButton(
                             onClick = { confirm = "reinstall" },
                             enabled = !warming && !toolchainBusy && abi != null,
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text(if (installedPair == null) "Download toolchain" else "Reinstall toolchain", maxLines = 1) }
+                        ) { Text(if (installedPair == null) "Download toolchain" else "Reinstall toolchain", maxLines = 2) }
                     }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -432,15 +432,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         OutlinedButton(
                             onClick = { importLauncher.launch(arrayOf("*/*")) },
                             enabled = !warming && !toolchainBusy && abi != null,
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Import toolchain", maxLines = 1) }
+                        ) { Text("Import toolchain", maxLines = 2) }
                         OutlinedButton(
                             onClick = { confirm = "remove" },
                             enabled = !warming && !toolchainBusy && installedPair != null,
-                            modifier = Modifier.heightIn(min = 40.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Remove toolchain", maxLines = 1) }
+                        ) { Text("Remove toolchain", maxLines = 2) }
                     }
                     Text(
                         "Import installs a .zip bundle offline (manifest/layout verified). Reinstall downloads the bundle. " +

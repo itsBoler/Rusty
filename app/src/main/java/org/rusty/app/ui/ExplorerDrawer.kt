@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -142,13 +143,13 @@ fun ExplorerDrawer(
                 )
                 IconButton(
                     onClick = { openDialog("new_file", null, "src/new.rs") },
-                    modifier = Modifier.size(44.dp).testTag("explorer_new_file"),
+                    modifier = Modifier.size(48.dp).testTag("explorer_new_file"),
                 ) {
                     Icon(RustyIcons.FilePlus, contentDescription = "New file", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(
                     onClick = { openDialog("new_folder", null, "") },
-                    modifier = Modifier.size(44.dp).testTag("explorer_new_folder"),
+                    modifier = Modifier.size(48.dp).testTag("explorer_new_folder"),
                 ) {
                     Icon(RustyIcons.FolderPlus, contentDescription = "New folder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -157,7 +158,7 @@ fun ExplorerDrawer(
                         searchOpen = !searchOpen
                         if (!searchOpen) query = ""
                     },
-                    modifier = Modifier.size(44.dp).testTag("explorer_search_toggle"),
+                    modifier = Modifier.size(48.dp).testTag("explorer_search_toggle"),
                 ) {
                     Icon(
                         RustyIcons.Search,
@@ -202,7 +203,7 @@ fun ExplorerDrawer(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(40.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("explorer_item_${entry.path}")
                                 .background(if (selected) RustyPalette.RustDeep.copy(alpha = 0.8f) else Color.Transparent)
                                 .combinedClickable(

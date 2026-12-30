@@ -54,6 +54,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -720,8 +722,8 @@ private fun HeaderIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .size(48.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center,
@@ -852,7 +854,7 @@ private fun GraphicsControlButton(
     onToggleMode: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val sizeDp = 44.dp
+    val sizeDp = 48.dp
     val sizePx = with(density) { sizeDp.toPx() }
     val cw = containerWidthPx.coerceAtLeast(1f)
     val ch = containerHeightPx.coerceAtLeast(1f)
@@ -906,6 +908,7 @@ private fun GraphicsControlButton(
             .offset { IntOffset(buttonPx.first.roundToInt(), buttonPx.second.roundToInt()) }
             .size(sizeDp)
             .zIndex(30f)
+            .semantics { contentDescription = "Graphics controls and menu" }
             .alpha(buttonAlpha)
             .clip(CircleShape)
             .testTag("graphics_controls_button")
@@ -1100,7 +1103,7 @@ private fun ControlRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .heightIn(min = 48.dp)
             .testTag(tag)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp),
@@ -1111,7 +1114,7 @@ private fun ControlRow(
             style = MaterialTheme.typography.labelMedium,
             color = if (enabled) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

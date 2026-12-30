@@ -144,7 +144,7 @@ private const val RESULT_FILE = ".rusty-graphics-result"
 private const val DEFAULT_FONT_SP = 13f
 private const val MIN_FONT_SP = 9f
 private const val MAX_FONT_SP = 24f
-private const val ACCESSORY_DP = 44
+private const val ACCESSORY_DP = 48
 private const val DEFAULT_TERMINAL_FRACTION = 0.42f
 private const val MIN_TERMINAL_FRACTION = 0.22f
 private const val MAX_TERMINAL_FRACTION = 0.85f
@@ -2213,7 +2213,7 @@ private fun FileTabs(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(44.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -2264,7 +2264,7 @@ private fun FileTabs(
                     "● unsaved · Save",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
+                    maxLines = 2,
                     modifier = Modifier
                         .testTag("unsaved_hint")
                         .clickable(onClick = onSaveHint)
@@ -2274,7 +2274,7 @@ private fun FileTabs(
             Box {
                 IconButton(
                     onClick = onMenuOpen,
-                    modifier = Modifier.size(44.dp).testTag("file_dropdown"),
+                    modifier = Modifier.size(48.dp).testTag("file_dropdown"),
                 ) {
                     Icon(
                         RustyIcons.Files,
@@ -2548,7 +2548,7 @@ private fun AccessoryKey(
     Box(
         modifier = modifier
             .height(ACCESSORY_DP.dp)
-            .widthIn(min = 44.dp)
+            .widthIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 3.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,

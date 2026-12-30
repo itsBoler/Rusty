@@ -252,12 +252,12 @@ fun ProjectsScreen(
                 ) {
                     Button(
                         onClick = { showNew = !showNew; error = null },
-                        modifier = Modifier.heightIn(min = 40.dp),
-                    ) { Text(if (showNew) "Close" else "New project", maxLines = 1) }
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(if (showNew) "Close" else "New project", maxLines = 2) }
                     OutlinedButton(
                         onClick = { importLauncher.launch(null) },
-                        modifier = Modifier.heightIn(min = 40.dp),
-                    ) { Text("Import project", maxLines = 1) }
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Import project", maxLines = 2) }
                 }
             }
             if (showFirstRun) {
@@ -342,9 +342,9 @@ fun ProjectsScreen(
                                             recent = manager.recent()
                                             onOpen(project)
                                         },
-                                        modifier = Modifier.heightIn(min = 36.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    ) { Text(project.name, maxLines = 1) }
+                                    ) { Text(project.name, maxLines = 2) }
                                 }
                             }
                         }
@@ -546,10 +546,10 @@ private fun StorageCard(
                 ) {
                     Button(
                         onClick = onGrant,
-                        modifier = Modifier.heightIn(min = 40.dp).testTag("storage_grant_button"),
-                    ) { Text(label, maxLines = 1) }
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("storage_grant_button"),
+                    ) { Text(label, maxLines = 2) }
                     if (state.granted) {
-                        TextButton(onClick = onGrant) { Text("Retry", maxLines = 1) }
+                        TextButton(onClick = onGrant) { Text("Retry", maxLines = 2) }
                     }
                 }
             } else if (state.migrated.isNotEmpty()) {
@@ -597,9 +597,9 @@ private fun NewProjectCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onCreate, enabled = !busy) {
-                    Text(if (busy) "Creating…" else "Create", maxLines = 1)
+                    Text(if (busy) "Creating…" else "Create", maxLines = 2)
                 }
-                OutlinedButton(onClick = onCancel, enabled = !busy) { Text("Cancel", maxLines = 1) }
+                OutlinedButton(onClick = onCancel, enabled = !busy) { Text("Cancel", maxLines = 2) }
             }
         }
     }
