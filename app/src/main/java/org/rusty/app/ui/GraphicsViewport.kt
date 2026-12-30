@@ -265,7 +265,7 @@ fun GraphicsViewportOverlay(
     val fullscreen = mode == "fullscreen"
     val minW = with(density) { 190.dp.toPx() }.coerceAtMost(cw)
     val minH = with(density) { 140.dp.toPx() }.coerceAtMost(ch)
-    val headerPx = with(density) { 46.dp.toPx() }.coerceAtMost(ch)
+    val headerPx = with(density) { 58.dp.toPx() }.coerceAtMost(ch)
     val snapThreshold = with(density) { 18.dp.toPx() }
     val edgePx = with(density) { 10.dp.toPx() }
     val cornerPx = with(density) { 24.dp.toPx() }
@@ -455,7 +455,7 @@ fun GraphicsViewportOverlay(
                 stats = stats,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 10.dp, top = if (fullscreen) 10.dp else 46.dp)
+                    .padding(start = 10.dp, top = if (fullscreen) 10.dp else 58.dp)
                     .zIndex(12f),
             )
         }
@@ -464,7 +464,7 @@ fun GraphicsViewportOverlay(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = if (fullscreen) 10.dp else 46.dp, start = 10.dp, end = 10.dp)
+                    .padding(top = if (fullscreen) 10.dp else 58.dp, start = 10.dp, end = 10.dp)
                     .zIndex(13f)
                     .testTag("graphics_notice"),
                 color = MaterialTheme.colorScheme.secondaryContainer,
