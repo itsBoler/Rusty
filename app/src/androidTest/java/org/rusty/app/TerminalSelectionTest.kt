@@ -335,8 +335,9 @@ class TerminalSelectionTest {
             val cLoc = IntArray(2)
             content.getLocationOnScreen(cLoc)
             val b = node.boundsInRoot
-            val x = cLoc[0] + b.left + b.width * 0.15f
-            val y = cLoc[1] + b.top + b.height * 0.5f
+            // Stay away from the system clipboard overlay at bottom-left after a copy.
+            val x = cLoc[0] + b.left + b.width * 0.70f
+            val y = cLoc[1] + b.top + b.height * 0.30f
             injectLongPress(x, y)
             Thread.sleep(400)
         }
