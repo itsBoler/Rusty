@@ -28,7 +28,10 @@ object UiPolicy {
                 action = ErrorAction.OPEN_SETTINGS,
             )
         }
-        if (status.startsWith("Compile failed") || (status.startsWith("Error") && hasDiagnostics)) {
+        if (status.startsWith("Compile failed") ||
+            status.startsWith("No library produced") ||
+            (status.startsWith("Error") && hasDiagnostics)
+        ) {
             return if (hasJumpableDiagnostic) {
                 ErrorGuide(
                     sentence = "Build failed. Jump to the first error, fix it, then save and tap Run again.",

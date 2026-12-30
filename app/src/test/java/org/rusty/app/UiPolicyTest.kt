@@ -33,6 +33,9 @@ class UiPolicyTest {
         val buildNoJump = UiPolicy.errorGuide("Compile failed (10ms)", hasDiagnostics = true, hasJumpableDiagnostic = false)
         assertEquals(UiPolicy.ErrorAction.OPEN_TERMINAL, buildNoJump!!.action)
 
+        val noLibrary = UiPolicy.errorGuide("No library produced", hasDiagnostics = true, hasJumpableDiagnostic = false)
+        assertEquals(UiPolicy.ErrorAction.OPEN_TERMINAL, noLibrary!!.action)
+
         val crash = UiPolicy.errorGuide("Program panicked at src/main.rs:1:1", hasDiagnostics = false, hasJumpableDiagnostic = false)
         assertEquals(UiPolicy.ErrorAction.OPEN_TERMINAL, crash!!.action)
         assertTrue(crash.sentence.startsWith("Program crashed."))
