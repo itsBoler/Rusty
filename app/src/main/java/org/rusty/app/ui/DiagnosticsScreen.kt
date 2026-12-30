@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -42,6 +43,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.R
 import org.rusty.app.BuildConfig
 import org.rusty.app.UiProbe
 import org.rusty.app.diagnostics.CrashStore
@@ -116,7 +118,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear build cache?") },
+            title = { Text(stringResource(R.string.clear_build_cache)) },
             text = {
                 Text(
                     "Deletes the shared build cache ($cacheSize). Dependencies are " +
@@ -155,9 +157,9 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                             refresh++
                         }
                     }
-                }) { Text("Clear") }
+                }) { Text(stringResource(R.string.clear)) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
@@ -183,8 +185,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     RustyInfoRow("Cache size", cacheSize)
                     RustyInfoRow("Cache dir", ProjectBuilder.targetDir(context).absolutePath, mono = true)
                     RustyInfoRow("Dependency lock", ProjectBuilder.graphicsLock(context).absolutePath, mono = true)
-                    Text(
-                        "The key derives from real inputs (rustc, profile, SDK sources, pinned lock, wrappers). " +
+                    Text(stringResource(R.string.the_key_derives_from_real_inputs_rustc_pro) +
                             "\"stored\" is what the last build stamped.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -200,7 +201,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                         "kept = reused; changed = dirty units rebuilt; CLEARED = target wiped.",
                     )
                     if (decisions.isEmpty()) {
-                        Text("(none yet)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.none_yet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         decisions.forEach { d ->
                             val verdict = DiagnosticsStore.cacheVerdict(d)
@@ -244,7 +245,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                         "Compiled > 5 crates (or any Rusty SDK crate): what rebuilt, how long and why.",
                     )
                     if (slowBuilds.isEmpty()) {
-                        Text("(none yet)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.none_yet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         slowBuilds.forEach { s ->
                             Text(
@@ -302,7 +303,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(14.dp)) {
                     RustySectionTitle("Last exits / crashes", "Android exit reasons plus uncaught exceptions.")
                     if (exits.isEmpty()) {
-                        Text("(no exits recorded)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.no_exits_recorded), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         exits.takeLast(6).forEach { e ->
                             val isCrash = e.importance < 400 &&
@@ -320,7 +321,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                     }
                     if (crashes.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
-                        Text("Uncaught exceptions", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.uncaught_exceptions), style = MaterialTheme.typography.titleSmall)
                         Text(
                             crashes.trim().lines().takeLast(12).joinToString("\n"),
                             style = MaterialTheme.typography.bodySmall,
@@ -343,12 +344,12 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                             onClick = { confirmClear = true },
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Clear build cache", maxLines = 2) }
+                        ) { Text(stringResource(R.string.clear_build_cache_2), maxLines = 2) }
                         OutlinedButton(
                             onClick = { rerunWarmUp(force = true) },
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Retry warm-up", maxLines = 2) }
+                        ) { Text(stringResource(R.string.retry_warm_up), maxLines = 2) }
                     }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -358,7 +359,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                             onClick = { clipboard.setText(AnnotatedString(fullText)) },
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Copy diagnostics", maxLines = 2) }
+                        ) { Text(stringResource(R.string.copy_diagnostics), maxLines = 2) }
                         OutlinedButton(
                             onClick = {
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, fullText)
@@ -366,7 +367,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Share diagnostics", maxLines = 2) }
+                        ) { Text(stringResource(R.string.share_diagnostics), maxLines = 2) }
                     }
                 }
             }
@@ -383,7 +384,7 @@ private fun WarmUpStatusCard() {
     RustyCard {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Status", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.status), style = MaterialTheme.typography.titleMedium)
                 RustyBadge(
                     text = when {
                         running -> "preparing graphics"

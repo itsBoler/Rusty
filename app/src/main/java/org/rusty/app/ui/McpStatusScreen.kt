@@ -31,10 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import org.rusty.app.R
 import org.rusty.app.BuildConfig
 import org.rusty.app.UiProbe
 import org.rusty.app.mcp.McpRuntime
@@ -82,17 +84,17 @@ fun McpStatusScreen(onBack: () -> Unit) {
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("Copy report", maxLines = 2) }
+                ) { Text(stringResource(R.string.copy_report), maxLines = 2) }
                 OutlinedButton(
                     onClick = { tab = "report" },
                     modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("Report", maxLines = 2) }
+                ) { Text(stringResource(R.string.report), maxLines = 2) }
                 OutlinedButton(
                     onClick = { tab = "session" },
                     modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                ) { Text("Session log", maxLines = 2) }
+                ) { Text(stringResource(R.string.session_log), maxLines = 2) }
             }
             if (notice.isNotEmpty()) {
                 Text(

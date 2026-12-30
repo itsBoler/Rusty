@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -56,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.R
 import org.rusty.app.RustyApp
 import org.rusty.app.StorageState
 import org.rusty.app.UiProbe
@@ -220,8 +222,8 @@ fun ProjectsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            TextButton(onClick = onOpenDiagnostics) { Text("Diagnostics") }
-            TextButton(onClick = onOpenSettings) { Text("Settings") }
+            TextButton(onClick = onOpenDiagnostics) { Text(stringResource(R.string.diagnostics)) }
+            TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings)) }
             Spacer(Modifier.weight(1f))
             Text(
                 "${projects.size} project" + if (projects.size == 1) "" else "s",
@@ -257,7 +259,7 @@ fun ProjectsScreen(
                     OutlinedButton(
                         onClick = { importLauncher.launch(null) },
                         modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Import project", maxLines = 2) }
+                    ) { Text(stringResource(R.string.import_project), maxLines = 2) }
                 }
             }
             if (showFirstRun) {
@@ -397,12 +399,12 @@ fun ProjectsScreen(
     renameTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Rename project") },
+            title = { Text(stringResource(R.string.rename_project)) },
             text = {
                 OutlinedTextField(
                     value = renameName,
                     onValueChange = { renameName = it },
-                    label = { Text("Project name") },
+                    label = { Text(stringResource(R.string.project_name)) },
                     singleLine = true,
                 )
             },
@@ -419,16 +421,16 @@ fun ProjectsScreen(
                             reload()
                         }.onFailure { error = it.message ?: "Rename failed" }
                     }
-                }) { Text("Rename") }
+                }) { Text(stringResource(R.string.rename)) }
             },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete ${target.name}?") },
-            text = { Text("Deletes the project and its build outputs. This cannot be undone.") },
+            text = { Text(stringResource(R.string.deletes_the_project_and_its_build_outputs)) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteTarget = null
@@ -438,20 +440,19 @@ fun ProjectsScreen(
                         domain.workspace.clear(target.name)
                         reload()
                     }
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
     importUri?.let { uri ->
         AlertDialog(
             onDismissRequest = { if (!importing) importUri = null },
-            title = { Text("Import project") },
+            title = { Text(stringResource(R.string.import_project)) },
             text = {
                 Column {
-                    Text(
-                        "Imports a copy into Rusty. Edits here do not affect the original " +
+                    Text(stringResource(R.string.imports_a_copy_into_rusty_edits_here_do_no) +
                             "folder. Requires Cargo.toml and src/main.rs.",
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -459,7 +460,7 @@ fun ProjectsScreen(
                     OutlinedTextField(
                         value = importName,
                         onValueChange = { importName = it },
-                        label = { Text("New project name") },
+                        label = { Text(stringResource(R.string.new_project_name)) },
                         singleLine = true,
                     )
                     importError?.let {
@@ -468,7 +469,7 @@ fun ProjectsScreen(
                     }
                     if (importing) {
                         Spacer(Modifier.height(6.dp))
-                        Text("Copying…", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.copying), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -508,10 +509,10 @@ fun ProjectsScreen(
                             importError = it.message ?: "Import failed"
                         }
                     }
-                }) { Text("Import") }
+                }) { Text(stringResource(R.string.import)) }
             },
             dismissButton = {
-                TextButton(enabled = !importing, onClick = { importUri = null }) { Text("Cancel") }
+                TextButton(enabled = !importing, onClick = { importUri = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -549,7 +550,7 @@ private fun StorageCard(
                         modifier = Modifier.heightIn(min = 48.dp).testTag("storage_grant_button"),
                     ) { Text(label, maxLines = 2) }
                     if (state.granted) {
-                        TextButton(onClick = onGrant) { Text("Retry", maxLines = 2) }
+                        TextButton(onClick = onGrant) { Text(stringResource(R.string.retry), maxLines = 2) }
                     }
                 }
             } else if (state.migrated.isNotEmpty()) {
@@ -579,7 +580,7 @@ private fun NewProjectCard(
             OutlinedTextField(
                 value = newName,
                 onValueChange = onNameChange,
-                label = { Text("Project name") },
+                label = { Text(stringResource(R.string.project_name)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -599,7 +600,7 @@ private fun NewProjectCard(
                 Button(onClick = onCreate, enabled = !busy) {
                     Text(if (busy) "Creating…" else "Create", maxLines = 2)
                 }
-                OutlinedButton(onClick = onCancel, enabled = !busy) { Text("Cancel", maxLines = 2) }
+                OutlinedButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.cancel), maxLines = 2) }
             }
         }
     }
@@ -632,14 +633,14 @@ private fun ProjectCard(
                 TextButton(
                     modifier = Modifier.testTag("open_project_${project.name}"),
                     onClick = onOpen,
-                ) { Text("Open") }
+                ) { Text(stringResource(R.string.open)) }
             }
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                TextButton(onClick = onRename) { Text("Rename") }
-                TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onRename) { Text(stringResource(R.string.rename)) }
+                TextButton(onClick = onDelete) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -694,7 +695,7 @@ private fun ToolchainCard(
                     }
                 }
                 is ToolchainProvisioner.State.Extracting -> {
-                    Text("Extracting toolchain…", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.extracting_toolchain), style = MaterialTheme.typography.bodySmall)
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 is ToolchainProvisioner.State.Failed ->
@@ -704,8 +705,7 @@ private fun ToolchainCard(
                         color = MaterialTheme.colorScheme.error,
                     )
                 else ->
-                    Text(
-                        "Download the Rust toolchain once to build and run programs (~470 MB, about 1.5 GB on disk).",
+                    Text(stringResource(R.string.download_the_rust_toolchain_once_to_build),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -720,11 +720,10 @@ private fun ToolchainCard(
                 }
             } else if (showDeveloperTools) {
                 TextButton(onClick = onOpenValidation) {
-                    Text("Developer: install via Phase 2.5 validation")
+                    Text(stringResource(R.string.developer_install_via_phase_2_5_validation))
                 }
             } else {
-                Text(
-                    "Toolchain download is not configured in this build. Import a bundle in Settings.",
+                Text(stringResource(R.string.toolchain_download_is_not_configured_in_th),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -807,7 +806,7 @@ private fun FirstRunSetupCard(
                         }
                     }
                     is ToolchainProvisioner.State.Extracting -> {
-                        Text("Extracting toolchain…", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.extracting_toolchain), style = MaterialTheme.typography.bodySmall)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                     is ToolchainProvisioner.State.Failed ->
@@ -817,9 +816,8 @@ private fun FirstRunSetupCard(
                             color = MaterialTheme.colorScheme.error,
                         )
                     is ToolchainProvisioner.State.Installed ->
-                        Text("Installed. Next, prepare graphics.", style = MaterialTheme.typography.bodySmall)
-                    else -> Text(
-                        "Download once to build and run projects on this device.",
+                        Text(stringResource(R.string.installed_next_prepare_graphics), style = MaterialTheme.typography.bodySmall)
+                    else -> Text(stringResource(R.string.download_once_to_build_and_run_projects_on),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -835,11 +833,10 @@ private fun FirstRunSetupCard(
                         }
                     } else if (showDeveloperTools) {
                         TextButton(onClick = onOpenValidation) {
-                            Text("Developer: install via Phase 2.5 validation")
+                            Text(stringResource(R.string.developer_install_via_phase_2_5_validation))
                         }
                     } else {
-                        Text(
-                            "Toolchain download is not configured in this build. Import a bundle in Settings.",
+                        Text(stringResource(R.string.toolchain_download_is_not_configured_in_th),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -883,16 +880,14 @@ private fun FirstRunSetupCard(
                             Button(
                                 onClick = { provisioner.warmUp(force = true) },
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("setup_retry_warmup"),
-                            ) { Text("Retry preparation") }
+                            ) { Text(stringResource(R.string.retry_preparation)) }
                         }
                     }
-                    installed -> Text(
-                        "Graphics dependencies are ready; new graphics projects build faster.",
+                    installed -> Text(stringResource(R.string.graphics_dependencies_are_ready_new_graphi),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    else -> Text(
-                        "Runs once after the toolchain is installed.",
+                    else -> Text(stringResource(R.string.runs_once_after_the_toolchain_is_installed),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -936,11 +931,10 @@ private fun DeveloperCard(
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             RustySectionTitle("Developer tools", "Debug build helpers; not shown in release builds.")
             if (warmFailed) {
-                TextButton(onClick = { provisioner.warmUp(force = true) }) { Text("Developer: retry warm-up") }
+                TextButton(onClick = { provisioner.warmUp(force = true) }) { Text(stringResource(R.string.developer_retry_warm_up)) }
             }
             if (warmLog.isNotBlank()) {
-                Text(
-                    "warm-up: " + warmLog.trim().lines().last(),
+                Text(stringResource(R.string.warm_up) + warmLog.trim().lines().last(),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -965,8 +959,8 @@ private fun DeveloperCard(
             }
             TextButton(onClick = {
                 File(context.filesDir, "rusty/target").deleteRecursively()
-            }) { Text("Developer: clear build cache") }
-            TextButton(onClick = onOpenValidation) { Text("Developer: Phase 2.5 validation") }
+            }) { Text(stringResource(R.string.developer_clear_build_cache)) }
+            TextButton(onClick = onOpenValidation) { Text(stringResource(R.string.developer_phase_2_5_validation)) }
         }
     }
 }

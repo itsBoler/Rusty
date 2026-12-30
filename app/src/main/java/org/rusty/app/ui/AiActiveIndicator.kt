@@ -20,11 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import org.rusty.app.R
 import org.rusty.app.UiProbe
 import org.rusty.app.mcp.McpRuntime
 
@@ -67,8 +69,7 @@ fun AiActiveIndicator(modifier: Modifier = Modifier, compact: Boolean = false) {
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.semantics { contentDescription = label },
                 ) {
-                    Text(
-                        "● AI",
+                    Text(stringResource(R.string.ai),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),

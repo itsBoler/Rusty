@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -51,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.R
 import org.rusty.app.UiProbe
 import org.rusty.app.diagnostics.ResourceStats
 import org.rusty.app.mcp.McpAuth
@@ -177,7 +179,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                     }
                 }) { Text(if (action == "clear") "Clear" else if (action == "remove") "Remove" else if (action == "rotate") "Rotate" else "Reinstall") }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
@@ -195,9 +197,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("AI access (MCP)", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Localhost-only server for local AI agents.",
+                            Text(stringResource(R.string.ai_access_mcp), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.localhost_only_server_for_local_ai_agents),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -225,7 +226,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                             onClick = onOpenMcp,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("MCP status / report", maxLines = 2) }
+                        ) { Text(stringResource(R.string.mcp_status_report), maxLines = 2) }
                     }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -240,12 +241,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("Copy setup command", maxLines = 2) }
+                        ) { Text(stringResource(R.string.copy_setup_command), maxLines = 2) }
                         TextButton(
                             onClick = { confirm = "rotate" },
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Rotate token", maxLines = 2) }
+                        ) { Text(stringResource(R.string.rotate_token), maxLines = 2) }
                     }
                     if (mcpNotice.isNotEmpty()) {
                         Text(
@@ -261,8 +262,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                                 MaterialTheme.shapes.small,
                             ).padding(10.dp),
                         ) {
-                            Text(
-                                "Setup command (copied to clipboard; paste into the Acode Alpine/Termux terminal):",
+                            Text(stringResource(R.string.setup_command_copied_to_clipboard_paste_in),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -294,7 +294,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         OutlinedTextField(
                             value = mcpPortInput,
                             onValueChange = { mcpPortInput = it },
-                            label = { Text("MCP port (1024–65535)") },
+                            label = { Text(stringResource(R.string.mcp_port_1024_65535)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
@@ -314,14 +314,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Apply port", maxLines = 2) }
+                        ) { Text(stringResource(R.string.apply_port), maxLines = 2) }
                     }
                     mcpState.error?.let {
                         Text("MCP error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Column {
-                        Text(
-                            "MCP token: " + if (showToken) mcpToken else "••••••••••••",
+                        Text(stringResource(R.string.mcp_token) + if (showToken) mcpToken else "••••••••••••",
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -334,7 +333,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                             TextButton(onClick = {
                                 clipboard.setText(AnnotatedString(mcpToken))
                                 mcpNotice = "Token copied"
-                            }) { Text("Copy token") }
+                            }) { Text(stringResource(R.string.copy_token)) }
                         }
                     }
                     Row(
@@ -343,9 +342,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("MCP test mode", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Test-only /test/fixture and /test/status endpoints. OFF by default; " +
+                            Text(stringResource(R.string.mcp_test_mode), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.test_only_test_fixture_and_test_status_end) +
                                     "auto-off on service/app restart.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -356,8 +354,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                             onCheckedChange = { McpRuntime.setTestMode(it) },
                         )
                     }
-                    Text(
-                        "127.0.0.1 only. Client setup: docs/mcp-client-setup.md; config: mcp.servers.rusty " +
+                    Text(stringResource(R.string.s_127_0_0_1_only_client_setup_docs_mcp_clien) +
                             "(remote, protocol legacy, oauth false, Bearer via token file/env).",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -394,15 +391,13 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                     RustyInfoRow("Build cache", if (sizesReady) humanBytes(cacheBytes) else "calculating…")
                     RustyInfoRow("Free space", if (sizesReady) humanBytes(freeBytes) else "calculating…")
                     if (lowSpace) {
-                        Text(
-                            "Low storage: a toolchain install needs about 2.5 GB free.",
+                        Text(stringResource(R.string.low_storage_a_toolchain_install_needs_abou),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
                     if (warming) {
-                        Text(
-                            "A build/warm-up is running; cache and toolchain actions are disabled.",
+                        Text(stringResource(R.string.a_build_warm_up_is_running_cache_and_toolc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -417,7 +412,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                             enabled = !warming,
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Clear build cache", maxLines = 2) }
+                        ) { Text(stringResource(R.string.clear_build_cache_2), maxLines = 2) }
                         OutlinedButton(
                             onClick = { confirm = "reinstall" },
                             enabled = !warming && !toolchainBusy && abi != null,
@@ -434,16 +429,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                             enabled = !warming && !toolchainBusy && abi != null,
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Import toolchain", maxLines = 2) }
+                        ) { Text(stringResource(R.string.import_toolchain), maxLines = 2) }
                         OutlinedButton(
                             onClick = { confirm = "remove" },
                             enabled = !warming && !toolchainBusy && installedPair != null,
                             modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Remove toolchain", maxLines = 2) }
+                        ) { Text(stringResource(R.string.remove_toolchain), maxLines = 2) }
                     }
-                    Text(
-                        "Import installs a .zip bundle offline (manifest/layout verified). Reinstall downloads the bundle. " +
+                    Text(stringResource(R.string.import_installs_a_zip_bundle_offline_manif) +
                             "Clearing the cache keeps the pinned dependency lock.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -471,7 +465,7 @@ private fun ResourceStatsCard(context: android.content.Context) {
             RustySectionTitle("Resources", "Live sample only while Settings is open; off the UI thread.")
             val r = resources
             if (r == null) {
-                Text("Sampling…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.sampling), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 RustyInfoRow("App memory (main, PSS)", "${r.mainPssKb / 1024} MB")
                 RustyInfoRow(
@@ -485,8 +479,7 @@ private fun ResourceStatsCard(context: android.content.Context) {
                 )
                 RustyInfoRow("Main-process CPU", "%.0f%% (100%% = one core)".format(r.cpuPercent))
             }
-            Text(
-                "PSS = proportional set size; memory is per process (main and :gfx). CPU covers the main process only.",
+            Text(stringResource(R.string.pss_proportional_set_size_memory_is_per_pr),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.CoroutineScope
 import com.termux.view.TerminalView
+import org.rusty.app.R
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.projects.AiLogStore
 import org.rusty.app.terminal.RustyTerminalSession
@@ -94,7 +96,7 @@ fun TerminalCollapsedBar(
         ) {
             Icon(
                 RustyIcons.ChevronUp,
-                contentDescription = "Expand terminal",
+                contentDescription = stringResource(R.string.expand_terminal),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
             )
@@ -193,10 +195,10 @@ fun TerminalExpandedPanel(
                 )
                 Box(Modifier.weight(1f))
                 IconButton(onClick = onCopy, modifier = Modifier.size(48.dp).testTag("terminal_copy")) {
-                    Icon(RustyIcons.Copy, contentDescription = "Copy terminal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(RustyIcons.Copy, contentDescription = stringResource(R.string.copy_terminal), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onClear, modifier = Modifier.size(48.dp).testTag("terminal_clear")) {
-                    Icon(RustyIcons.Trash, contentDescription = "Clear terminal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(RustyIcons.Trash, contentDescription = stringResource(R.string.clear_terminal), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onMaximize, modifier = Modifier.size(48.dp).testTag("terminal_maximize")) {
                     Icon(
@@ -224,8 +226,7 @@ fun TerminalExpandedPanel(
                             onLineTap = onTerminalLineTap,
                         )
                     } else {
-                        Text(
-                            "Starting terminal…",
+                        Text(stringResource(R.string.starting_terminal),
                             color = TerminalMuted,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(12.dp),
@@ -314,8 +315,7 @@ private fun AiLogTabLabel(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            "AI log",
+        Text(stringResource(R.string.ai_log),
             style = MaterialTheme.typography.labelLarge,
             color = if (active) MaterialTheme.colorScheme.onSurface else TerminalMuted,
         )

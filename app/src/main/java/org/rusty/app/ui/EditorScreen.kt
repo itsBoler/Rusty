@@ -75,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusManager
@@ -121,6 +122,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.rusty.app.R
 import org.rusty.app.GraphicsExit
 import org.rusty.app.RustyApp
 import org.rusty.app.UiPolicy
@@ -1530,7 +1532,7 @@ fun EditorScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (canRestore) {
-                                            TextButton(onClick = { restoreSnapshot() }) { Text("Restore my version") }
+                                            TextButton(onClick = { restoreSnapshot() }) { Text(stringResource(R.string.restore_my_version)) }
                                         }
                                     }
                                 }
@@ -1917,12 +1919,12 @@ fun EditorScreen(
     if (showNewFile) {
         AlertDialog(
             onDismissRequest = { showNewFile = false },
-            title = { Text("New source file") },
+            title = { Text(stringResource(R.string.new_source_file)) },
             text = {
                 OutlinedTextField(
                     value = newFileName,
                     onValueChange = { newFileName = it },
-                    label = { Text("name  →  src/<name>.rs") },
+                    label = { Text(stringResource(R.string.name_src_name_rs)) },
                     singleLine = true,
                 )
             },
@@ -1942,9 +1944,9 @@ fun EditorScreen(
                             loadFile(rel)
                         }
                         .onFailure { notice = "create failed: ${it.message}" }
-                }) { Text("Create") }
+                }) { Text(stringResource(R.string.create)) }
             },
-            dismissButton = { TextButton(onClick = { showNewFile = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showNewFile = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     if (showRename) {
@@ -1955,7 +1957,7 @@ fun EditorScreen(
                 OutlinedTextField(
                     value = renameName,
                     onValueChange = { renameName = it },
-                    label = { Text("new name  →  src/<name>.rs") },
+                    label = { Text(stringResource(R.string.new_name_src_name_rs)) },
                     singleLine = true,
                 )
             },
@@ -1981,16 +1983,16 @@ fun EditorScreen(
                             refreshFiles()
                         }
                         .onFailure { notice = "rename failed: ${it.message}" }
-                }) { Text("Rename") }
+                }) { Text(stringResource(R.string.rename)) }
             },
-            dismissButton = { TextButton(onClick = { showRename = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete $currentPath?") },
-            text = { Text("This cannot be undone from here; use the Explorer to undo a delete.") },
+            text = { Text(stringResource(R.string.this_cannot_be_undone_from_here_use_the_ex)) },
             confirmButton = {
                 TextButton(onClick = {
                     runCatching { manager.deleteFile(project, currentPath) }
@@ -2013,9 +2015,9 @@ fun EditorScreen(
                             refreshFiles()
                         }
                         .onFailure { notice = "delete failed: ${it.message}" }
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -2085,7 +2087,7 @@ private fun EditorTopBar(
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("open_explorer")
-                    .semantics { contentDescription = "Open explorer" },
+                    .semantics { contentDescription = stringResource(R.string.open_explorer) },
             ) {
                 Icon(RustyIcons.Menu, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
             }
@@ -2104,7 +2106,7 @@ private fun EditorTopBar(
                 enabled = saveEnabled,
                 modifier = Modifier.size(48.dp).testTag("save_button"),
             ) {
-                Icon(RustyIcons.Save, contentDescription = "Save", tint = MaterialTheme.colorScheme.onSurface)
+                Icon(RustyIcons.Save, contentDescription = stringResource(R.string.save), tint = MaterialTheme.colorScheme.onSurface)
             }
             IconButton(
                 onClick = { if (isRunning) onStop() else onRun() },
@@ -2128,26 +2130,26 @@ private fun EditorTopBar(
                 ) {
                     Icon(
                         RustyIcons.More,
-                        contentDescription = "More options",
+                        contentDescription = stringResource(R.string.more_options),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 DropdownMenu(expanded = topMenuOpen, onDismissRequest = onMenuDismiss) {
-                    DropdownMenuItem(text = { Text("New file") }, onClick = onNewFile)
+                    DropdownMenuItem(text = { Text(stringResource(R.string.new_file)) }, onClick = onNewFile)
                     DropdownMenuItem(
-                        text = { Text("Rename file") },
+                        text = { Text(stringResource(R.string.rename_file)) },
                         enabled = !isProtected,
                         onClick = onRename,
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete file", color = MaterialTheme.colorScheme.error) },
+                        text = { Text(stringResource(R.string.delete_file), color = MaterialTheme.colorScheme.error) },
                         enabled = !isProtected,
                         onClick = onDelete,
                     )
                     HorizontalDivider()
                     if (terminalOpen && !terminalCollapsed) {
                         DropdownMenuItem(
-                            text = { Text("Collapse terminal") },
+                            text = { Text(stringResource(R.string.collapse_terminal)) },
                             onClick = onCollapseTerminal,
                         )
                     }
@@ -2156,7 +2158,7 @@ private fun EditorTopBar(
                         onClick = onToggleTerminal,
                     )
                     DropdownMenuItem(
-                        text = { Text("Close tab") },
+                        text = { Text(stringResource(R.string.close_tab)) },
                         enabled = canCloseTab,
                         onClick = onCloseTab,
                     )
@@ -2179,8 +2181,7 @@ private fun EditorTopBar(
                     if (cargoHint) {
                         DropdownMenuItem(
                             text = {
-                                Text(
-                                    "Cargo.toml: bad manifest fails the build",
+                                Text(stringResource(R.string.cargo_toml_bad_manifest_fails_the_build),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -2250,8 +2251,7 @@ private fun FileTabs(
                             maxLines = 1,
                         )
                         if (selected && dirty) {
-                            Text(
-                                "●",
+                            Text(stringResource(R.string.text),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = RustyPalette.Rust,
                             )
@@ -2260,8 +2260,7 @@ private fun FileTabs(
                 }
             }
             if (dirty) {
-                Text(
-                    "● unsaved · Save",
+                Text(stringResource(R.string.unsaved_save),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 2,
@@ -2278,7 +2277,7 @@ private fun FileTabs(
                 ) {
                     Icon(
                         RustyIcons.Files,
-                        contentDescription = "All files",
+                        contentDescription = stringResource(R.string.all_files),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -2511,7 +2510,7 @@ private fun EditorAccessoryRow(
                 ) {
                     Icon(
                         RustyIcons.Undo,
-                        contentDescription = "Undo",
+                        contentDescription = stringResource(R.string.undo),
                         tint = if (canUndo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
                     )
                 }
@@ -2522,7 +2521,7 @@ private fun EditorAccessoryRow(
                 ) {
                     Icon(
                         RustyIcons.Redo,
-                        contentDescription = "Redo",
+                        contentDescription = stringResource(R.string.redo),
                         tint = if (canRedo) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
                     )
                 }

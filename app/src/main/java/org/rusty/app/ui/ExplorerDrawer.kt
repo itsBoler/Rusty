@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
 import kotlinx.coroutines.delay
+import org.rusty.app.R
 import org.rusty.app.projects.ProjectManager
 
 private data class UndoDelete(
@@ -136,8 +138,7 @@ fun ExplorerDrawer(
                 modifier = Modifier.fillMaxWidth().height(52.dp).padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "Explorer",
+                Text(stringResource(R.string.explorer),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
@@ -145,13 +146,13 @@ fun ExplorerDrawer(
                     onClick = { openDialog("new_file", null, "src/new.rs") },
                     modifier = Modifier.size(48.dp).testTag("explorer_new_file"),
                 ) {
-                    Icon(RustyIcons.FilePlus, contentDescription = "New file", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(RustyIcons.FilePlus, contentDescription = stringResource(R.string.new_file), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(
                     onClick = { openDialog("new_folder", null, "") },
                     modifier = Modifier.size(48.dp).testTag("explorer_new_folder"),
                 ) {
-                    Icon(RustyIcons.FolderPlus, contentDescription = "New folder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(RustyIcons.FolderPlus, contentDescription = stringResource(R.string.new_folder), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(
                     onClick = {
@@ -162,7 +163,7 @@ fun ExplorerDrawer(
                 ) {
                     Icon(
                         RustyIcons.Search,
-                        contentDescription = "Search files",
+                        contentDescription = stringResource(R.string.search_files),
                         tint = if (searchOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -181,7 +182,7 @@ fun ExplorerDrawer(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    placeholder = { Text("Search files", style = MaterialTheme.typography.bodySmall) },
+                    placeholder = { Text(stringResource(R.string.search_files), style = MaterialTheme.typography.bodySmall) },
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).testTag("explorer_search"),
                 )
@@ -263,8 +264,7 @@ fun ExplorerDrawer(
                                 )
                             }
                             if (!entry.isDirectory && entry.path in errorFiles) {
-                                Text(
-                                    "●",
+                                Text(stringResource(R.string.text),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
@@ -276,7 +276,7 @@ fun ExplorerDrawer(
                             offset = DpOffset(96.dp, 0.dp),
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Rename") },
+                                text = { Text(stringResource(R.string.rename)) },
                                 onClick = {
                                     if (isProtectedEntry) {
                                         menuPath = null
@@ -287,11 +287,11 @@ fun ExplorerDrawer(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Duplicate") },
+                                text = { Text(stringResource(R.string.duplicate)) },
                                 onClick = { openDialog("duplicate", entry.path, "") },
                             )
                             DropdownMenuItem(
-                                text = { Text("Move to…") },
+                                text = { Text(stringResource(R.string.move_to)) },
                                 onClick = {
                                     if (isProtectedEntry) {
                                         menuPath = null
@@ -302,7 +302,7 @@ fun ExplorerDrawer(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Copy path") },
+                                text = { Text(stringResource(R.string.copy_path)) },
                                 onClick = {
                                     clipboard.setText(AnnotatedString(File(project.dir, entry.path).absolutePath))
                                     menuPath = null
@@ -311,8 +311,7 @@ fun ExplorerDrawer(
                             )
                             DropdownMenuItem(
                                 text = {
-                                    Text(
-                                        "Delete",
+                                    Text(stringResource(R.string.delete),
                                         color = MaterialTheme.colorScheme.error,
                                     )
                                 },
@@ -363,7 +362,7 @@ fun ExplorerDrawer(
                                 }.onFailure { onNotice("undo failed: ${it.message}") }
                             }
                             undo = null
-                        }) { Text("Undo", modifier = Modifier.testTag("explorer_undo")) }
+                        }) { Text(stringResource(R.string.undo), modifier = Modifier.testTag("explorer_undo")) }
                     }
                 }
             }
@@ -376,8 +375,7 @@ fun ExplorerDrawer(
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "← All projects",
+                Text(stringResource(R.string.all_projects),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -399,7 +397,7 @@ fun ExplorerDrawer(
             AlertDialog(
                 onDismissRequest = { dialog = null },
                 title = { Text("Duplicate ${target ?: ""}") },
-                text = { Text("Create a copy in the same folder?") },
+                text = { Text(stringResource(R.string.create_a_copy_in_the_same_folder)) },
                 confirmButton = {
                     TextButton(onClick = {
                         val path = target ?: return@TextButton
@@ -410,9 +408,9 @@ fun ExplorerDrawer(
                                 dialog = null
                             }
                             .onFailure { dialogError = it.message ?: "Duplicate failed" }
-                    }) { Text("Duplicate") }
+                    }) { Text(stringResource(R.string.duplicate)) }
                 },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } },
             )
         } else {
             AlertDialog(
@@ -488,7 +486,7 @@ fun ExplorerDrawer(
                         )
                     }
                 },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.cancel)) } },
             )
         }
     }
@@ -497,7 +495,7 @@ fun ExplorerDrawer(
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Delete $path?") },
-            text = { Text("You can undo right after. Folders delete all contents.") },
+            text = { Text(stringResource(R.string.you_can_undo_right_after_folders_delete_al)) },
             confirmButton = {
                 TextButton(modifier = Modifier.testTag("explorer_delete_confirm"), onClick = {
                     val src = manager.safeResolve(project, path)
@@ -522,9 +520,9 @@ fun ExplorerDrawer(
                         confirmDelete = null
                         onNotice("delete failed: ${it.message}")
                     }
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }

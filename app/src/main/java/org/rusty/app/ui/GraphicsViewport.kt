@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -70,6 +71,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import org.rusty.app.R
 import org.rusty.app.graphics.GraphicsHost
 
 enum class GraphicsPhase { IDLE, BUILDING, RUNNING, STOPPED, CRASHED }
@@ -434,7 +436,7 @@ fun GraphicsViewportOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("●", style = MaterialTheme.typography.labelSmall, color = phaseColor(phase))
+                    Text(stringResource(R.string.text), style = MaterialTheme.typography.labelSmall, color = phaseColor(phase))
                     Text(phaseLabel(phase), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -592,7 +594,7 @@ private fun BoxScope.FloatingWindowHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("●", style = MaterialTheme.typography.labelSmall, color = phaseColor(phase))
+                Text(stringResource(R.string.text), style = MaterialTheme.typography.labelSmall, color = phaseColor(phase))
                 Text(
                     "Graphics · ${phaseLabel(phase)}",
                     style = MaterialTheme.typography.labelMedium,
@@ -694,7 +696,7 @@ private fun MinimizedWindowHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("●", style = MaterialTheme.typography.labelSmall, color = phaseColor(phase))
+                Text(stringResource(R.string.text), style = MaterialTheme.typography.labelSmall, color = phaseColor(phase))
                 Text(
                     "Graphics · ${phaseLabel(phase)}",
                     style = MaterialTheme.typography.labelMedium,
@@ -908,7 +910,7 @@ private fun GraphicsControlButton(
             .offset { IntOffset(buttonPx.first.roundToInt(), buttonPx.second.roundToInt()) }
             .size(sizeDp)
             .zIndex(30f)
-            .semantics { contentDescription = "Graphics controls and menu" }
+            .semantics { contentDescription = stringResource(R.string.graphics_controls_and_menu) }
             .alpha(buttonAlpha)
             .clip(CircleShape)
             .testTag("graphics_controls_button")
@@ -970,7 +972,7 @@ private fun GraphicsControlButton(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     RustyIcons.More,
-                    contentDescription = "Graphics controls",
+                    contentDescription = stringResource(R.string.graphics_controls),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -1193,13 +1195,11 @@ private fun CenterCrashCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                "Program crashed",
+            Text(stringResource(R.string.program_crashed),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.error,
             )
-            Text(
-                "The program stopped unexpectedly. Open the terminal for details, fix the code, then run again.",
+            Text(stringResource(R.string.the_program_stopped_unexpectedly_open_the),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
@@ -1217,7 +1217,7 @@ private fun CenterCrashCard(
                 onClick = onOpenTerminal,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("graphics_open_terminal"),
             ) {
-                Text("Open terminal")
+                Text(stringResource(R.string.open_terminal))
             }
         }
     }
