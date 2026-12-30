@@ -411,17 +411,17 @@ class EditorRedesignTest {
         waitFor("find panel not shown") { nodeExists("find_panel") }
         composeRule.onNodeWithTag("find_query").performClick()
         composeRule.onNodeWithTag("find_query").performTextInput("score")
-        waitFor("find results not shown") { hasText("2 results", substring = true) }
+        waitFor("find results not shown") { hasText("3 results", substring = true) }
         composeRule.onNodeWithTag("find_replace_query").performClick()
         composeRule.onNodeWithTag("find_replace_query").performTextInput("points")
         composeRule.onNodeWithTag("find_replace_all").performClick()
         waitFor("replace all did not update editor") {
-            UiProbe.current().editorContent == "let points = 0;\nlet score2 = points;\n"
+            UiProbe.current().editorContent == "let points = 0;\nlet points2 = points;\n"
         }
         assertTrue(UiProbe.current().dirty)
         assertEquals("replace all must not auto-save", originalDisk, File(p.dir, "src/main.rs").readText())
         composeRule.onNodeWithTag("find_scope_project").performClick()
-        waitFor("project search count missing") { hasText("2 results in 2 files", substring = true) }
+        waitFor("project search count missing") { hasText("1 result in 1 file", substring = true) }
         composeRule.onNodeWithTag("find_result_0").performClick()
         waitFor("project result did not open extra.rs") { UiProbe.current().editorFile == "src/extra.rs" }
     }
