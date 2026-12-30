@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +29,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.mcp.McpRuntime
 import org.rusty.app.projects.ProjectManager
 
@@ -424,5 +426,28 @@ class EditorRedesignTest {
         waitFor("project search count missing") { hasText("1 result in 1 file", substring = true) }
         composeRule.onNodeWithTag("find_result_0").performClick()
         waitFor("project result did not open extra.rs") { UiProbe.current().editorFile == "src/extra.rs" }
+    }
+
+    @Test
+    fun tappingBuildDiagnosticOpensFileAtLineAndColumn() {
+        val name = "editor_diag_${System.currentTimeMillis()}"
+        val p = manager.create(name, ProjectManager.Template.TerminalHello)
+        created += p.name
+        manager.writeFile(p, "src/main.rs", "fn main() {}\n")
+        manager.writeFile(p, "src/extra.rs", "hello\nworld\n")
+        openProject(name)
+        openOverflowItem("Open terminal")
+        waitFor("terminal panel not shown") { nodeExists("terminal_panel") }
+        val domain = (context.applicationContext as RustyApp).domain
+        val runner = domain.uiRunner ?: error("ui runner missing")
+        val field = runner.javaClass.getDeclaredField("_diagnostics").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (field.get(runner) as MutableStateFlow<List<Diagnostic>>).value = listOf(
+            Diagnostic(level = "error", message = "mismatched types", file = "src/extra.rs", line = 2, column = 3),
+        )
+        waitFor("diagnostic chip not shown") { nodeExists("terminal_diagnostic_0") }
+        composeRule.onNodeWithTag("terminal_diagnostic_0").performClick()
+        waitFor("diagnostic did not open extra.rs") { UiProbe.current().editorFile == "src/extra.rs" }
+        waitFor("diagnostic did not move cursor to line and column") { editorSelectionStart() == 8 }
     }
 }

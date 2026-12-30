@@ -57,6 +57,19 @@ class EditorSearchLogicTest {
     }
 
     @Test
+    fun parseFileLocationFindsLineAndColumn() {
+        val loc = EditorSearchLogic.parseFileLocation("error: --> src/main.rs:12:7")
+        assertEquals("src/main.rs", loc?.path)
+        assertEquals(12, loc?.line)
+        assertEquals(7, loc?.column)
+        val noCol = EditorSearchLogic.parseFileLocation("src/game.rs:3: expected")
+        assertEquals(3, noCol?.line)
+        assertNull(noCol?.column)
+        assertNull(EditorSearchLogic.parseFileLocation("nothing here"))
+        assertNull(EditorSearchLogic.parseFileLocation("src/main.txt:2:1"))
+    }
+
+    @Test
     fun searchFilesReturnsPathAndMatchWithLimit() {
         val files = listOf(
             "src/main.rs" to "let score = 0;\nlet score2 = score;\n",

@@ -10,6 +10,22 @@ object EditorSearchLogic {
         val lineText: String,
     )
 
+    data class FileLocation(
+        val path: String,
+        val line: Int,
+        val column: Int?,
+    )
+
+    private val FILE_LOCATION = Regex("([A-Za-z0-9_./-]+\\.(?:rs|toml)):(\\d+)(?::(\\d+))?")
+
+    /** Extract a project source location from a compiler/terminal line. */
+    fun parseFileLocation(line: String): FileLocation? {
+        val m = FILE_LOCATION.find(line) ?: return null
+        val lineNo = m.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val col = m.groupValues[3].takeIf { it.isNotEmpty() }?.toIntOrNull()?.takeIf { it > 0 }
+        return FileLocation(m.groupValues[1], lineNo, col)
+    }
+
     /** Parse a 1-based "line" or "line:column" target, or null when invalid. */
     fun parseLineTarget(input: String): Pair<Int, Int>? {
         val text = input.trim()

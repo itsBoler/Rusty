@@ -158,8 +158,6 @@ private val ACCESSORY_TOKENS = listOf(
     "{", "}", "(", ")", "[", "]", ";", ":", "\"", "&", "|", "->", "::",
 )
 
-private val FILE_LINE_ERROR = Regex("([A-Za-z0-9_./-]+\\.(?:rs|toml)):(\\d+)(?::(\\d+))?")
-
 private data class TabDraft(
     val editor: TextFieldValue,
     val savedText: String,
@@ -720,18 +718,18 @@ fun EditorScreen(
             currentPath = path
             if (path !in openTabs) openTabs = openTabs + path
             clearHistory()
-            val start = EditorLogic.offsetOf(text, diag.line ?: 1, diag.column ?: 1)
+            val start = EditorSearchLogic.offsetForLineColumn(text, diag.line ?: 1, diag.column ?: 1)
             val end = if (diag.endLine != null) {
-                EditorLogic.offsetOf(text, diag.endLine, diag.endColumn ?: 1)
+                EditorSearchLogic.offsetForLineColumn(text, diag.endLine, diag.endColumn ?: 1)
             } else {
                 start
             }
             editor = TextFieldValue(text, selection = TextRange(start, maxOf(start, end)))
         } else {
             val text = editor.text
-            val start = EditorLogic.offsetOf(text, diag.line ?: 1, diag.column ?: 1)
+            val start = EditorSearchLogic.offsetForLineColumn(text, diag.line ?: 1, diag.column ?: 1)
             val end = if (diag.endLine != null) {
-                EditorLogic.offsetOf(text, diag.endLine, diag.endColumn ?: 1)
+                EditorSearchLogic.offsetForLineColumn(text, diag.endLine, diag.endColumn ?: 1)
             } else {
                 start
             }
@@ -1907,13 +1905,17 @@ fun EditorScreen(
                                     if (focused) editorFocused = false
                                 },
                                 onTerminalLineTap = { text ->
-                                    val m = FILE_LINE_ERROR.find(text)
-                                    val path = m?.let { manager.diagnosticPath(project, it.groupValues[1]) }
-                                    val l = m?.groupValues?.get(2)?.toIntOrNull()
-                                    if (m != null && path != null && l != null) {
-                                        val c = m.groupValues.getOrNull(3)?.toIntOrNull()
+                                    val loc = EditorSearchLogic.parseFileLocation(text)
+                                    val path = loc?.let { manager.diagnosticPath(project, it.path) }
+                                    if (loc != null && path != null) {
                                         openDiagnostic(
-                                            Diagnostic(level = "error", message = text.trim(), file = path, line = l, column = c),
+                                            Diagnostic(
+                                                level = "error",
+                                                message = text.trim(),
+                                                file = path,
+                                                line = loc.line,
+                                                column = loc.column,
+                                            ),
                                         )
                                         true
                                     } else {
