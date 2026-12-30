@@ -103,6 +103,7 @@ fun ProjectsScreen(
     var importError by remember { mutableStateOf<String?>(null) }
     var importNotice by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
+    var zipProject by remember { mutableStateOf<ProjectManager.Project?>(null) }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -113,6 +114,25 @@ fun ProjectsScreen(
             importNotice = null
         }
     }
+    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val target = zipProject
+        zipProject = null
+        if (uri != null && target != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open the selected file")
+                        out.use { manager.writeProjectZip(target, it) }
+                    }
+                }
+                result.onSuccess {
+                    error = null
+                    importNotice = "Exported ${target.name}.zip"
+                }.onFailure { error = it.message ?: "Export failed" }
+            }
+        }
+    }
     var showNew by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(ProjectManager.Template.TerminalHello) }
@@ -120,6 +140,8 @@ fun ProjectsScreen(
     var busyAction by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
     var renameName by remember { mutableStateOf("") }
+    var duplicateTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
+    var duplicateName by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
     val isResumed by rememberIsResumed()
     SideEffect {
@@ -380,6 +402,16 @@ fun ProjectsScreen(
                             renameTarget = project
                             renameName = project.name
                         },
+                        onDuplicate = {
+                            duplicateTarget = project
+                            duplicateName = manager.defaultDuplicateName(project)
+                        },
+                        onExportZip = {
+                            error = null
+                            importNotice = null
+                            zipProject = project
+                            zipLauncher.launch("${project.name}.zip")
+                        },
                         onDelete = { deleteTarget = project },
                     )
                 }
@@ -424,6 +456,41 @@ fun ProjectsScreen(
                 }) { Text(stringResource(R.string.rename)) }
             },
             dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    duplicateTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { duplicateTarget = null },
+            title = { Text(stringResource(R.string.duplicate_project)) },
+            text = {
+                OutlinedTextField(
+                    value = duplicateName,
+                    onValueChange = { duplicateName = it },
+                    label = { Text(stringResource(R.string.project_name)) },
+                    singleLine = true,
+                    modifier = Modifier.testTag("duplicate_project_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = duplicateName
+                        duplicateTarget = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { manager.duplicateProject(target, name) }
+                            }
+                            result.onSuccess {
+                                error = null
+                                importNotice = "Duplicated as ${it.name}"
+                                reload()
+                            }.onFailure { error = it.message ?: "Duplicate failed" }
+                        }
+                    },
+                    modifier = Modifier.testTag("duplicate_project_confirm"),
+                ) { Text(stringResource(R.string.duplicate)) }
+            },
+            dismissButton = { TextButton(onClick = { duplicateTarget = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     deleteTarget?.let { target ->
@@ -611,6 +678,8 @@ private fun ProjectCard(
     project: ProjectManager.Project,
     onOpen: () -> Unit,
     onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onExportZip: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val graphics = remember(project) { project.kind == ProjectManager.Kind.Graphics }
@@ -640,6 +709,14 @@ private fun ProjectCard(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 TextButton(onClick = onRename) { Text(stringResource(R.string.rename)) }
+                TextButton(
+                    onClick = onDuplicate,
+                    modifier = Modifier.testTag("duplicate_project_${project.name}"),
+                ) { Text(stringResource(R.string.duplicate)) }
+                TextButton(
+                    onClick = onExportZip,
+                    modifier = Modifier.testTag("export_zip_${project.name}"),
+                ) { Text(stringResource(R.string.export_zip)) }
                 TextButton(onClick = onDelete) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             }
         }

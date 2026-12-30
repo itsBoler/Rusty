@@ -1,6 +1,8 @@
 package org.rusty.app.projects
 
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -292,5 +294,41 @@ class ProjectManagerTest {
         val a = m.create("alpha")
         m.create("beta")
         assertThrows(IllegalArgumentException::class.java) { m.renameProject(a, "beta") }
+    }
+
+    @Test
+    fun duplicateProjectCopiesSourcesAndSkipsTarget() {
+        val m = manager()
+        val src = m.create("base")
+        m.writeFile(src, "src/main.rs", "fn main() { println!(\"copy\"); }\n")
+        File(src.dir, "target/junk.txt").apply { parentFile?.mkdirs(); writeText("junk") }
+        assertEquals("base_copy", m.defaultDuplicateName(src))
+        val copy = m.duplicateProject(src, "base_copy")
+        assertTrue(File(copy.dir, "Cargo.toml").isFile)
+        assertTrue(File(copy.dir, "src/main.rs").readText().contains("copy"))
+        assertTrue(File(copy.dir, "AGENTS.md").isFile)
+        assertFalse(File(copy.dir, "target").exists())
+        assertEquals("base_copy2", m.defaultDuplicateName(src))
+        assertEquals("base_copy_copy", m.defaultDuplicateName(copy))
+    }
+
+    @Test
+    fun writeProjectZipIncludesSourcesAndExcludesCaches() {
+        val m = manager()
+        val p = m.create("zipped")
+        m.writeFile(p, "src/main.rs", "fn main() {}\n")
+        File(p.dir, "target/junk.txt").apply { parentFile?.mkdirs(); writeText("junk") }
+        val bytes = ByteArrayOutputStream().also { m.writeProjectZip(p, it) }.toByteArray()
+        val names = ArrayList<String>()
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                names += entry.name
+            }
+        }
+        assertTrue(names.contains("zipped/Cargo.toml"))
+        assertTrue(names.contains("zipped/src/main.rs"))
+        assertTrue(names.contains("zipped/.rusty-kind"))
+        assertFalse(names.any { it.startsWith("zipped/target/") })
     }
 }

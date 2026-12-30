@@ -122,4 +122,6 @@
     <string name="next_match" formatted="false">"Next match"</string>
     <string name="replace" formatted="false">"Replace"</string>
     <string name="replace_all" formatted="false">"Replace all"</string>
+    <string name="duplicate_project" formatted="false">"Duplicate project"</string>
+    <string name="export_zip" formatted="false">"Export zip"</string>
 </resources>

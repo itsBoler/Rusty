@@ -1,7 +1,10 @@
 package org.rusty.app.projects
 
 import java.io.File
+import java.io.OutputStream
 import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * Manages user Cargo projects under `filesDir/projects/<name>/`.
@@ -187,6 +190,60 @@ class ProjectManager(baseDir: File) {
     }
 
     /** Rename a project directory and keep its recent timestamp under the new name. */
+    /** Copy [project] to a new project folder, skipping build/VCS caches. */
+    fun duplicateProject(project: Project, newName: String): Project {
+        val sanitized = sanitize(newName)
+        val dir = File(base, sanitized)
+        require(!dir.exists()) { "Project \"$sanitized\" already exists" }
+        copyProjectContents(project.dir, dir)
+        return Project(sanitized, dir)
+    }
+
+    /** Suggest an unused duplicate name such as `name_copy`, `name_copy2`. */
+    fun defaultDuplicateName(project: Project): String {
+        val existing = list().map { it.name }.toSet()
+        val first = sanitize("${project.name}_copy")
+        if (first !in existing) return first
+        var i = 2
+        while (true) {
+            val candidate = sanitize("${project.name}_copy$i")
+            if (candidate !in existing) return candidate
+            i++
+        }
+    }
+
+    /** Write a zip of [project] (root folder = project name), skipping target/.git caches. */
+    fun writeProjectZip(project: Project, output: OutputStream) {
+        ZipOutputStream(output).use { zip ->
+            val root = project.dir
+            fun addDir(dir: File) {
+                val children = dir.listFiles()?.sortedBy { it.name } ?: return
+                for (child in children) {
+                    if (child.name == "target" || child.name == ".git") continue
+                    val rel = child.relativeTo(root).path.replace('\\', '/')
+                    if (child.isDirectory) {
+                        addDir(child)
+                    } else {
+                        zip.putNextEntry(ZipEntry("${project.name}/$rel"))
+                        child.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                }
+            }
+            addDir(root)
+        }
+    }
+
+    private fun copyProjectContents(from: File, to: File) {
+        to.mkdirs()
+        val children = from.listFiles() ?: return
+        for (child in children) {
+            if (child.name == "target" || child.name == ".git") continue
+            val dst = File(to, child.name)
+            if (child.isDirectory) copyProjectContents(child, dst) else child.copyTo(dst, overwrite = true)
+        }
+    }
+
     fun renameProject(project: Project, newName: String): Project {
         val sanitized = sanitize(newName)
         val dir = File(base, sanitized)
