@@ -47,6 +47,7 @@ import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -122,6 +123,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.rusty.app.GraphicsExit
 import org.rusty.app.RustyApp
+import org.rusty.app.UiPolicy
 import org.rusty.app.UiProbe
 import org.json.JSONObject
 import org.rusty.app.compilation.Diagnostic
@@ -170,6 +172,7 @@ fun EditorScreen(
     runner: ProjectRunnerController,
     project: ProjectManager.Project,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -1048,6 +1051,21 @@ fun EditorScreen(
     val errorFiles = remember(diagnostics, project.name) {
         diagnostics.mapNotNull { manager.diagnosticPath(project, it.file) }.toSet()
     }
+    val firstJumpableDiagnostic = remember(diagnostics, project.name) {
+        diagnostics.firstOrNull {
+            (it.level == "error" || it.level == "failure") &&
+                manager.diagnosticPath(project, it.file) != null
+        }
+    }
+    val errorGuide = if (!isGraphics) {
+        UiPolicy.errorGuide(
+            status = status,
+            hasDiagnostics = diagnostics.any { it.level == "error" || it.level == "failure" },
+            hasJumpableDiagnostic = firstJumpableDiagnostic != null,
+        )
+    } else {
+        null
+    }
 
     // While a Run program is running, route terminal input to its stdin (Enter sends the
     // line, Ctrl+C stops it) and echo locally; otherwise input goes to the PTY shell.
@@ -1514,6 +1532,59 @@ fun EditorScreen(
                                         if (canRestore) {
                                             TextButton(onClick = { restoreSnapshot() }) { Text("Restore my version") }
                                         }
+                                    }
+                                }
+                            }
+                            errorGuide?.let { guide ->
+                                Surface(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(8.dp)
+                                        .fillMaxWidth()
+                                        .zIndex(4f)
+                                        .testTag("status_action_card"),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    shape = MaterialTheme.shapes.medium,
+                                    tonalElevation = 3.dp,
+                                    shadowElevation = 4.dp,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            guide.sentence,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Button(
+                                            onClick = {
+                                                when (guide.action) {
+                                                    UiPolicy.ErrorAction.OPEN_SETTINGS -> onOpenSettings()
+                                                    UiPolicy.ErrorAction.OPEN_FIRST_ERROR -> {
+                                                        val diag = firstJumpableDiagnostic
+                                                        if (diag != null) openDiagnostic(diag) else {
+                                                            terminalOpen = true
+                                                            terminalCollapsed = false
+                                                            terminalMaximized = false
+                                                            terminalTab = "terminal"
+                                                            ensureTerminalSession()
+                                                        }
+                                                    }
+                                                    UiPolicy.ErrorAction.OPEN_TERMINAL -> {
+                                                        terminalOpen = true
+                                                        terminalCollapsed = false
+                                                        terminalMaximized = false
+                                                        terminalTab = "terminal"
+                                                        ensureTerminalSession()
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("status_action_button"),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                        ) { Text(guide.actionLabel, maxLines = 2) }
                                     }
                                 }
                             }

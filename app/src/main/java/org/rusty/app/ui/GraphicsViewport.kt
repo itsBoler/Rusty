@@ -1191,16 +1191,22 @@ private fun CenterCrashCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Crashed",
+                "Program crashed",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                "The program stopped unexpectedly. Open the terminal for details, fix the code, then run again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
             )
             SelectionContainer {
                 Text(
                     message,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }

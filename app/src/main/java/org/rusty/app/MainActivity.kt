@@ -154,6 +154,10 @@ class MainActivity : ComponentActivity() {
                                                 editingName = null
                                                 screen = "projects"
                                             },
+                                            onOpenSettings = {
+                                                runner.onEditorClosed()
+                                                screen = "settings"
+                                            },
                                         )
                                     }
                                 }

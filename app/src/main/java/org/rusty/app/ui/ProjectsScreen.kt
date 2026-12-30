@@ -2,6 +2,7 @@ package org.rusty.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.StatFs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -63,6 +64,7 @@ import org.rusty.app.compilation.BuildOptions
 import org.rusty.app.projects.ProjectImporter
 import org.rusty.app.projects.ProjectManager
 import org.rusty.app.storage.StorageAccess
+import org.rusty.app.toolchain.SetupCopy
 import org.rusty.app.toolchain.ToolchainProvisioner
 import org.rusty.app.toolchain.WarmUpState
 
@@ -85,6 +87,11 @@ fun ProjectsScreen(
     val context = LocalContext.current
     val domain = (context.applicationContext as RustyApp).domain
     val storage by domain.storage.collectAsState()
+    val toolchainState by provisioner.state.collectAsState()
+    val warmRunning by WarmUpState.running.collectAsState()
+    val warmFailed by WarmUpState.failed.collectAsState()
+    val warmCompiled by WarmUpState.compiled.collectAsState()
+    val warmLog by WarmUpState.log.collectAsState()
     val scope = rememberCoroutineScope()
     var projects by remember { mutableStateOf<List<ProjectManager.Project>>(emptyList()) }
     var recent by remember { mutableStateOf<List<ProjectManager.Project>>(emptyList()) }
@@ -182,6 +189,30 @@ fun ProjectsScreen(
         }
     }
 
+    fun grantStorage() {
+        val intent = StorageAccess.permissionIntent(context)
+        if (intent != null) {
+            runCatching { storageSettingsLauncher.launch(intent) }
+                .onFailure {
+                    runCatching {
+                        storageSettingsLauncher.launch(
+                            Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                        )
+                    }
+                }
+        } else if (StorageAccess.needsLegacyPermission(context)) {
+            storagePermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            scope.launch {
+                withContext(Dispatchers.IO) { domain.refreshStorage() }
+                reload()
+            }
+        }
+    }
+
+    val toolchainInstalled = toolchainState is ToolchainProvisioner.State.Installed
+    val showFirstRun = loaded && projects.isEmpty() && (!toolchainInstalled || !storage.external)
+
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         RustyTopBar(title = "Rusty", subtitle = "Projects", showAi = true)
         Row(
@@ -205,11 +236,13 @@ fun ProjectsScreen(
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "toolchain") {
-                ToolchainCard(provisioner, showDeveloperTools, onOpenValidation)
-            }
-            item(key = "warmup") {
-                WarmUpBanner()
+            if (!showFirstRun) {
+                item(key = "toolchain") {
+                    ToolchainCard(provisioner, showDeveloperTools, onOpenValidation)
+                }
+                item(key = "warmup") {
+                    WarmUpBanner()
+                }
             }
             item(key = "actions") {
                 Row(
@@ -227,32 +260,31 @@ fun ProjectsScreen(
                     ) { Text("Import project", maxLines = 1) }
                 }
             }
-            if (!storage.external || storage.migrated.isNotEmpty() || storage.error != null) {
+            if (showFirstRun) {
+                item(key = "setup") {
+                    FirstRunSetupCard(
+                        storage = storage,
+                        storageLabel = StorageAccess.permissionLabel(context),
+                        onGrantStorage = ::grantStorage,
+                        provisioner = provisioner,
+                        toolchainState = toolchainState,
+                        freeBytes = runCatching { StatFs(context.filesDir.absolutePath).availableBytes }.getOrDefault(0L),
+                        warmRunning = warmRunning,
+                        warmFailed = warmFailed,
+                        warmCompiled = warmCompiled,
+                        warmLog = warmLog,
+                        showDeveloperTools = showDeveloperTools,
+                        onOpenValidation = onOpenValidation,
+                    )
+                }
+            }
+            if (!showFirstRun && (!storage.external || storage.migrated.isNotEmpty() || storage.error != null)) {
                 item(key = "storage") {
-                StorageCard(
-                    state = storage,
-                    label = StorageAccess.permissionLabel(context),
-                    onGrant = {
-                        val intent = StorageAccess.permissionIntent(context)
-                        if (intent != null) {
-                            runCatching { storageSettingsLauncher.launch(intent) }
-                                .onFailure {
-                                    runCatching {
-                                        storageSettingsLauncher.launch(
-                                            Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
-                                        )
-                                    }
-                                }
-                        } else if (StorageAccess.needsLegacyPermission(context)) {
-                            storagePermissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        } else {
-                            scope.launch {
-                                withContext(Dispatchers.IO) { domain.refreshStorage() }
-                                reload()
-                            }
-                        }
-                    },
-                )
+                    StorageCard(
+                        state = storage,
+                        label = StorageAccess.permissionLabel(context),
+                        onGrant = ::grantStorage,
+                    )
                 }
             }
             if (showNew) {
@@ -319,7 +351,7 @@ fun ProjectsScreen(
                     }
                 }
             }
-            if (projects.isEmpty()) {
+            if (projects.isEmpty() && !showFirstRun) {
                 item(key = "empty") {
                     if (loaded) {
                         RustyEmptyState(
@@ -502,8 +534,8 @@ private fun StorageCard(
             )
             if (!state.external) {
                 Text(
-                    state.error ?: "Sources live in /storage/emulated/0/Rusty/project. " +
-                        "target/, caches and the toolchain always stay app-private.",
+                    state.error ?: "Allow storage access so projects are saved in /storage/emulated/0/Rusty/project. " +
+                        "You can keep using app-private storage if you skip this.",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -643,16 +675,15 @@ private fun ToolchainCard(
     RustyCard {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RustySectionTitle("Rust toolchain", "Install once to build and run Rust programs on-device.")
+            Text(
+                SetupCopy.DOWNLOAD_SIZE_LINE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             when (val toolchain = state) {
                 is ToolchainProvisioner.State.Downloading -> {
                     val s = toolchain
-                    val pct = if (s.total > 0) (s.bytes * 100 / s.total).toInt() else null
-                    Text(
-                        "Downloading" + (pct?.let { " $it%" } ?: "") +
-                            " — ${s.bytes / MB} MB" +
-                            if (s.total > 0) " / ${s.total / MB} MB" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Text(SetupCopy.downloadProgress(s.bytes, s.total), style = MaterialTheme.typography.bodySmall)
                     if (s.total > 0) {
                         LinearProgressIndicator(
                             progress = { (s.bytes.toFloat() / s.total).coerceIn(0f, 1f) },
@@ -668,20 +699,24 @@ private fun ToolchainCard(
                 }
                 is ToolchainProvisioner.State.Failed ->
                     Text(
-                        "Toolchain error: ${toolchain.message}",
+                        SetupCopy.toolchainFailure(toolchain.message),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 else ->
                     Text(
-                        "Install the Rust toolchain to build and run programs (~470 MB download, ~1.5 GB on disk).",
+                        "Download the Rust toolchain once to build and run programs (~470 MB, about 1.5 GB on disk).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
             }
             if (provisioner.configured) {
-                Button(onClick = { provisioner.install() }, enabled = !busy) {
-                    Text(if (state is ToolchainProvisioner.State.Failed) "Retry install" else "Download toolchain")
+                Button(
+                    onClick = { provisioner.install() },
+                    enabled = !busy,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(if (state is ToolchainProvisioner.State.Failed) "Retry download" else "Download toolchain")
                 }
             } else if (showDeveloperTools) {
                 TextButton(onClick = onOpenValidation) {
@@ -689,9 +724,179 @@ private fun ToolchainCard(
                 }
             } else {
                 Text(
-                    "Toolchain download is not configured in this build.",
+                    "Toolchain download is not configured in this build. Import a bundle in Settings.",
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirstRunSetupCard(
+    storage: StorageState,
+    storageLabel: String,
+    onGrantStorage: () -> Unit,
+    provisioner: ToolchainProvisioner,
+    toolchainState: ToolchainProvisioner.State,
+    freeBytes: Long,
+    warmRunning: Boolean,
+    warmFailed: Boolean,
+    warmCompiled: Int,
+    warmLog: String,
+    showDeveloperTools: Boolean,
+    onOpenValidation: () -> Unit,
+) {
+    val busy = toolchainState is ToolchainProvisioner.State.Downloading ||
+        toolchainState is ToolchainProvisioner.State.Extracting
+    val installed = toolchainState is ToolchainProvisioner.State.Installed
+    RustyCard(Modifier.testTag("first_run_setup")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RustySectionTitle("Set up Rusty", "Three steps, once. You can leave this screen; setup continues in the background.")
+            // 1. Storage
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    (if (storage.external) "✓ " else "") + "1. Storage access",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (storage.external) RustyPalette.Mint else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    if (storage.external) "Projects are saved in Rusty/project."
+                    else "Allow storage access to save projects in Rusty/project, or keep using app-private storage.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!storage.external) {
+                    Button(
+                        onClick = onGrantStorage,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("storage_grant_button"),
+                    ) { Text(storageLabel, maxLines = 2) }
+                }
+            }
+            // 2. Toolchain
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    (if (installed) "✓ " else "") + "2. Rust toolchain",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (installed) RustyPalette.Mint else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    SetupCopy.DOWNLOAD_SIZE_LINE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    SetupCopy.freeSpaceLine(freeBytes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (freeBytes < SetupCopy.REQUIRED_FREE_BYTES) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                when (val st = toolchainState) {
+                    is ToolchainProvisioner.State.Downloading -> {
+                        Text(SetupCopy.downloadProgress(st.bytes, st.total), style = MaterialTheme.typography.bodySmall)
+                        if (st.total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (st.bytes.toFloat() / st.total).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                    }
+                    is ToolchainProvisioner.State.Extracting -> {
+                        Text("Extracting toolchain…", style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    is ToolchainProvisioner.State.Failed ->
+                        Text(
+                            SetupCopy.toolchainFailure(st.message),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    is ToolchainProvisioner.State.Installed ->
+                        Text("Installed. Next, prepare graphics.", style = MaterialTheme.typography.bodySmall)
+                    else -> Text(
+                        "Download once to build and run projects on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!installed) {
+                    if (provisioner.configured) {
+                        Button(
+                            onClick = { provisioner.install() },
+                            enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("setup_download_toolchain"),
+                        ) {
+                            Text(if (toolchainState is ToolchainProvisioner.State.Failed) "Retry download" else "Download toolchain")
+                        }
+                    } else if (showDeveloperTools) {
+                        TextButton(onClick = onOpenValidation) {
+                            Text("Developer: install via Phase 2.5 validation")
+                        }
+                    } else {
+                        Text(
+                            "Toolchain download is not configured in this build. Import a bundle in Settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            // 3. Prepare graphics / warm-up
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    (if (installed && !warmRunning && !warmFailed) "✓ " else "") + "3. Prepare graphics",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (installed && !warmRunning && !warmFailed) RustyPalette.Mint else MaterialTheme.colorScheme.onSurface,
+                )
+                when {
+                    warmRunning -> {
+                        Text(
+                            "Preparing graphics… ${WarmUpState.progressText(warmCompiled)} · runs once, a few minutes",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        LinearProgressIndicator(
+                            progress = { WarmUpState.progress(warmCompiled) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    warmFailed -> {
+                        Text(
+                            SetupCopy.warmUpFailure(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        val tail = warmLog.trim().lines().lastOrNull()?.takeIf { it.isNotBlank() }
+                        if (tail != null) {
+                            Text(
+                                tail,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = RustyPalette.CodeMuted,
+                                maxLines = 3,
+                            )
+                        }
+                        if (installed) {
+                            Button(
+                                onClick = { provisioner.warmUp(force = true) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("setup_retry_warmup"),
+                            ) { Text("Retry preparation") }
+                        }
+                    }
+                    installed -> Text(
+                        "Graphics dependencies are ready; new graphics projects build faster.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    else -> Text(
+                        "Runs once after the toolchain is installed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

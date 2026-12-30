@@ -423,7 +423,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
                             enabled = !warming && !toolchainBusy && abi != null,
                             modifier = Modifier.heightIn(min = 40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("Reinstall toolchain", maxLines = 1) }
+                        ) { Text(if (installedPair == null) "Download toolchain" else "Reinstall toolchain", maxLines = 1) }
                     }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
