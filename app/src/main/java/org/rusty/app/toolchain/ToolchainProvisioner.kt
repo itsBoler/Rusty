@@ -42,15 +42,6 @@ class ToolchainProvisioner(private val context: Context) {
     )
     val state: StateFlow<State> = _state.asStateFlow()
 
-    companion object {
-        /** Warn before starting a ~470 MB download on a metered connection. */
-        fun isMeteredNetwork(context: Context): Boolean = runCatching {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return false
-            cm.isActiveNetworkMetered
-        }.getOrDefault(false)
-    }
-
     /** True when this build was made with a bundle URL + SHA (the release workflow does this). */
     val configured: Boolean
         get() = BuildConfig.TOOLCHAIN_BUNDLE_URL.isNotBlank() &&
@@ -205,5 +196,11 @@ class ToolchainProvisioner(private val context: Context) {
 
     companion object {
         private const val REQUIRED_FREE_BYTES = 2_500_000_000L
+
+        /** Warn before starting a ~470 MB download on a metered connection. */
+        fun isMeteredNetwork(context: Context): Boolean = runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.isActiveNetworkMetered ?: false
+        }.getOrDefault(false)
     }
 }
