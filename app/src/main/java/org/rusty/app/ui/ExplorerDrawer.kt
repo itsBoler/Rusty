@@ -276,8 +276,14 @@ fun ExplorerDrawer(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Rename") },
-                                enabled = !isProtectedEntry,
-                                onClick = { openDialog("rename", entry.path, entry.path) },
+                                onClick = {
+                                    if (isProtectedEntry) {
+                                        menuPath = null
+                                        onNotice("${entry.path} is required and cannot be renamed")
+                                    } else {
+                                        openDialog("rename", entry.path, entry.path)
+                                    }
+                                },
                             )
                             DropdownMenuItem(
                                 text = { Text("Duplicate") },
@@ -285,8 +291,14 @@ fun ExplorerDrawer(
                             )
                             DropdownMenuItem(
                                 text = { Text("Move to…") },
-                                enabled = !isProtectedEntry,
-                                onClick = { openDialog("move", entry.path, entry.path) },
+                                onClick = {
+                                    if (isProtectedEntry) {
+                                        menuPath = null
+                                        onNotice("${entry.path} is required and cannot be moved")
+                                    } else {
+                                        openDialog("move", entry.path, entry.path)
+                                    }
+                                },
                             )
                             DropdownMenuItem(
                                 text = { Text("Copy path") },
@@ -300,15 +312,16 @@ fun ExplorerDrawer(
                                 text = {
                                     Text(
                                         "Delete",
-                                        color = MaterialTheme.colorScheme.error.copy(
-                                            alpha = if (isProtectedEntry) 0.38f else 1f,
-                                        ),
+                                        color = MaterialTheme.colorScheme.error,
                                     )
                                 },
-                                enabled = !isProtectedEntry,
                                 onClick = {
                                     menuPath = null
-                                    confirmDelete = entry.path
+                                    if (isProtectedEntry) {
+                                        onNotice("${entry.path} is required and cannot be deleted")
+                                    } else {
+                                        confirmDelete = entry.path
+                                    }
                                 },
                             )
                         }
@@ -427,7 +440,7 @@ fun ExplorerDrawer(
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    TextButton(modifier = Modifier.testTag("explorer_dialog_confirm"), onClick = {
                         val input = dialogInput.trim()
                         if (input.isEmpty()) {
                             dialogError = "Enter a path"
@@ -485,7 +498,7 @@ fun ExplorerDrawer(
             title = { Text("Delete $path?") },
             text = { Text("You can undo right after. Folders delete all contents.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(modifier = Modifier.testTag("explorer_delete_confirm"), onClick = {
                     val src = manager.safeResolve(project, path)
                     if (src == null) {
                         confirmDelete = null

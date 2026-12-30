@@ -93,7 +93,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -114,8 +113,6 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -130,7 +127,6 @@ import org.json.JSONObject
 import org.rusty.app.compilation.Diagnostic
 import org.rusty.app.graphics.GraphicsScreenshot
 import org.rusty.app.graphics.GraphicsSessionClient
-import org.rusty.app.projects.EditorAutosave
 import org.rusty.app.projects.EditorBufferStore
 import org.rusty.app.projects.EditorDiskWatcher
 import org.rusty.app.projects.EditorLogic
@@ -156,6 +152,16 @@ private val ACCESSORY_TOKENS = listOf(
 )
 
 private val FILE_LINE_ERROR = Regex("([A-Za-z0-9_./-]+\\.(?:rs|toml)):(\\d+)(?::(\\d+))?")
+
+private data class TabDraft(
+    val editor: TextFieldValue,
+    val savedText: String,
+    val fileMissing: Boolean,
+    val snapshotText: String?,
+    val snapshotDiskText: String?,
+    val snapshotPath: String?,
+    val notice: String,
+)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -187,18 +193,19 @@ fun EditorScreen(
     val isGraphics = project.kind == ProjectManager.Kind.Graphics
     val initialFiles = remember(project.name) { runCatching { manager.listFiles(project) }.getOrDefault(emptyList()) }
     val initialTabs: List<String> = remember(project.name) {
+        val entry = manager.entryPath(project)
         val defaults = buildList {
-            add("src/main.rs")
+            add(entry)
             if (File(project.dir, "Cargo.toml").isFile) add("Cargo.toml")
         }
         val saved = workspace.tabs.map { it.path }.filter { it.isNotEmpty() }
         val base = (if (saved.isEmpty()) defaults else saved).toMutableList()
-        val active = restored?.path ?: workspace.activeTab?.takeIf { it.isNotEmpty() } ?: base.firstOrNull() ?: "src/main.rs"
+        val active = restored?.path ?: workspace.activeTab?.takeIf { it.isNotEmpty() } ?: base.firstOrNull() ?: manager.entryPath(project)
         if (active !in base) base.add(0, active)
         base.toList()
     }
     val initialPath = remember(project.name) {
-        restored?.path ?: workspace.activeTab?.takeIf { it.isNotEmpty() } ?: initialTabs.firstOrNull() ?: "src/main.rs"
+        restored?.path ?: workspace.activeTab?.takeIf { it.isNotEmpty() } ?: initialTabs.firstOrNull() ?: manager.entryPath(project)
     }
     val initialText = remember(project) {
         restored?.editorText
@@ -222,6 +229,7 @@ fun EditorScreen(
     var snapshotPath by remember(project) { mutableStateOf(restored?.snapshotPath) }
     var openTabs by remember(project.name) { mutableStateOf<List<String>>(initialTabs) }
     var tabStates by remember(project.name) { mutableStateOf(workspace.tabs.associateBy { it.path }) }
+    var tabDrafts by remember(project.name) { mutableStateOf<Map<String, TabDraft>>(emptyMap()) }
     var expandedFolders by remember(project.name) { mutableStateOf(workspace.expandedFolders) }
     var drawerOpen by remember { mutableStateOf(false) }
     var fileMenu by remember { mutableStateOf(false) }
@@ -388,30 +396,13 @@ fun EditorScreen(
             savedText = editor.text
             fileMissing = false
             clearSnapshot()
+            tabDrafts = tabDrafts - currentPath
             notice = "saved $currentPath"
             true
         }.getOrElse {
             notice = "save failed: ${it.message}"
             false
         }
-    }
-
-    /** Auto-save only when the buffer has unsaved edits; leaves clean buffers untouched. */
-    fun saveIfDirty(): Boolean {
-        val result = EditorAutosave.saveIfDirty(editor.text, savedText, fileMissing) {
-            manager.writeFile(project, currentPath, editor.text)
-        }
-        if (!result.ok) {
-            notice = "save failed: ${result.error}"
-            return false
-        }
-        if (result.wrote) {
-            savedText = editor.text
-            fileMissing = false
-            clearSnapshot()
-            notice = "saved $currentPath"
-        }
-        return true
     }
 
     fun saveCurrentTabState() {
@@ -426,22 +417,56 @@ fun EditorScreen(
         )
     }
 
-    /** Auto-save the current buffer, then load [path] (optionally selecting [selection]). */
+    fun stashCurrentDraft() {
+        saveCurrentTabState()
+        if (editor.text != savedText || fileMissing || snapshotText != null) {
+            tabDrafts = tabDrafts + (
+                currentPath to TabDraft(
+                    editor = editor,
+                    savedText = savedText,
+                    fileMissing = fileMissing,
+                    snapshotText = snapshotText,
+                    snapshotDiskText = snapshotDiskText,
+                    snapshotPath = snapshotPath,
+                    notice = notice,
+                )
+            )
+        } else {
+            tabDrafts = tabDrafts - currentPath
+        }
+    }
+
+    /** Switch to [path], restoring an unsaved in-memory draft if present. Never writes disk. */
     fun loadFile(path: String, selection: TextRange? = null): Boolean {
         if (path == currentPath) return true
-        if (!saveIfDirty()) return false
-        saveCurrentTabState()
+        stashCurrentDraft()
         val state = tabStates[path]
-        val text = runCatching { manager.readFile(project, path) }.getOrElse { "" }
-        val start = (selection?.start ?: state?.cursorStart ?: 0).coerceIn(0, text.length)
-        val end = (selection?.end ?: state?.cursorEnd ?: start).coerceIn(0, text.length)
-        currentPath = path
-        editor = TextFieldValue(text, selection = TextRange(start, end))
-        savedText = text
-        fileMissing = false
-        clearSnapshot()
+        val draft = tabDrafts[path]
+        if (draft != null) {
+            tabDrafts = tabDrafts - path
+            val text = draft.editor.text
+            val start = (selection?.start ?: draft.editor.selection.start).coerceIn(0, text.length)
+            val end = (selection?.end ?: draft.editor.selection.end).coerceIn(start, text.length)
+            currentPath = path
+            editor = TextFieldValue(text, selection = TextRange(start, end))
+            savedText = draft.savedText
+            fileMissing = draft.fileMissing
+            snapshotText = draft.snapshotText
+            snapshotDiskText = draft.snapshotDiskText
+            snapshotPath = draft.snapshotPath
+            notice = draft.notice
+        } else {
+            val text = runCatching { manager.readFile(project, path) }.getOrElse { "" }
+            val start = (selection?.start ?: state?.cursorStart ?: 0).coerceIn(0, text.length)
+            val end = (selection?.end ?: state?.cursorEnd ?: start).coerceIn(0, text.length)
+            currentPath = path
+            editor = TextFieldValue(text, selection = TextRange(start, end))
+            savedText = text
+            fileMissing = false
+            clearSnapshot()
+            notice = ""
+        }
         clearHistory()
-        notice = ""
         followCaret = false
         pendingScroll = state?.let { it.scrollX to it.scrollY }
         if (path !in openTabs) openTabs = openTabs + path
@@ -450,49 +475,81 @@ fun EditorScreen(
 
     fun closeTab(path: String) {
         if (openTabs.size <= 1) return
-        if (currentPath == path && !saveIfDirty()) return
         saveCurrentTabState()
         val remaining = openTabs.filter { it != path }
         openTabs = remaining
         tabStates = tabStates - path
+        tabDrafts = tabDrafts - path
         if (currentPath == path) {
-            val next = remaining.firstOrNull { it in files } ?: remaining.firstOrNull() ?: "src/main.rs"
+            val next = remaining.firstOrNull { it in files } ?: remaining.firstOrNull() ?: manager.entryPath(project)
             currentPath = next
-            val text = runCatching { manager.readFile(project, next) }.getOrElse { "" }
-            val state = tabStates[next]
-            val start = (state?.cursorStart ?: 0).coerceIn(0, text.length)
-            val end = (state?.cursorEnd ?: start).coerceIn(0, text.length)
-            editor = TextFieldValue(text, selection = TextRange(start, end))
-            savedText = text
-            fileMissing = false
-            clearSnapshot()
+            val draft = tabDrafts[next]
+            if (draft != null) {
+                tabDrafts = tabDrafts - next
+                editor = draft.editor
+                savedText = draft.savedText
+                fileMissing = draft.fileMissing
+                snapshotText = draft.snapshotText
+                snapshotDiskText = draft.snapshotDiskText
+                snapshotPath = draft.snapshotPath
+                notice = draft.notice
+            } else {
+                val text = runCatching { manager.readFile(project, next) }.getOrElse { "" }
+                val state = tabStates[next]
+                val start = (state?.cursorStart ?: 0).coerceIn(0, text.length)
+                val end = (state?.cursorEnd ?: start).coerceIn(0, text.length)
+                editor = TextFieldValue(text, selection = TextRange(start, end))
+                savedText = text
+                fileMissing = false
+                clearSnapshot()
+                notice = ""
+            }
             clearHistory()
-            notice = ""
             followCaret = false
-            pendingScroll = state?.let { it.scrollX to it.scrollY }
+            pendingScroll = tabStates[next]?.let { it.scrollX to it.scrollY }
         }
     }
 
     fun openDiagnostic(diag: Diagnostic) {
         val path = manager.diagnosticPath(project, diag.file) ?: return
         if (path != currentPath) {
-            if (!saveIfDirty()) return
-            saveCurrentTabState()
+            stashCurrentDraft()
+            val draft = tabDrafts[path]
+            val text = if (draft != null) {
+                tabDrafts = tabDrafts - path
+                savedText = draft.savedText
+                fileMissing = draft.fileMissing
+                snapshotText = draft.snapshotText
+                snapshotDiskText = draft.snapshotDiskText
+                snapshotPath = draft.snapshotPath
+                draft.editor.text
+            } else {
+                val disk = runCatching { manager.readFile(project, path) }.getOrElse { "" }
+                savedText = disk
+                fileMissing = false
+                clearSnapshot()
+                disk
+            }
             currentPath = path
             if (path !in openTabs) openTabs = openTabs + path
-        }
-        val text = runCatching { manager.readFile(project, path) }.getOrElse { editor.text }
-        savedText = text
-        fileMissing = false
-        clearSnapshot()
-        clearHistory()
-        val start = EditorLogic.offsetOf(text, diag.line ?: 1, diag.column ?: 1)
-        val end = if (diag.endLine != null) {
-            EditorLogic.offsetOf(text, diag.endLine, diag.endColumn ?: 1)
+            clearHistory()
+            val start = EditorLogic.offsetOf(text, diag.line ?: 1, diag.column ?: 1)
+            val end = if (diag.endLine != null) {
+                EditorLogic.offsetOf(text, diag.endLine, diag.endColumn ?: 1)
+            } else {
+                start
+            }
+            editor = TextFieldValue(text, selection = TextRange(start, maxOf(start, end)))
         } else {
-            start
+            val text = editor.text
+            val start = EditorLogic.offsetOf(text, diag.line ?: 1, diag.column ?: 1)
+            val end = if (diag.endLine != null) {
+                EditorLogic.offsetOf(text, diag.endLine, diag.endColumn ?: 1)
+            } else {
+                start
+            }
+            editor = TextFieldValue(text, selection = TextRange(start, maxOf(start, end)))
         }
-        editor = TextFieldValue(text, selection = TextRange(start, maxOf(start, end)))
         notice = ""
         followCaret = true
         if (terminalMaximized) terminalMaximized = false
@@ -507,7 +564,7 @@ fun EditorScreen(
     }
 
     fun startRun() {
-        if (!saveIfDirty()) return
+        if (editor.text != savedText || fileMissing) return
         if (isGraphics) {
             if (graphicsVisible && (graphicsPhase == GraphicsPhase.BUILDING || graphicsPhase == GraphicsPhase.RUNNING)) {
                 return
@@ -748,13 +805,27 @@ fun EditorScreen(
     }
 
     fun leaveProject() {
-        if (!saveIfDirty()) return
+        saveCurrentTabState()
         if (graphicsVisible) {
             graphicsPendingRestart = false
             graphicsClient.release()
         }
         persistWorkspace()
-        EditorBufferStore.clear()
+        // Keep the unsaved-edit buffer in EditorBufferStore per project so reopening the
+        // project restores the text and the unsaved marker; nothing is written to disk.
+        EditorBufferStore.save(
+            EditorBufferStore.State(
+                project = project.name,
+                path = currentPath,
+                editorText = editor.text,
+                savedText = savedText,
+                notice = notice,
+                fileMissing = fileMissing,
+                snapshotText = snapshotText,
+                snapshotDiskText = snapshotDiskText,
+                snapshotPath = snapshotPath,
+            ),
+        )
         onBack()
     }
 
@@ -881,15 +952,6 @@ fun EditorScreen(
         )
     }
     val resumedState = rememberUpdatedState(isResumed)
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val latestSaveIfDirty = rememberUpdatedState { saveIfDirty() }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) latestSaveIfDirty.value()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
     LaunchedEffect(project, currentPath, watcher) {
         while (true) {
             if (resumedState.value) {
@@ -1336,6 +1398,7 @@ fun EditorScreen(
                     confirmDelete = true
                 },
                 saveEnabled = !fileMissing,
+                runEnabled = !dirty && !fileMissing,
                 isProtected = manager.isProtected(currentPath),
                 wordWrap = wordWrap,
                 onToggleWordWrap = {
@@ -1628,6 +1691,13 @@ fun EditorScreen(
                             else -> key
                         }
                     }
+                    tabDrafts = tabDrafts.mapKeys { (key, _) ->
+                        when {
+                            key == oldPath -> newPath
+                            isDirectory && key.startsWith("$oldPath/") -> newPath + key.removePrefix(oldPath)
+                            else -> key
+                        }
+                    }
                     if (currentPath == oldPath) {
                         currentPath = newPath
                     } else if (isDirectory && currentPath.startsWith("$oldPath/")) {
@@ -1651,13 +1721,16 @@ fun EditorScreen(
                     tabStates = tabStates.filterKeys { key ->
                         !(key == path || (isDirectory && key.startsWith("$path/")))
                     }
-                    if (openTabs.isEmpty()) openTabs = listOf("src/main.rs")
+                    tabDrafts = tabDrafts.filterKeys { key ->
+                        !(key == path || (isDirectory && key.startsWith("$path/")))
+                    }
+                    val fallback = manager.listFiles(project).firstOrNull { it != path } ?: manager.entryPath(project)
+                    if (openTabs.isEmpty()) openTabs = listOf(fallback)
                     val affected = currentPath == path || (isDirectory && currentPath.startsWith("$path/"))
                     if (affected) {
-                        val mainPath = "src/main.rs"
-                        currentPath = mainPath
-                        if (mainPath !in openTabs) openTabs = openTabs + mainPath
-                        val text = runCatching { manager.readFile(project, mainPath) }.getOrElse { "" }
+                        currentPath = fallback
+                        if (fallback !in openTabs) openTabs = openTabs + fallback
+                        val text = runCatching { manager.readFile(project, fallback) }.getOrElse { "" }
                         editor = TextFieldValue(text)
                         savedText = text
                         fileMissing = false
@@ -1812,20 +1885,16 @@ fun EditorScreen(
                     }
                     val trimmed = renameName.trim()
                     val rel = "src/" + if (trimmed.endsWith(".rs")) trimmed else "$trimmed.rs"
-                    if (!saveIfDirty()) return@TextButton
                     runCatching { manager.renameFile(project, currentPath, rel) }
                         .onSuccess { newPath ->
                             showRename = false
                             notice = "renamed to $newPath"
-                            val text = runCatching { manager.readFile(project, newPath) }.getOrElse { "" }
-                            openTabs = openTabs.map { if (it == currentPath) newPath else it }
-                            tabStates = tabStates - currentPath
+                            val oldPath = currentPath
+                            openTabs = openTabs.map { if (it == oldPath) newPath else it }
+                            tabStates = tabStates - oldPath
+                            tabDrafts = tabDrafts.mapKeys { (k, v) -> if (k == oldPath) newPath else v }
                             currentPath = newPath
-                            editor = TextFieldValue(text)
-                            savedText = text
                             fileMissing = false
-                            clearSnapshot()
-                            clearHistory()
                             followCaret = true
                             refreshFiles()
                         }
@@ -1849,10 +1918,10 @@ fun EditorScreen(
                             val deleted = currentPath
                             openTabs = openTabs.filter { it != deleted }
                             tabStates = tabStates - deleted
-                            val mainPath = "src/main.rs"
-                            if (mainPath !in openTabs) openTabs = openTabs + mainPath
-                            val text = runCatching { manager.readFile(project, mainPath) }.getOrElse { "" }
-                            currentPath = mainPath
+                            val fallback = manager.listFiles(project).firstOrNull { it != deleted } ?: manager.entryPath(project)
+                            if (fallback !in openTabs) openTabs = openTabs + fallback
+                            val text = runCatching { manager.readFile(project, fallback) }.getOrElse { "" }
+                            currentPath = fallback
                             editor = TextFieldValue(text)
                             savedText = text
                             fileMissing = false
@@ -1906,6 +1975,7 @@ private fun EditorTopBar(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     saveEnabled: Boolean,
+    runEnabled: Boolean,
     isProtected: Boolean,
     wordWrap: Boolean,
     onToggleWordWrap: () -> Unit,
@@ -1956,12 +2026,17 @@ private fun EditorTopBar(
             }
             IconButton(
                 onClick = { if (isRunning) onStop() else onRun() },
+                enabled = isRunning || runEnabled,
                 modifier = Modifier.size(48.dp).testTag("run_button"),
             ) {
                 Icon(
                     if (isRunning) RustyIcons.Stop else RustyIcons.Play,
                     contentDescription = if (isRunning) "Stop" else "Run",
-                    tint = if (isRunning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    tint = when {
+                        isRunning -> MaterialTheme.colorScheme.error
+                        runEnabled -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                    },
                 )
             }
             Box {

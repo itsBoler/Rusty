@@ -198,10 +198,22 @@ class ProjectManagerTest {
         val m = manager()
         val p = m.create("guarded")
         assertThrows(IllegalArgumentException::class.java) { m.writeFile(p, "src/lib.rs", "x") }
-        assertThrows(IllegalArgumentException::class.java) { m.deleteFile(p, "src/main.rs") }
         assertThrows(IllegalArgumentException::class.java) { m.deleteFile(p, "Cargo.toml") }
-        assertThrows(IllegalArgumentException::class.java) { m.renameFile(p, "src/main.rs", "src/entry.rs") }
         assertThrows(IllegalArgumentException::class.java) { m.writeFile(p, "target/x.rs", "x") }
+    }
+
+    @Test
+    fun renamingAndDeletingEntryUpdatesGeneratedWrapper() {
+        val m = manager()
+        val p = m.create("entryops")
+        val renamed = m.renameFile(p, "src/main.rs", "src/entry.rs")
+        assertEquals("src/entry.rs", renamed)
+        assertEquals("src/entry.rs", m.entryPath(p))
+        assertTrue(p.libRs.readText().contains("include!(\"entry.rs\")"))
+        assertTrue(m.listFiles(p).contains("src/entry.rs"))
+        m.deleteFile(p, "src/entry.rs")
+        assertEquals("src/main.rs", m.entryPath(p))
+        assertTrue(p.libRs.readText().contains("include!(\"main.rs\")"))
     }
 
     @Test

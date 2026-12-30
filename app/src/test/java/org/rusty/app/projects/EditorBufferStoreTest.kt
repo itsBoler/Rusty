@@ -28,4 +28,19 @@ class EditorBufferStoreTest {
         EditorBufferStore.clear()
         assertNull(EditorBufferStore.get("p"))
     }
+
+    @Test
+    fun separateProjectsKeepSeparateUnsavedBuffers() {
+        EditorBufferStore.clear()
+        val a = EditorBufferStore.State("a", "src/main.rs", "draft A", "saved A", "", false, null, null, null)
+        val b = EditorBufferStore.State("b", "src/main.rs", "draft B", "saved B", "", false, null, null, null)
+        EditorBufferStore.save(a)
+        EditorBufferStore.save(b)
+        assertEquals("draft A", EditorBufferStore.get("a")!!.editorText)
+        assertEquals("draft B", EditorBufferStore.get("b")!!.editorText)
+        EditorBufferStore.clear("a")
+        assertNull(EditorBufferStore.get("a"))
+        assertNotNull(EditorBufferStore.get("b"))
+        EditorBufferStore.clear()
+    }
 }

@@ -243,7 +243,7 @@ class M2bUiTest {
     }
 
     @Test
-    fun zRunButtonSavesBufferBeforeStartingBuild() {
+    fun zRunButtonDisabledUntilBufferSavedThenRuns() {
         val tc = TestToolchain.ensure(context)
         assumeTrue("toolchain not installed and no URL provided", tc != null)
 
@@ -259,13 +259,19 @@ class M2bUiTest {
         val editedText = editorText()
         val originalDisk = File(p.dir, "src/main.rs").readText()
 
-        // Run must auto-save the dirty buffer before building.
-        composeRule.onNodeWithTag("run_button").performClick()
+        // Run is disabled while dirty and does not auto-save.
+        composeRule.onNodeWithTag("run_button").assertIsNotEnabled()
+        assertEquals("Run must not auto-save dirty buffer", originalDisk, File(p.dir, "src/main.rs").readText())
+
+        // Saving enables Run and writes the edited buffer.
+        composeRule.onNodeWithTag("save_button").performClick()
+        composeRule.waitUntil(5_000) { !UiProbe.current().dirty }
         composeRule.waitUntil(5_000) {
             File(p.dir, "src/main.rs").readText() == editedText
         }
         assertTrue("disk must have changed from the old file", editedText != originalDisk)
-        composeRule.waitUntil(5_000) { !UiProbe.current().dirty }
+        composeRule.onNodeWithTag("run_button").assertIsEnabled()
+        composeRule.onNodeWithTag("run_button").performClick()
         waitProbe("Run did not finish", 120_000) {
             val s = UiProbe.current().runStatus
             s.contains("Finished") || s.contains("failed") || s.contains("Error") || s.contains("Exited")

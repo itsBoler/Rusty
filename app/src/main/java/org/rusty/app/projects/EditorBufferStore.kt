@@ -1,13 +1,10 @@
 package org.rusty.app.projects
 
 /**
- * App-scoped in-memory editor session state for M2b.1.
- *
- * MainActivity can be destroyed/recreated while the user switches to the Acode terminal
- * (the foreground MCP service keeps the process alive). Keeping the current buffer,
- * notice and Restore-my-version snapshot here means those local UI states survive that
- * recreation; they are still never written to disk and never exposed to MCP. Cleared on
- * Back/navigation, Save/restore completion, or when the disk version changes.
+ * App-scoped in-memory editor session state. MainActivity can be destroyed/recreated while
+ * the user switches apps; keeping the current buffer per project, notice and Restore-my-version
+ * snapshot here means unsaved edits survive leaving/reopening the editor and Activity recreation
+ * without writing anything to disk. Cleared explicitly by [clear] (or per project).
  */
 object EditorBufferStore {
     data class State(
@@ -22,23 +19,23 @@ object EditorBufferStore {
         val snapshotPath: String?,
     )
 
-    @Volatile
-    private var state: State? = null
+    private val states = HashMap<String, State>()
 
     @Synchronized
     fun save(value: State) {
-        state = value
+        states[value.project] = value
     }
 
     @Synchronized
-    fun get(project: String): State? {
-        val current = state ?: return null
-        if (current.project != project) return null
-        return current
+    fun get(project: String): State? = states[project]
+
+    @Synchronized
+    fun clear(project: String) {
+        states.remove(project)
     }
 
     @Synchronized
     fun clear() {
-        state = null
+        states.clear()
     }
 }

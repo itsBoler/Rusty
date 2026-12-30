@@ -64,7 +64,16 @@ class ProjectTreeOpsTest {
 
         assertThrows(IllegalArgumentException::class.java) { m.deletePath(p, "src") }
         assertThrows(IllegalArgumentException::class.java) { m.deletePath(p, "Cargo.toml") }
-        assertThrows(IllegalArgumentException::class.java) { m.renamePath(p, "src/main.rs", "src/other.rs") }
+        // The entry file can be renamed/moved; the generated wrapper follows it.
+        val entryRenamed = m.renamePath(p, "src/main.rs", "src/entry.rs")
+        assertEquals("src/entry.rs", entryRenamed)
+        assertTrue(File(p.dir, "src/entry.rs").isFile)
+        assertTrue(p.libRs.readText().contains("include!(\"entry.rs\")"))
+        val entryMoved = m.movePath(p, "src/entry.rs", "src/app/start.rs")
+        assertEquals("src/app/start.rs", entryMoved)
+        assertTrue(p.libRs.readText().contains("include!(\"app/start.rs\")"))
+        m.deletePath(p, "src/app/start.rs")
+        assertFalse(File(p.dir, "src/app/start.rs").exists())
         assertThrows(IllegalArgumentException::class.java) { m.createAnyFile(p, "../escape.rs") }
     }
 }

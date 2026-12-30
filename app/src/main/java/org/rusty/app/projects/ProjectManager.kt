@@ -86,6 +86,51 @@ class ProjectManager(baseDir: File) {
         return Project(sanitized, dir)
     }
 
+    private fun entryFile(project: Project): File = File(project.dir, ENTRY_FILE)
+
+    /** Relative path of the project's entry source file (defaults to `src/main.rs`). */
+    fun entryPath(project: Project): String {
+        val file = entryFile(project)
+        if (!file.isFile) return "src/main.rs"
+        val raw = runCatching { file.readText().trim() }.getOrNull().orEmpty().replace('\\', '/')
+        if (raw.isEmpty() || raw.startsWith("/") || raw.split('/').any { it == ".." || it == "." }) {
+            return "src/main.rs"
+        }
+        return raw
+    }
+
+    private fun setEntryPath(project: Project, path: String) {
+        val file = entryFile(project)
+        if (path == "src/main.rs") {
+            file.delete()
+        } else {
+            file.parentFile?.mkdirs()
+            AtomicFiles.writeText(file, path)
+        }
+    }
+
+    /** Update entry metadata + generated wrapper when a file/folder containing it moves. */
+    private fun afterPathMoved(project: Project, fromRel: String, toRel: String, isDirectory: Boolean) {
+        val entry = entryPath(project)
+        val movedEntry = when {
+            entry == fromRel -> toRel
+            isDirectory && entry.startsWith("$fromRel/") -> toRel + entry.removePrefix(fromRel)
+            else -> entry
+        }
+        if (movedEntry != entry) {
+            setEntryPath(project, movedEntry)
+            ensureWrapper(project)
+        }
+    }
+
+    private fun afterPathDeleted(project: Project, relPath: String, isDirectory: Boolean) {
+        val entry = entryPath(project)
+        if (entry == relPath || (isDirectory && entry.startsWith("$relPath/"))) {
+            setEntryPath(project, "src/main.rs")
+            ensureWrapper(project)
+        }
+    }
+
     fun readMain(project: Project): String = project.mainRs.readText()
 
     fun writeMain(project: Project, source: String) {
@@ -95,6 +140,7 @@ class ProjectManager(baseDir: File) {
 
     fun delete(project: Project) {
         project.dir.deleteRecursively()
+        EditorBufferStore.clear(project.name)
         forget(project.name)
     }
 
@@ -170,7 +216,8 @@ class ProjectManager(baseDir: File) {
 
     /** Editable files, relative paths: `Cargo.toml` plus `src/<name>.rs` minus the wrapper. */
     fun listFiles(project: Project): List<String> {
-        val files = linkedSetOf("src/main.rs")
+        val entry = entryPath(project)
+        val files = linkedSetOf(entry)
         if (project.cargoToml.isFile) files.add("Cargo.toml")
         val src = File(project.dir, "src")
         if (src.isDirectory) {
@@ -193,7 +240,7 @@ class ProjectManager(baseDir: File) {
 
     /** Files that must not be renamed or deleted (the entry, manifest and generated wrapper). */
     fun isProtected(relPath: String): Boolean =
-        relPath == "Cargo.toml" || relPath == "src/main.rs" || relPath == "src/lib.rs"
+        relPath == "Cargo.toml" || relPath == "src/lib.rs" || relPath == ENTRY_FILE
 
     /** Resolve a relative path under the project, rejecting traversal/symlink escapes. */
     fun safeResolve(project: Project, relPath: String): File? {
@@ -258,6 +305,7 @@ class ProjectManager(baseDir: File) {
         require(!dst.exists()) { "File already exists: $toRel" }
         dst.parentFile?.mkdirs()
         require(src.renameTo(dst)) { "Rename failed" }
+        afterPathMoved(project, fromRel, toRel, isDirectory = false)
         return toRel
     }
 
@@ -266,6 +314,7 @@ class ProjectManager(baseDir: File) {
         require(!isProtected(rel)) { "Cannot delete $rel" }
         val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
         require(file.isFile && file.delete()) { "Delete failed: $rel" }
+        afterPathDeleted(project, rel, isDirectory = false)
     }
 
     // ---------------------------------------------------------------------------------
@@ -311,7 +360,7 @@ class ProjectManager(baseDir: File) {
     }
 
     private fun isProtectedFolder(rel: String): Boolean =
-        rel == "src" || rel == "src/main.rs" || rel == "Cargo.toml"
+        rel == "src" || rel == "Cargo.toml"
 
     fun createFolder(project: Project, relPath: String): String {
         val rel = requireGeneralRel(relPath)
@@ -347,12 +396,14 @@ class ProjectManager(baseDir: File) {
             val dstCanon = dst.canonicalFile.toPath()
             require(!dstCanon.startsWith(srcCanon)) { "Cannot move a folder inside itself" }
         }
+        val wasDirectory = src.isDirectory
         dst.parentFile?.mkdirs()
         if (!src.renameTo(dst)) {
             // Fall back to copy + delete for filesystems that refuse rename.
             copyRecursive(src, dst)
             require(deleteRecursive(src)) { "Rename failed" }
         }
+        afterPathMoved(project, fromRel, toRel, isDirectory = wasDirectory)
         return toRel
     }
 
@@ -388,7 +439,9 @@ class ProjectManager(baseDir: File) {
         require(!isProtected(rel) && !isProtectedFolder(rel)) { "Cannot delete $rel" }
         val file = safeResolve(project, rel) ?: throw IllegalArgumentException("Path escapes the project")
         require(file.exists()) { "No such path: $rel" }
+        val isDirectory = file.isDirectory
         require(deleteRecursive(file)) { "Delete failed: $rel" }
+        afterPathDeleted(project, rel, isDirectory)
     }
 
     fun copyRecursive(src: File, dst: File) {
@@ -866,12 +919,37 @@ fn main() {
         fun ensureWrapper(project: Project) {
             val libRs = project.libRs
             if (!libRs.isFile) return
-            val expected = if (project.kind == Kind.Graphics) GRAPHICS_WRAPPER else WRAPPER
+            val expected = expectedWrapper(project)
             val current = libRs.readText()
             if (current == expected) return
-            val generated = current.contains("include!(\"main.rs\")") &&
-                current.contains("rusty_entry")
+            val generated = if (project.kind == Kind.Graphics) {
+                current.trim().startsWith("rusty_wrapper::rusty_graphics_program!(") &&
+                    current.trim().endsWith(");")
+            } else {
+                current.contains("rusty_entry") &&
+                    Regex("include!\\(\"[^\"]+\"\\)").containsMatchIn(current)
+            }
             if (generated) libRs.writeText(expected)
+        }
+
+        private const val ENTRY_FILE = ".rusty-entry"
+
+        /** Relative path the generated wrapper includes for the project's entry source. */
+        private fun wrapperIncludePath(project: Project): String {
+            val entry = entryPath(project)
+            val src = File(project.dir, "src").toPath()
+            val target = File(project.dir, entry).toPath()
+            return runCatching { src.relativize(target).toString().replace('\\', '/') }
+                .getOrDefault(entry.substringAfter("src/"))
+        }
+
+        private fun expectedWrapper(project: Project): String {
+            val include = wrapperIncludePath(project)
+            return if (project.kind == Kind.Graphics) {
+                "rusty_wrapper::rusty_graphics_program!(\"$include\");\n"
+            } else {
+                WRAPPER.replace("include!(\"main.rs\")", "include!(\"$include\")")
+            }
         }
 
         /** Turn a display name into a valid crate/package name. */

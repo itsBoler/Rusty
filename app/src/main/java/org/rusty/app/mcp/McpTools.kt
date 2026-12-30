@@ -401,8 +401,8 @@ class McpTools(
         if (from == to) throw McpToolException("invalid_argument", "Source and destination are the same: $from")
         ensureNotBusy(project)
         val src = editableFile(project, from, mustExist = true)
-        if (manager.isProtected(from)) throw McpToolException("protected_file", "Cannot rename $from")
-        if (manager.isProtected(to)) throw McpToolException("protected_file", "Cannot rename onto protected path $to")
+        if (isMcpProtected(from)) throw McpToolException("protected_file", "Cannot rename $from")
+        if (isMcpProtected(to)) throw McpToolException("protected_file", "Cannot rename onto protected path $to")
         val dst = editableFile(project, to, mustExist = false)
         if (dst.exists()) throw McpToolException("file_exists", "File already exists: $to")
         dst.parentFile?.mkdirs()
@@ -415,10 +415,13 @@ class McpTools(
         val path = stringArg(args, "path")
         ensureNotBusy(project)
         val file = editableFile(project, path, mustExist = true)
-        if (manager.isProtected(path)) throw McpToolException("protected_file", "Cannot delete $path")
+        if (isMcpProtected(path)) throw McpToolException("protected_file", "Cannot delete $path")
         if (!file.delete()) throw McpToolException("write_failed", "Delete failed: $path")
         return JSONObject().put("deleted", path)
     }
+
+    private fun isMcpProtected(path: String): Boolean =
+        manager.isProtected(path) || path == "src/main.rs"
 
     private fun projectArg(args: JSONObject): ProjectManager.Project {
         val name = if (args.has("project")) stringArg(args, "project") else stringArg(args, "name")
