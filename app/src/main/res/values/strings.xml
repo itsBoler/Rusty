@@ -1,112 +1,112 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="s_127_0_0_1_only_client_setup_docs_mcp_clien" formatted="false">127.0.0.1 only. Client setup: docs/mcp-client-setup.md; config: mcp.servers.rusty </string>
-    <string name="a_build_warm_up_is_running_cache_and_toolc" formatted="false">A build/warm-up is running; cache and toolchain actions are disabled.</string>
-    <string name="ai" formatted="false">● AI</string>
-    <string name="ai_access_mcp" formatted="false">AI access (MCP)</string>
-    <string name="ai_log" formatted="false">AI log</string>
-    <string name="all_files" formatted="false">All files</string>
-    <string name="all_projects" formatted="false">← All projects</string>
-    <string name="apply_port" formatted="false">Apply port</string>
-    <string name="back" formatted="false">← Back</string>
-    <string name="cancel" formatted="false">Cancel</string>
-    <string name="cargo_toml_bad_manifest_fails_the_build" formatted="false">Cargo.toml: bad manifest fails the build</string>
-    <string name="clear" formatted="false">Clear</string>
-    <string name="clear_build_cache" formatted="false">Clear build cache?</string>
-    <string name="clear_build_cache_2" formatted="false">Clear build cache</string>
-    <string name="clear_terminal" formatted="false">Clear terminal</string>
-    <string name="close_tab" formatted="false">Close tab</string>
-    <string name="collapse_terminal" formatted="false">Collapse terminal</string>
-    <string name="compile_execute" formatted="false">Compile → execute</string>
-    <string name="compile_long_program" formatted="false">Compile long program</string>
-    <string name="copy_diagnostics" formatted="false">Copy diagnostics</string>
-    <string name="copy_path" formatted="false">Copy path</string>
-    <string name="copy_report" formatted="false">Copy report</string>
-    <string name="copy_setup_command" formatted="false">Copy setup command</string>
-    <string name="copy_terminal" formatted="false">Copy terminal</string>
-    <string name="copy_token" formatted="false">Copy token</string>
-    <string name="copying" formatted="false">Copying…</string>
-    <string name="create" formatted="false">Create</string>
-    <string name="create_a_copy_in_the_same_folder" formatted="false">Create a copy in the same folder?</string>
-    <string name="delete" formatted="false">Delete</string>
-    <string name="delete_file" formatted="false">Delete file</string>
-    <string name="deletes_the_project_and_its_build_outputs" formatted="false">Deletes the project and its build outputs. This cannot be undone.</string>
-    <string name="developer_clear_build_cache" formatted="false">Developer: clear build cache</string>
-    <string name="developer_install_via_phase_2_5_validation" formatted="false">Developer: install via Phase 2.5 validation</string>
-    <string name="developer_phase_2_5_validation" formatted="false">Developer: Phase 2.5 validation</string>
-    <string name="developer_retry_warm_up" formatted="false">Developer: retry warm-up</string>
-    <string name="diagnostics" formatted="false">Diagnostics</string>
-    <string name="download_once_to_build_and_run_projects_on" formatted="false">Download once to build and run projects on this device.</string>
-    <string name="download_the_rust_toolchain_once_to_build" formatted="false">Download the Rust toolchain once to build and run programs (~470 MB, about 1.5 GB on disk).</string>
-    <string name="duplicate" formatted="false">Duplicate</string>
-    <string name="expand_terminal" formatted="false">Expand terminal</string>
-    <string name="expected_sha_256_from_sha256sums" formatted="false">Expected SHA-256 (from SHA256SUMS)</string>
-    <string name="explorer" formatted="false">Explorer</string>
-    <string name="extracting_toolchain" formatted="false">Extracting toolchain…</string>
-    <string name="graphics_controls" formatted="false">Graphics controls</string>
-    <string name="graphics_controls_and_menu" formatted="false">Graphics controls and menu</string>
-    <string name="graphics_dependencies_are_ready_new_graphi" formatted="false">Graphics dependencies are ready; new graphics projects build faster.</string>
-    <string name="import" formatted="false">Import</string>
-    <string name="import_installs_a_zip_bundle_offline_manif" formatted="false">Import installs a .zip bundle offline (manifest/layout verified). Reinstall downloads the bundle. </string>
-    <string name="import_project" formatted="false">Import project</string>
-    <string name="import_toolchain" formatted="false">Import toolchain</string>
-    <string name="imports_a_copy_into_rusty_edits_here_do_no" formatted="false">Imports a copy into Rusty. Edits here do not affect the original </string>
-    <string name="installed_next_prepare_graphics" formatted="false">Installed. Next, prepare graphics.</string>
-    <string name="localhost_only_server_for_local_ai_agents" formatted="false">Localhost-only server for local AI agents.</string>
-    <string name="low_storage_a_toolchain_install_needs_abou" formatted="false">Low storage: a toolchain install needs about 2.5 GB free.</string>
-    <string name="mcp_port_1024_65535" formatted="false">MCP port (1024–65535)</string>
-    <string name="mcp_status_report" formatted="false">MCP status / report</string>
-    <string name="mcp_test_mode" formatted="false">MCP test mode</string>
-    <string name="mcp_token" formatted="false">MCP token: </string>
-    <string name="more_options" formatted="false">More options</string>
-    <string name="move_to" formatted="false">Move to…</string>
-    <string name="name_src_name_rs" formatted="false">name  →  src/&lt;name&gt;.rs</string>
-    <string name="new_file" formatted="false">New file</string>
-    <string name="new_folder" formatted="false">New folder</string>
-    <string name="new_name_src_name_rs" formatted="false">new name  →  src/&lt;name&gt;.rs</string>
-    <string name="new_project_name" formatted="false">New project name</string>
-    <string name="new_source_file" formatted="false">New source file</string>
-    <string name="no_exits_recorded" formatted="false">(no exits recorded)</string>
-    <string name="none_yet" formatted="false">(none yet)</string>
-    <string name="open" formatted="false">Open</string>
-    <string name="open_explorer" formatted="false">Open explorer</string>
-    <string name="open_terminal" formatted="false">Open terminal</string>
-    <string name="pick_install_toolchain_bundle" formatted="false">Pick + install toolchain bundle</string>
-    <string name="program_crashed" formatted="false">Program crashed</string>
-    <string name="project_name" formatted="false">Project name</string>
-    <string name="pss_proportional_set_size_memory_is_per_pr" formatted="false">PSS = proportional set size; memory is per process (main and :gfx). CPU covers the main process only.</string>
-    <string name="redo" formatted="false">Redo</string>
-    <string name="remove_toolchain" formatted="false">Remove toolchain</string>
-    <string name="rename" formatted="false">Rename</string>
-    <string name="rename_file" formatted="false">Rename file</string>
-    <string name="rename_project" formatted="false">Rename project</string>
-    <string name="report" formatted="false">Report</string>
-    <string name="restore_my_version" formatted="false">Restore my version</string>
-    <string name="retry" formatted="false">Retry</string>
-    <string name="retry_preparation" formatted="false">Retry preparation</string>
-    <string name="retry_warm_up" formatted="false">Retry warm-up</string>
-    <string name="rotate_token" formatted="false">Rotate token</string>
-    <string name="runs_once_after_the_toolchain_is_installed" formatted="false">Runs once after the toolchain is installed.</string>
-    <string name="sampling" formatted="false">Sampling…</string>
-    <string name="save" formatted="false">Save</string>
-    <string name="search_files" formatted="false">Search files</string>
-    <string name="session_log" formatted="false">Session log</string>
-    <string name="settings" formatted="false">Settings</string>
-    <string name="setup_command_copied_to_clipboard_paste_in" formatted="false">Setup command (copied to clipboard; paste into the Acode Alpine/Termux terminal):</string>
-    <string name="share_diagnostics" formatted="false">Share diagnostics</string>
-    <string name="share_report" formatted="false">Share report</string>
-    <string name="starting_terminal" formatted="false">Starting terminal…</string>
-    <string name="status" formatted="false">Status</string>
-    <string name="stop_running_program" formatted="false">■ Stop running program</string>
-    <string name="test_only_test_fixture_and_test_status_end" formatted="false">Test-only /test/fixture and /test/status endpoints. OFF by default; </string>
-    <string name="text" formatted="false">●</string>
-    <string name="the_key_derives_from_real_inputs_rustc_pro" formatted="false">The key derives from real inputs (rustc, profile, SDK sources, pinned lock, wrappers). </string>
-    <string name="the_program_stopped_unexpectedly_open_the" formatted="false">The program stopped unexpectedly. Open the terminal for details, fix the code, then run again.</string>
-    <string name="this_cannot_be_undone_from_here_use_the_ex" formatted="false">This cannot be undone from here; use the Explorer to undo a delete.</string>
-    <string name="toolchain_download_is_not_configured_in_th" formatted="false">Toolchain download is not configured in this build. Import a bundle in Settings.</string>
-    <string name="uncaught_exceptions" formatted="false">Uncaught exceptions</string>
-    <string name="undo" formatted="false">Undo</string>
-    <string name="unsaved_save" formatted="false">● unsaved · Save</string>
-    <string name="warm_up" formatted="false">warm-up: </string>
-    <string name="you_can_undo_right_after_folders_delete_al" formatted="false">You can undo right after. Folders delete all contents.</string>
+    <string name="s_127_0_0_1_only_client_setup_docs_mcp_clien" formatted="false">"127.0.0.1 only. Client setup: docs/mcp-client-setup.md; config: mcp.servers.rusty "</string>
+    <string name="a_build_warm_up_is_running_cache_and_toolc" formatted="false">"A build/warm-up is running; cache and toolchain actions are disabled."</string>
+    <string name="ai" formatted="false">"● AI"</string>
+    <string name="ai_access_mcp" formatted="false">"AI access (MCP)"</string>
+    <string name="ai_log" formatted="false">"AI log"</string>
+    <string name="all_files" formatted="false">"All files"</string>
+    <string name="all_projects" formatted="false">"← All projects"</string>
+    <string name="apply_port" formatted="false">"Apply port"</string>
+    <string name="back" formatted="false">"← Back"</string>
+    <string name="cancel" formatted="false">"Cancel"</string>
+    <string name="cargo_toml_bad_manifest_fails_the_build" formatted="false">"Cargo.toml: bad manifest fails the build"</string>
+    <string name="clear" formatted="false">"Clear"</string>
+    <string name="clear_build_cache" formatted="false">"Clear build cache?"</string>
+    <string name="clear_build_cache_2" formatted="false">"Clear build cache"</string>
+    <string name="clear_terminal" formatted="false">"Clear terminal"</string>
+    <string name="close_tab" formatted="false">"Close tab"</string>
+    <string name="collapse_terminal" formatted="false">"Collapse terminal"</string>
+    <string name="compile_execute" formatted="false">"Compile → execute"</string>
+    <string name="compile_long_program" formatted="false">"Compile long program"</string>
+    <string name="copy_diagnostics" formatted="false">"Copy diagnostics"</string>
+    <string name="copy_path" formatted="false">"Copy path"</string>
+    <string name="copy_report" formatted="false">"Copy report"</string>
+    <string name="copy_setup_command" formatted="false">"Copy setup command"</string>
+    <string name="copy_terminal" formatted="false">"Copy terminal"</string>
+    <string name="copy_token" formatted="false">"Copy token"</string>
+    <string name="copying" formatted="false">"Copying…"</string>
+    <string name="create" formatted="false">"Create"</string>
+    <string name="create_a_copy_in_the_same_folder" formatted="false">"Create a copy in the same folder?"</string>
+    <string name="delete" formatted="false">"Delete"</string>
+    <string name="delete_file" formatted="false">"Delete file"</string>
+    <string name="deletes_the_project_and_its_build_outputs" formatted="false">"Deletes the project and its build outputs. This cannot be undone."</string>
+    <string name="developer_clear_build_cache" formatted="false">"Developer: clear build cache"</string>
+    <string name="developer_install_via_phase_2_5_validation" formatted="false">"Developer: install via Phase 2.5 validation"</string>
+    <string name="developer_phase_2_5_validation" formatted="false">"Developer: Phase 2.5 validation"</string>
+    <string name="developer_retry_warm_up" formatted="false">"Developer: retry warm-up"</string>
+    <string name="diagnostics" formatted="false">"Diagnostics"</string>
+    <string name="download_once_to_build_and_run_projects_on" formatted="false">"Download once to build and run projects on this device."</string>
+    <string name="download_the_rust_toolchain_once_to_build" formatted="false">"Download the Rust toolchain once to build and run programs (~470 MB, about 1.5 GB on disk)."</string>
+    <string name="duplicate" formatted="false">"Duplicate"</string>
+    <string name="expand_terminal" formatted="false">"Expand terminal"</string>
+    <string name="expected_sha_256_from_sha256sums" formatted="false">"Expected SHA-256 (from SHA256SUMS)"</string>
+    <string name="explorer" formatted="false">"Explorer"</string>
+    <string name="extracting_toolchain" formatted="false">"Extracting toolchain…"</string>
+    <string name="graphics_controls" formatted="false">"Graphics controls"</string>
+    <string name="graphics_controls_and_menu" formatted="false">"Graphics controls and menu"</string>
+    <string name="graphics_dependencies_are_ready_new_graphi" formatted="false">"Graphics dependencies are ready; new graphics projects build faster."</string>
+    <string name="import" formatted="false">"Import"</string>
+    <string name="import_installs_a_zip_bundle_offline_manif" formatted="false">"Import installs a .zip bundle offline (manifest/layout verified). Reinstall downloads the bundle. "</string>
+    <string name="import_project" formatted="false">"Import project"</string>
+    <string name="import_toolchain" formatted="false">"Import toolchain"</string>
+    <string name="imports_a_copy_into_rusty_edits_here_do_no" formatted="false">"Imports a copy into Rusty. Edits here do not affect the original "</string>
+    <string name="installed_next_prepare_graphics" formatted="false">"Installed. Next, prepare graphics."</string>
+    <string name="localhost_only_server_for_local_ai_agents" formatted="false">"Localhost-only server for local AI agents."</string>
+    <string name="low_storage_a_toolchain_install_needs_abou" formatted="false">"Low storage: a toolchain install needs about 2.5 GB free."</string>
+    <string name="mcp_port_1024_65535" formatted="false">"MCP port (1024–65535)"</string>
+    <string name="mcp_status_report" formatted="false">"MCP status / report"</string>
+    <string name="mcp_test_mode" formatted="false">"MCP test mode"</string>
+    <string name="mcp_token" formatted="false">"MCP token: "</string>
+    <string name="more_options" formatted="false">"More options"</string>
+    <string name="move_to" formatted="false">"Move to…"</string>
+    <string name="name_src_name_rs" formatted="false">"name  →  src/&lt;name&gt;.rs"</string>
+    <string name="new_file" formatted="false">"New file"</string>
+    <string name="new_folder" formatted="false">"New folder"</string>
+    <string name="new_name_src_name_rs" formatted="false">"new name  →  src/&lt;name&gt;.rs"</string>
+    <string name="new_project_name" formatted="false">"New project name"</string>
+    <string name="new_source_file" formatted="false">"New source file"</string>
+    <string name="no_exits_recorded" formatted="false">"(no exits recorded)"</string>
+    <string name="none_yet" formatted="false">"(none yet)"</string>
+    <string name="open" formatted="false">"Open"</string>
+    <string name="open_explorer" formatted="false">"Open explorer"</string>
+    <string name="open_terminal" formatted="false">"Open terminal"</string>
+    <string name="pick_install_toolchain_bundle" formatted="false">"Pick + install toolchain bundle"</string>
+    <string name="program_crashed" formatted="false">"Program crashed"</string>
+    <string name="project_name" formatted="false">"Project name"</string>
+    <string name="pss_proportional_set_size_memory_is_per_pr" formatted="false">"PSS = proportional set size; memory is per process (main and :gfx). CPU covers the main process only."</string>
+    <string name="redo" formatted="false">"Redo"</string>
+    <string name="remove_toolchain" formatted="false">"Remove toolchain"</string>
+    <string name="rename" formatted="false">"Rename"</string>
+    <string name="rename_file" formatted="false">"Rename file"</string>
+    <string name="rename_project" formatted="false">"Rename project"</string>
+    <string name="report" formatted="false">"Report"</string>
+    <string name="restore_my_version" formatted="false">"Restore my version"</string>
+    <string name="retry" formatted="false">"Retry"</string>
+    <string name="retry_preparation" formatted="false">"Retry preparation"</string>
+    <string name="retry_warm_up" formatted="false">"Retry warm-up"</string>
+    <string name="rotate_token" formatted="false">"Rotate token"</string>
+    <string name="runs_once_after_the_toolchain_is_installed" formatted="false">"Runs once after the toolchain is installed."</string>
+    <string name="sampling" formatted="false">"Sampling…"</string>
+    <string name="save" formatted="false">"Save"</string>
+    <string name="search_files" formatted="false">"Search files"</string>
+    <string name="session_log" formatted="false">"Session log"</string>
+    <string name="settings" formatted="false">"Settings"</string>
+    <string name="setup_command_copied_to_clipboard_paste_in" formatted="false">"Setup command (copied to clipboard; paste into the Acode Alpine/Termux terminal):"</string>
+    <string name="share_diagnostics" formatted="false">"Share diagnostics"</string>
+    <string name="share_report" formatted="false">"Share report"</string>
+    <string name="starting_terminal" formatted="false">"Starting terminal…"</string>
+    <string name="status" formatted="false">"Status"</string>
+    <string name="stop_running_program" formatted="false">"■ Stop running program"</string>
+    <string name="test_only_test_fixture_and_test_status_end" formatted="false">"Test-only /test/fixture and /test/status endpoints. OFF by default; "</string>
+    <string name="text" formatted="false">"●"</string>
+    <string name="the_key_derives_from_real_inputs_rustc_pro" formatted="false">"The key derives from real inputs (rustc, profile, SDK sources, pinned lock, wrappers). "</string>
+    <string name="the_program_stopped_unexpectedly_open_the" formatted="false">"The program stopped unexpectedly. Open the terminal for details, fix the code, then run again."</string>
+    <string name="this_cannot_be_undone_from_here_use_the_ex" formatted="false">"This cannot be undone from here; use the Explorer to undo a delete."</string>
+    <string name="toolchain_download_is_not_configured_in_th" formatted="false">"Toolchain download is not configured in this build. Import a bundle in Settings."</string>
+    <string name="uncaught_exceptions" formatted="false">"Uncaught exceptions"</string>
+    <string name="undo" formatted="false">"Undo"</string>
+    <string name="unsaved_save" formatted="false">"● unsaved · Save"</string>
+    <string name="warm_up" formatted="false">"warm-up: "</string>
+    <string name="you_can_undo_right_after_folders_delete_al" formatted="false">"You can undo right after. Folders delete all contents."</string>
 </resources>
