@@ -14,6 +14,12 @@ val targetAbis: List<String> = providers.gradleProperty("targetAbis")
     .map(String::trim)
     .filter(String::isNotEmpty)
 
+// Release builds omit demo/test-only native libraries (see polishing Phase D).
+val excludeDemoLibs: Boolean = providers.gradleProperty("excludeDemoLibs")
+    .orElse("false")
+    .get()
+    .toBoolean()
+
 android {
     namespace = "org.rusty.app"
     compileSdk = 35
@@ -112,6 +118,15 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            if (excludeDemoLibs) {
+                excludes += listOf(
+                    "**/libgfx_triangle.so",
+                    "**/libgfx_clear.so",
+                    "**/libgfx_probe.so",
+                    "**/libspin.so",
+                    "**/libhello.so",
+                )
+            }
         }
     }
 

@@ -109,7 +109,7 @@ jobs:
           ok=""
           for attempt in $(seq 1 10); do
             log="gradle-attempt-${attempt}.log"
-            if ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a >"$log" 2>&1; then
+            if ./gradlew --no-daemon clean assembleRelease -PtargetAbis=arm64-v8a -PexcludeDemoLibs=true >"$log" 2>&1; then
               cat "$log"
               ok=1
               break

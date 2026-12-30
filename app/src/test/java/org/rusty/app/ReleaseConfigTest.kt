@@ -31,5 +31,14 @@ class ReleaseConfigTest {
     fun releaseWorkflowTestsAndShipsShrunkBuild() {
         val release = repoFile(".github/workflows/release.yml").readText()
         assertTrue(release.contains("assembleRelease"))
+        assertTrue(release.contains("-PexcludeDemoLibs=true"))
+        val ci = repoFile(".github/workflows/android-ci.yml").readText()
+        assertTrue(ci.contains("-PexcludeDemoLibs=true"))
+        val gradle = repoFile("app/build.gradle.kts").readText()
+        assertTrue(gradle.contains("libgfx_triangle.so"))
+        assertTrue(gradle.contains("libgfx_clear.so"))
+        assertTrue(gradle.contains("libgfx_probe.so"))
+        assertTrue(gradle.contains("libspin.so"))
+        assertTrue(gradle.contains("libhello.so"))
     }
 }

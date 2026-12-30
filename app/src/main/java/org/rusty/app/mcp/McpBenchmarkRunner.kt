@@ -481,7 +481,7 @@ class McpBenchmarkRunner(
     ) {
         val program = File(app.applicationInfo.nativeLibraryDir, "libgfx_triangle.so")
         if (!program.isFile) {
-            throw BenchmarkFailure("benchmark_failed", "Bundled libgfx_triangle.so is missing")
+            throw BenchmarkFailure("benchmark_failed", "Bundled libgfx_triangle.so is not shipped in this build")
         }
         for (i in 0 until repeats) {
             currentCoroutineContext().ensureActive()
