@@ -97,9 +97,16 @@ class EditorDiskWatcher(
         if (File(projectDir, "Cargo.toml").isFile) parts.add("Cargo.toml")
         val src = File(projectDir, "src")
         src.list()?.asSequence()
-            ?.filter { it.endsWith(".rs") && File(src, it).isFile }
+            ?.filter { name ->
+                val f = File(src, name)
+                f.isDirectory || (name.endsWith(".rs") && f.isFile)
+            }
             ?.sorted()
             ?.forEach { parts.add("src/$it") }
+        val assets = File(projectDir, "assets")
+        if (assets.isDirectory) {
+            assets.list()?.sorted()?.forEach { parts.add("assets/$it") }
+        }
         parts.joinToString("|")
     }.getOrDefault("")
 }

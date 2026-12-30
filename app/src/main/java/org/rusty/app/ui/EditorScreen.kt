@@ -377,6 +377,15 @@ fun EditorScreen(
         }
     }
 
+    fun refreshTreeInBackground() {
+        scope.launch {
+            val tree = withContext(Dispatchers.IO) {
+                runCatching { manager.listTree(project) }.getOrNull()
+            }
+            if (tree != null && tree != treeEntries) treeEntries = tree
+        }
+    }
+
     fun clearHistory() {
         undoStack.clear()
         redoStack.clear()
@@ -1144,6 +1153,7 @@ fun EditorScreen(
                 if (update != null) {
                     update.files?.let { listed ->
                         if (listed != files) files = listed
+                        refreshTreeInBackground()
                     }
                     update.file?.let { fc ->
                         val diskText = if (fc.exists) fc.text else null
@@ -1178,22 +1188,6 @@ fun EditorScreen(
                 }
             }
             delay(400)
-        }
-    }
-
-    // Explorer tree refresh (external AI/disk changes) while the editor is visible.
-    LaunchedEffect(project.name) {
-        while (true) {
-            if (resumedState.value) {
-                val snap = withContext(Dispatchers.IO) {
-                    runCatching { manager.listFiles(project) to manager.listTree(project) }.getOrNull()
-                }
-                if (snap != null) {
-                    if (snap.first != files) files = snap.first
-                    if (snap.second != treeEntries) treeEntries = snap.second
-                }
-            }
-            delay(600)
         }
     }
 

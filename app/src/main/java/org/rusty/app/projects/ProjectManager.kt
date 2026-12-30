@@ -145,7 +145,7 @@ class ProjectManager(baseDir: File) {
 
     data class Recent(val name: String, val at: Long)
 
-    private fun recentFile(): File = File(base, ".rusty-recent.tsv")
+    internal fun recentFile(): File = File(base, ".rusty-recent.tsv")
 
     private fun readRecent(): MutableMap<String, Long> {
         val file = recentFile()
