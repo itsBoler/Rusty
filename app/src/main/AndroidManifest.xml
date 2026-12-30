@@ -8,6 +8,7 @@
 
     <!-- Needed later to fetch the Rust toolchain and Cargo dependencies. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Keep long compiles/warm-ups alive while the app is backgrounded. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Android 13+ notification permission for the build foreground-service notification. -->

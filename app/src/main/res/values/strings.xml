@@ -124,4 +124,7 @@
     <string name="replace_all" formatted="false">"Replace all"</string>
     <string name="duplicate_project" formatted="false">"Duplicate project"</string>
     <string name="export_zip" formatted="false">"Export zip"</string>
+    <string name="metered_network" formatted="false">"Metered network"</string>
+    <string name="metered_download_body" formatted="false">"Downloading the toolchain is about 470 MB. You are on a metered network, so this may use mobile data. Continue?"</string>
+    <string name="continue_action" formatted="false">"Continue"</string>
 </resources>

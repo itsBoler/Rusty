@@ -143,6 +143,7 @@ fun ProjectsScreen(
     var duplicateTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
     var duplicateName by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
+    var pendingMeteredDownload by remember { mutableStateOf(false) }
     val isResumed by rememberIsResumed()
     SideEffect {
         UiProbe.setHome(projects.map { it.name })
@@ -234,6 +235,14 @@ fun ProjectsScreen(
         }
     }
 
+    fun requestToolchainDownload() {
+        if (ToolchainProvisioner.isMeteredNetwork(context)) {
+            pendingMeteredDownload = true
+        } else {
+            provisioner.install()
+        }
+    }
+
     val toolchainInstalled = toolchainState is ToolchainProvisioner.State.Installed
     val showFirstRun = loaded && projects.isEmpty() && (!toolchainInstalled || !storage.external)
 
@@ -262,7 +271,7 @@ fun ProjectsScreen(
         ) {
             if (!showFirstRun) {
                 item(key = "toolchain") {
-                    ToolchainCard(provisioner, showDeveloperTools, onOpenValidation)
+                    ToolchainCard(provisioner, showDeveloperTools, onOpenValidation, ::requestToolchainDownload)
                 }
                 item(key = "warmup") {
                     WarmUpBanner()
@@ -299,6 +308,7 @@ fun ProjectsScreen(
                         warmLog = warmLog,
                         showDeveloperTools = showDeveloperTools,
                         onOpenValidation = onOpenValidation,
+                        onDownload = ::requestToolchainDownload,
                     )
                 }
             }
@@ -456,6 +466,22 @@ fun ProjectsScreen(
                 }) { Text(stringResource(R.string.rename)) }
             },
             dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    if (pendingMeteredDownload) {
+        AlertDialog(
+            onDismissRequest = { pendingMeteredDownload = false },
+            title = { Text(stringResource(R.string.metered_network)) },
+            text = { Text(stringResource(R.string.metered_download_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingMeteredDownload = false
+                    provisioner.install()
+                }) { Text(stringResource(R.string.continue_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingMeteredDownload = false }) { Text(stringResource(R.string.cancel)) }
+            },
         )
     }
     duplicateTarget?.let { target ->
@@ -745,6 +771,7 @@ private fun ToolchainCard(
     provisioner: ToolchainProvisioner,
     showDeveloperTools: Boolean,
     onOpenValidation: () -> Unit,
+    onDownload: () -> Unit,
 ) {
     val state by provisioner.state.collectAsState()
     if (state is ToolchainProvisioner.State.Installed) return
@@ -789,7 +816,7 @@ private fun ToolchainCard(
             }
             if (provisioner.configured) {
                 Button(
-                    onClick = { provisioner.install() },
+                    onClick = onDownload,
                     enabled = !busy,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
@@ -822,6 +849,7 @@ private fun FirstRunSetupCard(
     warmLog: String,
     showDeveloperTools: Boolean,
     onOpenValidation: () -> Unit,
+    onDownload: () -> Unit,
 ) {
     val busy = toolchainState is ToolchainProvisioner.State.Downloading ||
         toolchainState is ToolchainProvisioner.State.Extracting
@@ -902,7 +930,7 @@ private fun FirstRunSetupCard(
                 if (!installed) {
                     if (provisioner.configured) {
                         Button(
-                            onClick = { provisioner.install() },
+                            onClick = onDownload,
                             enabled = !busy,
                             modifier = Modifier.heightIn(min = 48.dp).testTag("setup_download_toolchain"),
                         ) {

@@ -153,7 +153,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpenMcp: () -> Unit = {}) {
             "rotate" -> "Rotate MCP token?" to
                 "Generates a new token and restarts the MCP server. All existing clients/sessions stop working until you copy the setup command to ~/.rusty-mcp.env and restart OpenCode."
             else -> "Reinstall toolchain?" to
-                "Deletes the installed toolchain and downloads it again (~470 MB). The build cache is kept."
+                "Deletes the installed toolchain and downloads it again (~470 MB). The build cache is kept." +
+                if (ToolchainProvisioner.isMeteredNetwork(context)) {
+                    "\n\nYou are on a metered network; this download may use mobile data."
+                } else {
+                    ""
+                }
         }
         AlertDialog(
             onDismissRequest = { confirm = null },
