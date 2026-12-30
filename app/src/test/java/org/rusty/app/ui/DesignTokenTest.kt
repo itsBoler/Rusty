@@ -11,7 +11,7 @@ class DesignTokenTest {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             val candidate = File(dir, rel)
-            if (candidate.isFile) return candidate
+            if (candidate.exists()) return candidate
             dir = dir.parentFile
         }
         error("$rel not found from ${System.getProperty("user.dir")}")
