@@ -2073,6 +2073,7 @@ private fun EditorTopBar(
     canCloseTab: Boolean,
     onCloseTab: () -> Unit,
 ) {
+    val openExplorerDescription = stringResource(R.string.open_explorer)
     Surface(
         color = RustyPalette.Surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -2087,7 +2088,7 @@ private fun EditorTopBar(
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("open_explorer")
-                    .semantics { contentDescription = stringResource(R.string.open_explorer) },
+                    .semantics { contentDescription = openExplorerDescription },
             ) {
                 Icon(RustyIcons.Menu, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
             }

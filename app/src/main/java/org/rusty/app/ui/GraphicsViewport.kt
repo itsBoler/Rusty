@@ -905,12 +905,13 @@ private fun GraphicsControlButton(
         }
     }
 
+    val controlsDescription = stringResource(R.string.graphics_controls_and_menu)
     Box(
         modifier = Modifier
             .offset { IntOffset(buttonPx.first.roundToInt(), buttonPx.second.roundToInt()) }
             .size(sizeDp)
             .zIndex(30f)
-            .semantics { contentDescription = stringResource(R.string.graphics_controls_and_menu) }
+            .semantics { contentDescription = controlsDescription }
             .alpha(buttonAlpha)
             .clip(CircleShape)
             .testTag("graphics_controls_button")
