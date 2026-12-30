@@ -50,7 +50,7 @@ jobs:
             PRE="${{ inputs.prerelease }}"
           else
             TAG="${{ github.ref_name }}"
-            PRE="true"
+            PRE="$(bash tools/release_tag.sh "$TAG")"
           fi
           # versionName from the tag (drop leading v), versionCode = major*10000+minor*100+patch.
           VNAME="${TAG#v}"
