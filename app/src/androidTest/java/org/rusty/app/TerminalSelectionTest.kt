@@ -337,8 +337,15 @@ class TerminalSelectionTest {
             val b = node.boundsInRoot
             val x = cLoc[0] + b.left + b.width * 0.15f
             val y = cLoc[1] + b.top + b.height * 0.5f
+            val tv = findAiLogText(composeRule.activity.window.decorView)
+            val tvLoc = IntArray(2)
+            tv?.getLocationOnScreen(tvLoc)
+            val vis = android.graphics.Rect()
+            tv?.getGlobalVisibleRect(vis)
+            android.util.Log.d("RustyAiDebug", "bounds=$b contentLoc=${cLoc.toList()} x=$x y=$y windowFocus=${composeRule.activity.hasWindowFocus()} tvLoc=${tvLoc.toList()} tvSize=${tv?.width}x${tv?.height} visible=$vis tvSelectable=${tv?.isTextSelectable} focused=${tv?.isFocused}")
             injectLongPress(x, y)
             Thread.sleep(400)
+            android.util.Log.d("RustyAiDebug", "after long press selection=${aiSelectionRange()} tvSel=${tv?.selectionStart},${tv?.selectionEnd} tvTextLen=${tv?.text?.length}")
         }
 
         longPressAiText()
