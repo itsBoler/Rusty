@@ -129,7 +129,7 @@ class ProjectRunnerController(
     fun run(project: ProjectManager.Project) {
         val toolchain = toolchain()
         if (toolchain == null) {
-            setStatus("Toolchain not installed (open Developer: Phase 2.5 validation to install it)")
+            setStatus(org.rusty.app.UiPolicy.TOOLCHAIN_MISSING_MESSAGE)
             return
         }
         val busyHandle = busy.acquire(project.name, "build")
@@ -500,7 +500,7 @@ class ProjectRunnerController(
         }
         val toolchain = toolchain()
         if (toolchain == null) {
-            setStatus("Toolchain not installed (open Developer: Phase 2.5 validation to install it)")
+            setStatus(org.rusty.app.UiPolicy.TOOLCHAIN_MISSING_MESSAGE)
             return
         }
         val busyHandle = busy.acquire(project.name, "build")

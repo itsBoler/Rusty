@@ -165,7 +165,7 @@ class MainActivity : ComponentActivity() {
                                         screen = "editor"
                                     },
                                     graphicsSdkDir = { runner.graphicsSdkDir() },
-                                    showDeveloperTools = true,
+                                    showDeveloperTools = UiPolicy.developerToolsEnabled(BuildConfig.DEBUG),
                                     onOpenValidation = { screen = "validation" },
                                     onOpenDiagnostics = { screen = "diagnostics" },
                                     onOpenSettings = { screen = "settings" },
