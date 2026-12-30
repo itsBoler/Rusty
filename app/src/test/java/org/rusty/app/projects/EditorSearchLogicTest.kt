@@ -36,7 +36,7 @@ class EditorSearchLogicTest {
         assertEquals(2, insensitive[3].line)
 
         val sensitive = EditorSearchLogic.findMatches(text, "score", caseSensitive = true, wholeWord = false)
-        assertEquals(2, sensitive.size)
+        assertEquals(3, sensitive.size)
 
         val whole = EditorSearchLogic.findMatches(text, "score", caseSensitive = false, wholeWord = true)
         assertEquals(3, whole.size)
@@ -47,7 +47,7 @@ class EditorSearchLogicTest {
     fun replaceAllHonoursOptions() {
         val text = "score = Score + scorer\nscore += 1"
         assertEquals(
-            "points = points + pointser\npoints += 1",
+            "points = points + pointsr\npoints += 1",
             EditorSearchLogic.replaceAll(text, "score", "points", caseSensitive = false, wholeWord = false),
         )
         assertEquals(
