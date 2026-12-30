@@ -2801,10 +2801,12 @@ private fun EditorViewport(
         fontSize = fontSize.sp,
         lineHeight = (fontSize * 1.4f).sp,
     )
-    val logicalCount = EditorLogic.lineCount(editor.text)
-    val gutterDigits = logicalCount.toString().length
+    val logicalCount = remember(editor.text) { EditorLogic.lineCount(editor.text) }
+    val gutterDigits = remember(logicalCount) { logicalCount.toString().length }
     val divider = MaterialTheme.colorScheme.outlineVariant
-    val (cursorLine, _) = EditorLogic.position(editor.text, editor.selection.start)
+    val cursorLine = remember(editor.text, editor.selection.start) {
+        EditorLogic.position(editor.text, editor.selection.start).first
+    }
     val currentOnZoom = rememberUpdatedState(onZoom)
     val padDp = 8.dp
 
@@ -2841,32 +2843,34 @@ private fun EditorViewport(
                 ) {
                     val layout = textLayout
                     // One multi-line Text keeps the gutter's line height identical to BasicTextField.
-                    val gutterLabels: List<Pair<String, Boolean>> =
-                        if (!wordWrap || layout == null || layout.layoutInput.text.text != editor.text) {
-                            (1..logicalCount).map { n ->
-                                n.toString().padStart(gutterDigits) to (n == cursorLine)
-                            }
-                        } else {
-                            var lastLogical = -1
-                            (0 until layout.lineCount).map { visual ->
-                                val offset = layout.getLineStart(visual).coerceIn(0, editor.text.length)
-                                val logical = EditorLogic.position(editor.text, offset).first
-                                val label = if (logical != lastLogical) {
-                                    logical.toString().padStart(gutterDigits)
-                                } else {
-                                    ""
+                    val gutterText = remember(editor.text, cursorLine, wordWrap, layout, gutterDigits) {
+                        val gutterLabels: List<Pair<String, Boolean>> =
+                            if (!wordWrap || layout == null || layout.layoutInput.text.text != editor.text) {
+                                (1..logicalCount).map { n ->
+                                    n.toString().padStart(gutterDigits) to (n == cursorLine)
                                 }
-                                lastLogical = logical
-                                label to (logical == cursorLine)
+                            } else {
+                                var lastLogical = -1
+                                (0 until layout.lineCount).map { visual ->
+                                    val offset = layout.getLineStart(visual).coerceIn(0, editor.text.length)
+                                    val logical = EditorLogic.position(editor.text, offset).first
+                                    val label = if (logical != lastLogical) {
+                                        logical.toString().padStart(gutterDigits)
+                                    } else {
+                                        ""
+                                    }
+                                    lastLogical = logical
+                                    label to (logical == cursorLine)
+                                }
                             }
-                        }
-                    val gutterText = buildAnnotatedString {
-                        gutterLabels.forEachIndexed { index, (label, current) ->
-                            if (index > 0) append("\n")
-                            val start = length
-                            append(label)
-                            if (current) {
-                                addStyle(SpanStyle(color = RustyPalette.Rust), start, length)
+                        buildAnnotatedString {
+                            gutterLabels.forEachIndexed { index, (label, current) ->
+                                if (index > 0) append("\n")
+                                val start = length
+                                append(label)
+                                if (current) {
+                                    addStyle(SpanStyle(color = RustyPalette.Rust), start, length)
+                                }
                             }
                         }
                     }

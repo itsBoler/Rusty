@@ -119,12 +119,14 @@ android {
         jniLibs {
             useLegacyPackaging = true
             if (excludeDemoLibs) {
-                excludes += listOf(
-                    "**/libgfx_triangle.so",
-                    "**/libgfx_clear.so",
-                    "**/libgfx_probe.so",
-                    "**/libspin.so",
-                    "**/libhello.so",
+                excludes.addAll(
+                    listOf(
+                        "**/libgfx_triangle.so",
+                        "**/libgfx_clear.so",
+                        "**/libgfx_probe.so",
+                        "**/libspin.so",
+                        "**/libhello.so",
+                    ),
                 )
             }
         }
