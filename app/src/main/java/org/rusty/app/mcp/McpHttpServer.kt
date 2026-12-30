@@ -500,7 +500,9 @@ class McpHttpServer(
             .put("_meta", meta)
             .put(
                 "instructions",
-                "Local Rusty projects on this Android device. Files on disk are the source of truth.",
+                "Local Rusty projects on this Android device. Files on disk are the source of truth. " +
+                    "Read the programming guide before writing or editing code:" +
+                    if (tools != null) " call the get_guide tool." else " see rusty-guide.md.",
             )
         val response = JSONObject()
             .put("jsonrpc", "2.0")

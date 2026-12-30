@@ -26,7 +26,12 @@ class McpToolsTest {
     private fun setup(): McpTools {
         manager = ProjectManager(File(tmp.root, "projects"))
         busy = ProjectBusyRegistry()
-        tools = McpTools(manager, busy, sdkDir = { File(tmp.root, "sdk").apply { mkdirs() } })
+        tools = McpTools(
+            manager,
+            busy,
+            sdkDir = { File(tmp.root, "sdk").apply { mkdirs() } },
+            guideText = { "# rusty-guide.md\nRead me first." },
+        )
         return tools
     }
 
@@ -214,13 +219,28 @@ class McpToolsTest {
         assertTrue(
             names.containsAll(
                 setOf(
+                    "get_guide",
                     "list_projects", "create_project", "open_project", "import_project", "delete_project",
                     "file_tree", "read_file", "write_file", "patch_file", "create_file", "rename_file", "delete_file",
                 ),
             ),
         )
-        assertEquals(12, names.size)
+        assertEquals(13, names.size)
         val deleteProject = tools.definitions().first { it.getString("name") == "delete_project" }
         assertFalse(deleteProject.getJSONObject("inputSchema").optJSONObject("properties")!!.has("confirm"))
+    }
+
+    @Test
+    fun getGuideReturnsGuideAndNewProjectsHaveAgentsMd() {
+        setup()
+        val guide = ok("get_guide", "{}")
+        assertEquals("markdown", guide.getString("format"))
+        assertTrue(guide.getString("guide").contains("Read me first"))
+        ok("create_project", """{"name":"ai_ready","template":"terminal"}""")
+        val agents = File(manager.projectsDir, "ai_ready/AGENTS.md")
+        assertTrue(agents.isFile)
+        val text = agents.readText()
+        assertTrue(text.contains("rusty-guide.md"))
+        assertTrue(text.contains("get_guide"))
     }
 }

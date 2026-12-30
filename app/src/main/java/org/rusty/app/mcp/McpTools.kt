@@ -39,9 +39,15 @@ class McpTools(
     private val sdkDir: () -> File? = { null },
     private val maxFileBytes: Long = ProjectImportRules.MAX_FILE_BYTES,
     private val maxResponseBytes: Int = 256 * 1024,
+    private val guideText: () -> String = { "" },
 ) : McpToolHandler {
 
     override fun definitions(): List<JSONObject> = listOf(
+        tool(
+            "get_guide",
+            "Read rusty-guide.md: rules, project layout, wrapper rules and the Rusty API. Read before writing or editing code.",
+            emptyMap(),
+        ),
         tool("list_projects", "List Rusty projects stored on this device.", emptyMap()),
         tool(
             "create_project",
@@ -156,6 +162,7 @@ class McpTools(
     override fun callTool(name: String, arguments: JSONObject): McpToolResult {
         return try {
             val structured = when (name) {
+                "get_guide" -> getGuide()
                 "list_projects" -> listProjects()
                 "create_project" -> createProject(arguments)
                 "open_project" -> openProject(arguments)
@@ -179,6 +186,14 @@ class McpTools(
     }
 
     private fun errorResult(e: McpToolException): McpToolResult = McpErrors.result(e)
+
+    private fun getGuide(): JSONObject {
+        val text = guideText()
+        if (text.isBlank()) {
+            throw McpToolException("internal_error", "Rusty guide is not bundled in this build.")
+        }
+        return JSONObject().put("format", "markdown").put("guide", text)
+    }
 
     private fun listProjects(): JSONObject {
         val arr = JSONArray()

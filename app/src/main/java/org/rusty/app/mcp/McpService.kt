@@ -82,7 +82,14 @@ class McpService : Service() {
                 val tools = McpCombinedTools(
                     McpCombinedTools(
                         McpCombinedTools(
-                            McpTools(manager = manager, busy = domain.busy, sdkDir = sdkDir),
+                            McpTools(
+                                manager = manager,
+                                busy = domain.busy,
+                                sdkDir = sdkDir,
+                                guideText = {
+                                    appContext.resources.openRawResource(org.rusty.app.R.raw.rusty_guide).bufferedReader().use { it.readText() }
+                                },
+                            ),
                             McpM3Tools(appContext, domain),
                         ),
                         McpM3bTools(appContext, domain),

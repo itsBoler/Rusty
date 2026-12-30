@@ -28,6 +28,9 @@ class ProjectManagerTest {
         assertTrue(project.cargoToml.readText().contains("crate-type = [\"cdylib\"]"))
         assertTrue(project.cargoToml.readText().contains("autobins = false"))
         assertTrue(project.libRs.readText().contains("rusty_entry"))
+        val agents = File(project.dir, "AGENTS.md")
+        assertTrue(agents.isFile)
+        assertTrue(agents.readText().contains("rusty-guide.md"))
     }
 
     @Test

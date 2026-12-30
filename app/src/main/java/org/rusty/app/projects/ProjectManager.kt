@@ -83,6 +83,7 @@ class ProjectManager(baseDir: File) {
             File(dir, "src/main.rs").writeText(DEFAULT_MAIN)
         }
         File(dir, KIND_FILE).writeText(if (template.graphics) "graphics" else "terminal")
+        File(dir, "AGENTS.md").writeText(AGENTS_MD)
         return Project(sanitized, dir)
     }
 
@@ -480,6 +481,18 @@ class ProjectManager(baseDir: File) {
 
     companion object {
         const val KIND_FILE = ".rusty-kind"
+
+        const val AGENTS_MD = """# AGENTS.md
+
+This is a Rusty project for Android. Read the Rusty programming guide before editing code:
+use the MCP tool `get_guide` (the app bundles `rusty-guide.md`).
+
+Key rules:
+- Edit only `Cargo.toml` and `src/*.rs` (never edit `src/lib.rs`).
+- Do not add `winit`, `android-activity`, or your own `wgpu` dependency.
+- Graphics projects use `use rusty::wgpu;` and `rusty::gfx::run_wgpu`.
+- Build and run with Rusty after every change.
+"""
 
         /** How many recent-project entries to keep on disk. */
         const val MAX_RECENT_ENTRIES = 50
