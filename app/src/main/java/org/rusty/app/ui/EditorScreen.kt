@@ -1712,6 +1712,17 @@ fun EditorScreen(
                             }
                         }.toSet()
                     }
+                    // Reveal the moved/renamed path by expanding its parent folders.
+                    run {
+                        val parts = newPath.split('/').dropLast(1)
+                        var cur = ""
+                        val expanded = expandedFolders.toMutableSet()
+                        for (part in parts) {
+                            cur = if (cur.isEmpty()) part else "$cur/$part"
+                            expanded.add(cur)
+                        }
+                        expandedFolders = expanded
+                    }
                     refreshInBackground()
                 },
                 onPathDeleted = { path, isDirectory ->
