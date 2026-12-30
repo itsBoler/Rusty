@@ -56,7 +56,7 @@ class McpTools(
                 "name" to prop("string", "Project name (short names like g, i, o are valid)."),
                 "template" to JSONObject()
                     .put("type", "string")
-                    .put("enum", JSONArray(listOf("terminal", "graphics_triangle", "graphics_clear")))
+                    .put("enum", JSONArray(listOf("terminal", "graphics_triangle", "graphics_clear", "graphics_3d")))
                     .put("description", "Template; defaults to terminal."),
             ),
             required = listOf("name"),
@@ -210,6 +210,7 @@ class McpTools(
             "", "terminal" -> ProjectManager.Template.TerminalHello
             "graphics_triangle" -> ProjectManager.Template.GraphicsTriangle
             "graphics_clear" -> ProjectManager.Template.GraphicsClearColor
+            "graphics_3d" -> ProjectManager.Template.Graphics3D
             else -> throw McpToolException("invalid_argument", "Unknown template: $templateArg")
         }
         val sdk = if (template.graphics) {

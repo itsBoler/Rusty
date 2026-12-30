@@ -83,6 +83,10 @@ class McpToolsTest {
         setup()
         val r = ok("create_project", """{"name":"gfx","template":"graphics_triangle"}""")
         assertEquals("graphics", r.getJSONObject("project").getString("kind"))
+        val scene = ok("create_project", """{"name":"scene","template":"graphics_3d"}""")
+        assertEquals("graphics", scene.getJSONObject("project").getString("kind"))
+        val sceneMain = File(manager.projectsDir, "scene/src/main.rs").readText()
+        assertTrue(sceneMain.isNotBlank())
         assertEquals("invalid_argument", errCode("create_project", """{"name":"bad","template":"nope"}"""))
     }
 
