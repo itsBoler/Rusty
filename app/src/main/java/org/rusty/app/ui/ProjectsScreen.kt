@@ -114,25 +114,6 @@ fun ProjectsScreen(
             importNotice = null
         }
     }
-    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        val target = zipProject
-        zipProject = null
-        if (uri != null && target != null) {
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val out = context.contentResolver.openOutputStream(uri)
-                            ?: error("Could not open the selected file")
-                        out.use { manager.writeProjectZip(target, it) }
-                    }
-                }
-                result.onSuccess {
-                    error = null
-                    importNotice = "Exported ${target.name}.zip"
-                }.onFailure { error = it.message ?: "Export failed" }
-            }
-        }
-    }
     var showNew by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var template by remember { mutableStateOf(ProjectManager.Template.TerminalHello) }
@@ -144,6 +125,25 @@ fun ProjectsScreen(
     var duplicateName by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ProjectManager.Project?>(null) }
     var pendingMeteredDownload by remember { mutableStateOf(false) }
+    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val target = zipProject
+        zipProject = null
+        if (uri != null && target != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = context.contentResolver.openOutputStream(uri)
+                            ?: throw IllegalStateException("Could not open the selected file")
+                        out.use { manager.writeProjectZip(target, it) }
+                    }
+                }
+                result.onSuccess {
+                    error = null
+                    importNotice = "Exported ${target.name}.zip"
+                }.onFailure { error = it.message ?: "Export failed" }
+            }
+        }
+    }
     val isResumed by rememberIsResumed()
     SideEffect {
         UiProbe.setHome(projects.map { it.name })
