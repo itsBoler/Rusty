@@ -30,16 +30,16 @@ class EditorSearchLogicTest {
     fun findMatchesHonoursCaseAndWholeWord() {
         val text = "score = Score + scorer\nscore += 1"
         val insensitive = EditorSearchLogic.findMatches(text, "score", caseSensitive = false, wholeWord = false)
-        assertEquals(3, insensitive.size)
+        assertEquals(4, insensitive.size)
         assertEquals(1, insensitive[0].line)
         assertEquals(1, insensitive[0].column)
-        assertEquals(2, insensitive[2].line)
+        assertEquals(2, insensitive[3].line)
 
         val sensitive = EditorSearchLogic.findMatches(text, "score", caseSensitive = true, wholeWord = false)
         assertEquals(2, sensitive.size)
 
         val whole = EditorSearchLogic.findMatches(text, "score", caseSensitive = false, wholeWord = true)
-        assertEquals(2, whole.size)
+        assertEquals(3, whole.size)
         assertEquals("score = Score + scorer", whole[0].lineText)
     }
 
@@ -65,7 +65,7 @@ class EditorSearchLogicTest {
         val hits = EditorSearchLogic.searchFiles(files, "score", caseSensitive = true, wholeWord = true)
         assertEquals(listOf("src/main.rs", "src/main.rs", "src/game.rs"), hits.map { it.first })
         assertEquals(1, hits[0].second.line)
-        assertEquals(4, hits[0].second.column)
+        assertEquals(5, hits[0].second.column)
         assertEquals(2, hits[1].second.line)
         assertEquals(1, EditorSearchLogic.searchFiles(files, "score", true, true, totalLimit = 1).size)
     }
