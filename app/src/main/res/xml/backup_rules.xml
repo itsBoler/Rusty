@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="rusty/toolchain" />
+    <exclude domain="file" path="rusty/target" />
+    <exclude domain="file" path="rusty/project-target" />
+    <exclude domain="file" path="rusty/standard-warm" />
+    <exclude domain="file" path="rusty/analyzer-target" />
+    <exclude domain="file" path="rusty/cargo" />
+    <exclude domain="file" path="rusty/mcp/token" />
+    <exclude domain="file" path="validation" />
+</full-backup-content>
