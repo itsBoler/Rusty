@@ -46,7 +46,7 @@
     <string name="graphics_controls" formatted="false">"Graphics controls"</string>
     <string name="graphics_controls_and_menu" formatted="false">"Graphics controls and menu"</string>
     <string name="graphics_dependencies_are_ready_new_graphi" formatted="false">"Graphics dependencies are ready; new graphics projects build faster."</string>
-    <string name="import" formatted="false">"Import"</string>
+    <string name="import_action" formatted="false">"Import"</string>
     <string name="import_installs_a_zip_bundle_offline_manif" formatted="false">"Import installs a .zip bundle offline (manifest/layout verified). Reinstall downloads the bundle. "</string>
     <string name="import_project" formatted="false">"Import project"</string>
     <string name="import_toolchain" formatted="false">"Import toolchain"</string>

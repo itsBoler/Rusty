@@ -509,7 +509,7 @@ fun ProjectsScreen(
                             importError = it.message ?: "Import failed"
                         }
                     }
-                }) { Text(stringResource(R.string.import)) }
+                }) { Text(stringResource(R.string.import_action)) }
             },
             dismissButton = {
                 TextButton(enabled = !importing, onClick = { importUri = null }) { Text(stringResource(R.string.cancel)) }

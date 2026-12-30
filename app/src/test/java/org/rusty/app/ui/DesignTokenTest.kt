@@ -43,4 +43,23 @@ class DesignTokenTest {
         assertEquals(48f, RustyDimens.TouchTarget.value)
         assertEquals(48f, RustyDimens.ButtonHeight.value)
     }
+
+    @Test
+    fun stringResourcesUseValidAndroidNames() {
+        val xml = repoFile("app/src/main/res/values/strings.xml").readText()
+        val keys = Regex("<string name=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.toList()
+        val javaKeywords = setOf(
+            "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class",
+            "const", "continue", "default", "do", "double", "else", "enum", "extends", "final",
+            "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int",
+            "interface", "long", "native", "new", "package", "private", "protected", "public",
+            "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
+            "throw", "throws", "transient", "try", "void", "volatile", "while", "true", "false",
+            "null",
+        )
+        val invalid = keys.filter { key ->
+            !Regex("[a-z][a-z0-9_]*").matches(key) || key in javaKeywords
+        }
+        assertTrue("invalid resource names: $invalid", invalid.isEmpty())
+    }
 }
