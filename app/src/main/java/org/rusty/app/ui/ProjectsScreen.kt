@@ -472,7 +472,7 @@ fun ProjectsScreen(
         AlertDialog(
             onDismissRequest = { pendingMeteredDownload = false },
             title = { Text(stringResource(R.string.metered_network)) },
-            text = { Text(stringResource(R.string.metered_download_body)) },
+            text = { Text(SetupCopy.meteredNotice(true) ?: "") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingMeteredDownload = false

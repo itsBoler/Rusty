@@ -29,6 +29,10 @@ object SetupCopy {
     fun warmUpFailure(): String =
         "Graphics preparation failed. Check internet and free space, then tap Retry."
 
+    /** Warning shown before a toolchain download on a metered connection. */
+    fun meteredNotice(metered: Boolean): String? =
+        if (metered) "You are on a metered network; this download (~470 MB) may use mobile data." else null
+
     fun downloadProgress(bytes: Long, total: Long): String {
         val pct = if (total > 0) " ${(bytes * 100 / total).coerceIn(0, 100)}%" else ""
         return if (total > 0) {

@@ -1,5 +1,6 @@
 package org.rusty.app.toolchain
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,5 +25,12 @@ class SetupCopyTest {
         assertTrue(line.contains("61%"))
         assertTrue(line.contains("470 MB"))
         assertTrue(line.contains("resumes"))
+    }
+
+    @Test
+    fun meteredNoticeOnlyAppearsOnMeteredConnections() {
+        assertTrue(SetupCopy.meteredNotice(true)!!.contains("metered"))
+        assertTrue(SetupCopy.meteredNotice(true)!!.contains("470 MB"))
+        assertEquals(null, SetupCopy.meteredNotice(false))
     }
 }
