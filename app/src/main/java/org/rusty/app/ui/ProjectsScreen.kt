@@ -153,32 +153,30 @@ fun ProjectsScreen(
 
     // Keep Home in sync with AI/other apps. One cheap watcher polls the directory
     // fingerprint; ProjectManager.list()/recent() run only after something changes.
-    val resumedState = rememberUpdatedState(isResumed)
     val diskWatcher = remember(manager) { ProjectsDiskWatcher(manager) }
-    LaunchedEffect(manager) {
+    LaunchedEffect(manager, isResumed) {
+        if (!isResumed) return@LaunchedEffect
         while (true) {
-            if (resumedState.value) {
-                try {
-                    val update = withContext(Dispatchers.IO) { diskWatcher.poll() }
-                    if (update != null) {
-                        if (update.projects != projects) {
-                            if (org.rusty.app.BuildConfig.DEBUG) {
-                                android.util.Log.d(
-                                    "RustyProjects",
-                                    "projects=" + update.projects.map { it.name },
-                                )
-                            }
-                            projects = update.projects
+            try {
+                val update = withContext(Dispatchers.IO) { diskWatcher.poll() }
+                if (update != null) {
+                    if (update.projects != projects) {
+                        if (org.rusty.app.BuildConfig.DEBUG) {
+                            android.util.Log.d(
+                                "RustyProjects",
+                                "projects=" + update.projects.map { it.name },
+                            )
                         }
-                        if (update.recent != recent) recent = update.recent
-                        if (!loaded) loaded = true
+                        projects = update.projects
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    if (org.rusty.app.BuildConfig.DEBUG) {
-                        android.util.Log.e("RustyProjects", "poll failed", t)
-                    }
+                    if (update.recent != recent) recent = update.recent
+                    if (!loaded) loaded = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                if (org.rusty.app.BuildConfig.DEBUG) {
+                    android.util.Log.e("RustyProjects", "poll failed", t)
                 }
             }
             delay(500)

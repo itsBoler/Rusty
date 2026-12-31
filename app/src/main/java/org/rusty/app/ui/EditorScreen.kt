@@ -1145,45 +1145,43 @@ fun EditorScreen(
             resolve = { rel -> manager.safeResolve(project, rel) },
         )
     }
-    val resumedState = rememberUpdatedState(isResumed)
-    LaunchedEffect(project, currentPath, watcher) {
+    LaunchedEffect(project, currentPath, watcher, isResumed) {
+        if (!isResumed) return@LaunchedEffect
         while (true) {
-            if (resumedState.value) {
-                val update = withContext(Dispatchers.IO) { watcher.poll(currentPath) }
-                if (update != null) {
-                    update.files?.let { listed ->
-                        if (listed != files) files = listed
-                        refreshTreeInBackground()
-                    }
-                    update.file?.let { fc ->
-                        val diskText = if (fc.exists) fc.text else null
-                        val result = EditorSync.observeDisk(
-                            diskText = diskText,
-                            editorText = editor.text,
-                            savedText = savedText,
-                            fileMissing = fileMissing,
-                            snapshotText = snapshotText,
-                            snapshotDiskText = snapshotDiskText,
-                        )
-                        if (result != null) {
-                            val textChanged = result.editorText != editor.text
-                            if (textChanged) {
-                                val (start, end) = EditorSync.clampSelection(
-                                    editor.selection.start,
-                                    editor.selection.end,
-                                    result.editorText.length,
-                                )
-                                editor = TextFieldValue(result.editorText, selection = TextRange(start, end))
-                                clearHistory()
-                            }
-                            savedText = result.savedText
-                            notice = result.notice
-                            snapshotText = result.snapshotText
-                            snapshotDiskText = result.snapshotDiskText
-                            snapshotPath = if (result.snapshotText != null) currentPath else null
-                            fileMissing = result.fileMissing
-                            followCaret = false
+            val update = withContext(Dispatchers.IO) { watcher.poll(currentPath) }
+            if (update != null) {
+                update.files?.let { listed ->
+                    if (listed != files) files = listed
+                    refreshTreeInBackground()
+                }
+                update.file?.let { fc ->
+                    val diskText = if (fc.exists) fc.text else null
+                    val result = EditorSync.observeDisk(
+                        diskText = diskText,
+                        editorText = editor.text,
+                        savedText = savedText,
+                        fileMissing = fileMissing,
+                        snapshotText = snapshotText,
+                        snapshotDiskText = snapshotDiskText,
+                    )
+                    if (result != null) {
+                        val textChanged = result.editorText != editor.text
+                        if (textChanged) {
+                            val (start, end) = EditorSync.clampSelection(
+                                editor.selection.start,
+                                editor.selection.end,
+                                result.editorText.length,
+                            )
+                            editor = TextFieldValue(result.editorText, selection = TextRange(start, end))
+                            clearHistory()
                         }
+                        savedText = result.savedText
+                        notice = result.notice
+                        snapshotText = result.snapshotText
+                        snapshotDiskText = result.snapshotDiskText
+                        snapshotPath = if (result.snapshotText != null) currentPath else null
+                        fileMissing = result.fileMissing
+                        followCaret = false
                     }
                 }
             }
