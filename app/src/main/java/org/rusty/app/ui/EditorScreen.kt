@@ -2841,16 +2841,22 @@ private fun EditorViewport(
                 ) {
                     val layout = textLayout
                     // One multi-line Text keeps the gutter's line height identical to BasicTextField.
-                    val gutterText = remember(editor.text, cursorLine, wordWrap, layout, gutterDigits) {
+                    // Without wrapping, numbering only depends on line count and cursor line, so
+                    // typing inside a line does not rebuild all 2,000 gutter labels.
+                    val gutterKeyText = if (wordWrap) editor.text else ""
+                    val gutterLayout = if (wordWrap) layout else null
+                    val gutterText = remember(
+                        logicalCount, cursorLine, gutterDigits, gutterKeyText, gutterLayout,
+                    ) {
                         val gutterLabels: List<Pair<String, Boolean>> =
-                            if (!wordWrap || layout == null || layout.layoutInput.text.text != editor.text) {
+                            if (!wordWrap || gutterLayout == null || gutterLayout.layoutInput.text.text != editor.text) {
                                 (1..logicalCount).map { n ->
                                     n.toString().padStart(gutterDigits) to (n == cursorLine)
                                 }
                             } else {
                                 var lastLogical = -1
-                                (0 until layout.lineCount).map { visual ->
-                                    val offset = layout.getLineStart(visual).coerceIn(0, editor.text.length)
+                                (0 until gutterLayout.lineCount).map { visual ->
+                                    val offset = gutterLayout.getLineStart(visual).coerceIn(0, editor.text.length)
                                     val logical = EditorLogic.position(editor.text, offset).first
                                     val label = if (logical != lastLogical) {
                                         logical.toString().padStart(gutterDigits)
