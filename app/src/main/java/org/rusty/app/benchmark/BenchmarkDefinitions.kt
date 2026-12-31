@@ -87,7 +87,7 @@ object BenchmarkDefinitions {
         BenchmarkDef(
             "3.7",
             ":gfxshot-process PSS",
-            "Headless :gfxshot bundled triangle run; 2 s PSS sample of the isolated headless graphics process.",
+            "Headless :gfxshot triangle run (bundled when present, else internal project build); 2 s PSS sample of the isolated headless graphics process.",
             "MB",
             "headless",
             assisted = false,
@@ -103,7 +103,7 @@ object BenchmarkDefinitions {
         "all" to listOf("3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7"),
     )
 
-    val requiresToolchain: Set<String> = setOf("3.2", "3.3", "3.4", "3.5")
+    val requiresToolchain: Set<String> = setOf("3.2", "3.3", "3.4", "3.5", "3.7")
 
     fun byId(id: String): BenchmarkDef? = all.firstOrNull { it.id == id }
 

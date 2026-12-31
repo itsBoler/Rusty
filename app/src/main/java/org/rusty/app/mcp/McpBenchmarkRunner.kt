@@ -473,16 +473,41 @@ class McpBenchmarkRunner(
             .put("cargoMs", cargoArr)
     }
 
+    /**
+     * Release builds omit the demo libraries. Use the bundled triangle when present (debug
+     * and test builds), otherwise build the internal graphics benchmark project once so
+     * benchmark 3.7 keeps working in release too.
+     */
+    private suspend fun headlessBenchmarkProgram(): File {
+        val bundled = File(app.applicationInfo.nativeLibraryDir, "libgfx_triangle.so")
+        if (bundled.isFile) return bundled
+        val tc = requireToolchain()
+        val sdk = File(tc.prefix, "sdk")
+        val manager = internalProjects()
+        val project = manager.list().firstOrNull { it.name == "bench_gfx" }
+            ?: manager.create("bench_gfx", ProjectManager.Template.GraphicsTriangle, sdk)
+        WarmUp.awaitIdle()
+        val result = runInterruptible(Dispatchers.IO) {
+            ProjectBuilder.build(app, tc, project, onLine = null)
+        }
+        if (!result.success) {
+            throw BenchmarkFailure("benchmark_failed", "Benchmark graphics build failed (exit ${result.exitCode})")
+        }
+        val lib = result.sharedLibrary
+            ?: throw BenchmarkFailure("benchmark_failed", "Benchmark graphics build produced no library")
+        if (!lib.isFile) {
+            throw BenchmarkFailure("benchmark_failed", "Benchmark graphics library is missing")
+        }
+        return lib
+    }
+
     private suspend fun runHeadlessPss(
         jobId: String,
         repeats: Int,
         samples: MutableList<Double>,
         extra: JSONObject,
     ) {
-        val program = File(app.applicationInfo.nativeLibraryDir, "libgfx_triangle.so")
-        if (!program.isFile) {
-            throw BenchmarkFailure("benchmark_failed", "Bundled libgfx_triangle.so is not shipped in this build")
-        }
+        val program = headlessBenchmarkProgram()
         for (i in 0 until repeats) {
             currentCoroutineContext().ensureActive()
             val requestId = "bench-$jobId-$i-${System.nanoTime()}"

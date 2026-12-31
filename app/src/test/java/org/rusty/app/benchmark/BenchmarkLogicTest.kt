@@ -25,7 +25,7 @@ class BenchmarkLogicTest {
         assertEquals(3, BenchmarkDefinitions.byId("3.5")?.defaultRepeats)
         assertEquals(3, BenchmarkDefinitions.byId("3.6")?.defaultRepeats)
         assertEquals(3, BenchmarkDefinitions.byId("3.7")?.defaultRepeats)
-        assertEquals(setOf("3.2", "3.3", "3.4", "3.5"), BenchmarkDefinitions.requiresToolchain)
+        assertEquals(setOf("3.2", "3.3", "3.4", "3.5", "3.7"), BenchmarkDefinitions.requiresToolchain)
         val json = BenchmarkDefinitions.listJson()
         assertEquals(7, json.getJSONArray("benchmarks").length())
         val first = json.getJSONArray("benchmarks").getJSONObject(0)
