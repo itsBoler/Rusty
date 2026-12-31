@@ -49,9 +49,10 @@ class EditorDiskWatcher(
             listCalls++
             val listed = runCatching { listFiles() }.getOrElse { emptyList() }
             dirFingerprint = fpNow
-            val old = filesCache
             filesCache = listed
-            if (old == null || old != listed) changedFiles = listed
+            // Signal a directory-shape change even if the editable file list is unchanged
+            // (e.g. a folder or asset appeared), so the explorer tree refreshes too.
+            changedFiles = listed
         }
 
         var fileChange: FileChange? = null

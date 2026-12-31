@@ -151,4 +151,33 @@ class EditorDiskWatcherTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun directoryShapeChangeSignalsTreeRefreshWithoutContentRead() {
+        val dir = Files.createTempDirectory("editor-watch-shape").toFile()
+        try {
+            File(dir, "src").mkdirs()
+            File(dir, "src/main.rs").writeText("fn main() {}\n")
+            var reads = 0
+            val watcher = EditorDiskWatcher(
+                projectDir = dir,
+                listFiles = { listOf("src/main.rs") },
+                resolve = { rel -> File(dir, rel) },
+                readText = { f -> reads++; f.readText() },
+            )
+            assertNotNull(watcher.poll("src/main.rs"))
+            assertNull(watcher.poll("src/main.rs"))
+            assertEquals(1, reads)
+
+            File(dir, "assets").mkdirs()
+            File(dir, "assets/note.txt").writeText("hi")
+            val changed = watcher.poll("src/main.rs")
+            assertNotNull("new asset should notify the explorer", changed)
+            assertEquals(listOf("src/main.rs"), changed!!.files)
+            assertNull("active file content did not change", changed.file)
+            assertEquals(1, reads)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
